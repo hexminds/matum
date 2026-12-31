@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 341 (Confirmed 18, Done 294, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 277 (latest: [SESSION-20270101-01](sessions/SESSION-20270101-01.md))
+- **Task cards**: 342 (Confirmed 18, Done 295, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 278 (latest: [SESSION-20270101-02](sessions/SESSION-20270101-02.md))
 - **ADRs**: 75
-- **Open bugs**: 1 (BUG-159)
+- **Open bugs**: 0 (none)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0342](task-cards/TC-0342-fix-bug159-l2-u8-ptr-store-width.md) | Done | L2 | 2027-01-01T00:18:33+08:00 | 修复 BUG-159：L2 extern 返回 pointer(T) 与无注解 let 指针推导的写宽误发射（8 字节→元素宽度） |
 | [TC-0341](task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md) | Done | L2 | 2027-01-01T00:05:00+08:00 | CM-13 S1：增强 static_assert(cond, "msg") 与双前端 eval_const_int 位运算/守卫对齐 |
 | [TC-0340](task-cards/TC-0340-cm12-s1c-lea-dialect-emitters.md) | Done | L2 | 2026-12-31T23:35:00+08:00 | CM-12 S1c：L2 符号地址 lea 方言发射助手（直出 Tatum/NASM [rel sym]） |
 | [TC-0339](task-cards/TC-0339-cm12-s1b-data-dialect-emitters.md) | Done | L2 | 2026-12-31T23:25:00+08:00 | CM-12 S1b：L2 数据段方言发射助手（直出 Tatum/NASM db/dq/times/resb） |
 | [TC-0338](task-cards/TC-0338-cm12-s1-dialect-emitter-hooks.md) | Done | L2 | 2026-12-31T23:12:00+08:00 | CM-12 S1：L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令（暂不翻转 ABI） |
-| [TC-0337](task-cards/TC-0337-cm10-s2-ssa-debug-line.md) | Done | L2 | 2026-12-31T22:58:00+08:00 | CM-10 S2：-O1 -g 的 SsaInstr.line 传播与 x64_ssa %line 输出 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-02](sessions/SESSION-20270101-02.md) | TC-0342 修复 BUG-159（L2 指针返回与推导写宽） |
 | 2027-01-01 | [SESSION-20270101-01](sessions/SESSION-20270101-01.md) | CM-13 / 批准 ADR-0075 并完成 S1（TC-0341）双前端增强 static_assert 与 eval_const_int 对齐 |
 | 2026-12-31 | [SESSION-20261231-54](sessions/SESSION-20261231-54.md) | CM-13 起草 ADR-0075（受限 comptime 求值与增强 static_assert） |
 | 2026-12-31 | [SESSION-20261231-53](sessions/SESSION-20261231-53.md) | CM-04 收官 / 批准 ADR-0074 并同步宪章与过期计划文档 |
 | 2026-12-31 | [SESSION-20261231-52](sessions/SESSION-20261231-52.md) | CM-20 收官 / 批准 ADR-0073（L2 编译器 IR / SSA 策略） |
-| 2026-12-31 | [SESSION-20261231-51](sessions/SESSION-20261231-51.md) | CM-12 S1c / TC-0340 L2 符号地址 lea 方言发射助手（直出 Tatum/NASM [rel sym]） |

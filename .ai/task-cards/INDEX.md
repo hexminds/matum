@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 341 张：Confirmed 18、Done 294、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 342 张：Confirmed 18、Done 295、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（294）
+### Done（295）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -327,6 +327,7 @@
 | TC-0339 | CM-12 S1b：L2 数据段方言发射助手（直出 Tatum/NASM db/dq/times/resb） | L2 | 2026-12-31T23:25:00+08:00 | [TC-0339-cm12-s1b-data-dialect-emitters.md](TC-0339-cm12-s1b-data-dialect-emitters.md) |
 | TC-0340 | CM-12 S1c：L2 符号地址 lea 方言发射助手（直出 Tatum/NASM [rel sym]） | L2 | 2026-12-31T23:35:00+08:00 | [TC-0340-cm12-s1c-lea-dialect-emitters.md](TC-0340-cm12-s1c-lea-dialect-emitters.md) |
 | TC-0341 | CM-13 S1：增强 static_assert(cond, "msg") 与双前端 eval_const_int 位运算/守卫对齐 | L2 | 2027-01-01T00:05:00+08:00 | [TC-0341-cm13-s1-const-eval-and-static-assert.md](TC-0341-cm13-s1-const-eval-and-static-assert.md) |
+| TC-0342 | 修复 BUG-159：L2 extern 返回 pointer(T) 与无注解 let 指针推导的写宽误发射（8 字节→元素宽度） | L2 | 2027-01-01T00:18:33+08:00 | [TC-0342-fix-bug159-l2-u8-ptr-store-width.md](TC-0342-fix-bug159-l2-u8-ptr-store-width.md) |
 
 ### Completed（2）
 

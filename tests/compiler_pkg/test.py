@@ -1520,6 +1520,47 @@ def main() -> int:
             add_check("compiler_pkg/cm19_s2_callee_saved_xmm", "run", "exit=42,xmm6_saved,no_rbp_loop", detail_19s2, ok_19s2, str(cm19s2_src))
         finally:
             tr.remove_path_safe(cm19s2_dir)
+
+        # BUG-159 / TC-0342: extern function returning pointer(T) & unannotated let pointer inference store width
+        bug159_dir = root / "build" / "_cp_bug159"
+        bug159_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            bug159_src = bug159_dir / "main.mtm"
+            bug159_asm = bug159_dir / "main.asm"
+            bug159_src.write_text(
+                "extern function get_u8_ptr(): pointer(u8);\n"
+                "extern function get_u16_ptr(): pointer(u16);\n"
+                "public function main(): i32 {\n"
+                "    unsafe {\n"
+                "        dereference(get_u8_ptr()) = cast(u8, 3);\n"
+                "        dereference(get_u8_ptr() + 1) = cast(u8, 4);\n"
+                "        dereference(get_u16_ptr()) = cast(u16, 5);\n"
+                "        let p_inferred = cast(pointer(u8), 0x1000);\n"
+                "        dereference(p_inferred) = cast(u8, 9);\n"
+                "    }\n"
+                "    return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            rc_159, out_159 = run_s([str(out_exe), "--target=x64-freestanding", "-S", str(bug159_asm), str(bug159_src)])
+            if rc_159 != 0 or not bug159_asm.is_file():
+                add_check("compiler_pkg/bug159_u8_ptr_store_width", "run", "3x byte,1x word,0x qword", f"rc={rc_159} {out_159.strip()}", False, str(bug159_src))
+            else:
+                asm_159 = bug159_asm.read_text(encoding="utf-8", errors="replace")
+                n_byte = asm_159.count("mov byte ptr [rcx], al")
+                n_word = asm_159.count("mov word ptr [rcx], ax")
+                n_qword = asm_159.count("mov qword ptr [rcx], rax")
+                ok_159 = (n_byte == 3 and n_word == 1 and n_qword == 0)
+                add_check(
+                    "compiler_pkg/bug159_u8_ptr_store_width",
+                    "run",
+                    "3x byte,1x word,0x qword",
+                    f"byte={n_byte},word={n_word},qword={n_qword}",
+                    ok_159,
+                    str(bug159_src),
+                )
+        finally:
+            tr.remove_path_safe(bug159_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1553,6 +1594,7 @@ def main() -> int:
             ("compiler_pkg/cm18_s2_strength_reduce", "run", "exit=42,no_div_imul,deterministic"),
             ("compiler_pkg/cm19_s1_leaf_loop_opt", "run", "exit=42,reg_cache,deterministic"),
             ("compiler_pkg/cm19_s2_callee_saved_xmm", "run", "exit=42,xmm6_saved,no_rbp_loop"),
+            ("compiler_pkg/bug159_u8_ptr_store_width", "run", "3x byte,1x word,0x qword"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 

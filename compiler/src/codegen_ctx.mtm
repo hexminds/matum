@@ -75,6 +75,8 @@ public struct StructReg {
     ed_lens: pointer(i32);
     ed_ret_type: pointer(i32);
     ed_ret_sidx: pointer(i32);
+    ed_ret_ptr_depth: pointer(i32);
+    ed_ret_elem_size: pointer(i32);
     ed_count: i32;
     ed_cap: i32;
     imp_src_mod: pointer(i32);
@@ -164,6 +166,8 @@ public unsafe function ctx_sr_init(sr: pointer(StructReg)): void {
     sr.ed_lens = cast(pointer(i32), malloc(512 * 4));
     sr.ed_ret_type = cast(pointer(i32), malloc(512 * 4));
     sr.ed_ret_sidx = cast(pointer(i32), malloc(512 * 4));
+    sr.ed_ret_ptr_depth = cast(pointer(i32), malloc(512 * 4));
+    sr.ed_ret_elem_size = cast(pointer(i32), malloc(512 * 4));
     sr.ed_count = 0;
     sr.ed_cap = 512;
     sr.imp_src_mod = cast(pointer(i32), malloc(256 * 4));
@@ -253,6 +257,8 @@ public unsafe function ctx_sr_free(sr: pointer(StructReg)): void {
     if (sr.ed_lens != null) { free(cast(pointer(byte), sr.ed_lens)); }
     if (sr.ed_ret_type != null) { free(cast(pointer(byte), sr.ed_ret_type)); }
     if (sr.ed_ret_sidx != null) { free(cast(pointer(byte), sr.ed_ret_sidx)); }
+    if (sr.ed_ret_ptr_depth != null) { free(cast(pointer(byte), sr.ed_ret_ptr_depth)); }
+    if (sr.ed_ret_elem_size != null) { free(cast(pointer(byte), sr.ed_ret_elem_size)); }
     if (sr.imp_src_mod != null) { free(cast(pointer(byte), sr.imp_src_mod)); }
     if (sr.imp_offs != null) { free(cast(pointer(byte), sr.imp_offs)); }
     if (sr.imp_lens != null) { free(cast(pointer(byte), sr.imp_lens)); }
@@ -340,6 +346,8 @@ public struct CodegenCtx {
     ext_decl_abis: pointer(i32);
     ext_decl_ret_type: pointer(i32);
     ext_decl_ret_sidx: pointer(i32);
+    ext_decl_ret_ptr_depth: pointer(i32);
+    ext_decl_ret_elem_size: pointer(i32);
     ext_decl_is_extern: pointer(i32);
     ext_decl_count: i32;
     pub_glob_offs: pointer(i32);
@@ -576,6 +584,12 @@ public unsafe function ctx_sr_ensure_ed_cap(sr: pointer(StructReg), extra: i32):
     let p4: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_ret_sidx), cast(usize, nb)));
     if (p4 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
     sr.ed_ret_sidx = p4;
+    let p5: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_ret_ptr_depth), cast(usize, nb)));
+    if (p5 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    sr.ed_ret_ptr_depth = p5;
+    let p6: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.ed_ret_elem_size), cast(usize, nb)));
+    if (p6 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    sr.ed_ret_elem_size = p6;
     sr.ed_cap = nc;
     return 0;
 }

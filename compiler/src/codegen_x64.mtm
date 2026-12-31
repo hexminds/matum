@@ -1135,6 +1135,8 @@ public unsafe function struct_reg_collect_mod(sr: pointer(codegen_ctx::StructReg
                     let ersi: i32 = -1;
                     if (cp.ptr_depth == 0) { ersi = node_struct_idx(address(cg), cp); }
                     dereference(sr.ed_ret_sidx + edi) = ersi;
+                    dereference(sr.ed_ret_ptr_depth + edi) = cp.ptr_depth;
+                    dereference(sr.ed_ret_elem_size + edi) = node_base_elem_size(address(cg), cp);
                     sr.ed_count = edi + 1;
                 }
             }
@@ -2694,6 +2696,21 @@ unsafe function expr_ptr_depth(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): 
     } elseif (np.kind == ast::AST_CALL()) {
         let fi: i32 = resolve_func_call(cg, idx, 0);
         if (fi >= 0) { return dereference(cg.fn_ret_ptr_depth + fi); }
+        let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        let cname_off: i32 = 0;
+        let cname_len: i32 = 0;
+        if (callee != null && callee.kind == ast::AST_IDENT()) {
+            cname_off = callee.text_off;
+            cname_len = callee.text_len;
+        }
+        if (cname_len > 0) {
+            let edi: i32 = extern_decl_index(cg, cname_off, cname_len);
+            if (edi >= 0) { return dereference(cg.ext_decl_ret_ptr_depth + edi); }
+            if (cg.sr != null) {
+                let sre: i32 = sr_extern_decl_index(cg.sr, cg.src, cname_off, cname_len);
+                if (sre >= 0) { return dereference(cg.sr.ed_ret_ptr_depth + sre); }
+            }
+        }
     } elseif (np.kind == ast::AST_INDEX()) {
         let base_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
         if (base_np != null && base_np.kind == ast::AST_IDENT()) {
@@ -2751,6 +2768,21 @@ unsafe function expr_pointee_base_size(cg: pointer(codegen_ctx::CodegenCtx), idx
     } elseif (np.kind == ast::AST_CALL()) {
         let fi: i32 = resolve_func_call(cg, idx, 0);
         if (fi >= 0) { return dereference(cg.fn_ret_elem_size + fi); }
+        let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        let cname_off: i32 = 0;
+        let cname_len: i32 = 0;
+        if (callee != null && callee.kind == ast::AST_IDENT()) {
+            cname_off = callee.text_off;
+            cname_len = callee.text_len;
+        }
+        if (cname_len > 0) {
+            let edi: i32 = extern_decl_index(cg, cname_off, cname_len);
+            if (edi >= 0) { return dereference(cg.ext_decl_ret_elem_size + edi); }
+            if (cg.sr != null) {
+                let sre: i32 = sr_extern_decl_index(cg.sr, cg.src, cname_off, cname_len);
+                if (sre >= 0) { return dereference(cg.sr.ed_ret_elem_size + sre); }
+            }
+        }
     } elseif (np.kind == ast::AST_INDEX()) {
         return expr_pointee_base_size(cg, np.a);
     } elseif (np.kind == ast::AST_UNARY()) {
@@ -8707,9 +8739,18 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         let elem_sz: i32 = node_base_elem_size(cg, np);
         let is_arr: i32 = 0;
         let total_sz: i32 = node_type_size(cg, np);
+        let var_ptr_depth: i32 = np.ptr_depth;
+        if (np.type_tok < 0 && np.elem_tok < 0 && np.a >= 0) {
+            let init_pd: i32 = expr_ptr_depth(cg, np.a);
+            if (init_pd > 0) {
+                var_ptr_depth = init_pd;
+                elem_sz = expr_pointee_base_size(cg, np.a);
+                total_sz = 8;
+            }
+        }
         if (np.arr_len > 0) {
             is_arr = 1;
-            if (np.ptr_depth > 0) {
+            if (var_ptr_depth > 0) {
                 total_sz = 8 * np.arr_len;
             } else {
                 total_sz = elem_sz * np.arr_len;
@@ -8717,7 +8758,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         }
         let sidx: i32 = node_struct_idx(cg, np);
         let eidx: i32 = node_enum_idx(cg, np);
-        let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, np.ptr_depth, sidx, np.flags);
+        let slot: i32 = add_local_ex(cg, name_off, name_len, total_sz, elem_sz, is_arr, var_ptr_depth, sidx, np.flags);
         if (np.arr_len > 0 && cg.loc_count > 0) {
             dereference(cg.loc_arr_lens + (cg.loc_count - 1)) = np.arr_len;
         }
@@ -10059,6 +10100,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     cg.ext_decl_abis = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_ret_type = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_ret_sidx = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_decl_ret_ptr_depth = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_decl_ret_elem_size = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_is_extern = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_count = 0;
     cg.pub_glob_offs = cast(pointer(i32), malloc(8192 * 4));
@@ -10194,6 +10237,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     defer free(cast(pointer(byte), cg.ext_decl_abis));
     defer free(cast(pointer(byte), cg.ext_decl_ret_type));
     defer free(cast(pointer(byte), cg.ext_decl_ret_sidx));
+    defer free(cast(pointer(byte), cg.ext_decl_ret_ptr_depth));
+    defer free(cast(pointer(byte), cg.ext_decl_ret_elem_size));
     defer free(cast(pointer(byte), cg.ext_decl_is_extern));
     defer free(cast(pointer(byte), cg.pub_glob_offs));
     defer free(cast(pointer(byte), cg.pub_glob_lens));
@@ -10351,6 +10396,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
                 let edrsi: i32 = -1;
                 if (cp.ptr_depth == 0) { edrsi = node_struct_idx(address(cg), cp); }
                 dereference(cg.ext_decl_ret_sidx + edi2) = edrsi;
+                dereference(cg.ext_decl_ret_ptr_depth + edi2) = cp.ptr_depth;
+                dereference(cg.ext_decl_ret_elem_size + edi2) = node_base_elem_size(address(cg), cp);
                 dereference(cg.ext_decl_is_extern + edi2) = cp.is_extern_decl;
                 cg.ext_decl_count = edi2 + 1;
             }

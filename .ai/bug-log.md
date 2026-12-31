@@ -2198,7 +2198,7 @@
 - **关联**：`TC-0334`、`CM-09`
 
 ### BUG-159 L2 `compiler/src/codegen_x64.mtm` 对 `extern function` 返回 `pointer(u8)` 与无注解 `let p = cast(pointer(u8), ...)` 误发射 8 字节写（`mov qword ptr [rcx], rax`）
-- **状态**：Open
+- **状态**：Fixed（`TC-0342`）
 - **发现时间**：2027-01-01
 - **现象**：核查 `atalanta/kernel/kernel.mtm` 注释中提到的 L2 `dereference(pointer(u8))` 8 字节误写时，用 `bootstrap/l2_stage3.exe --target=x64-freestanding -S -c` 实测确认：
   - 普通形参/局部/全局/结构体字段 `pointer(u8)` 及 `address(...)`、`cast(pointer(u8), ...) + 1`、`g_bitmap[idx]` 均正确发射 `mov byte ptr [rcx], al`；
