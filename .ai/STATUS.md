@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 317 (Confirmed 18, Done 270, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 249 (latest: [SESSION-20261231-27](sessions/SESSION-20261231-27.md))
+- **Task cards**: 318 (Confirmed 18, Done 271, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 250 (latest: [SESSION-20261231-28](sessions/SESSION-20261231-28.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0318](task-cards/TC-0318-cm11-extract-codegen-abi-and-types.md) | Done | L2 | 2026-12-31T19:35:00+08:00 | CM-11 第二切片：从 codegen_x64.mtm 抽离 codegen_abi.mtm 与 codegen_types.mtm |
 | [TC-0317](task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) | Done | L2 | 2026-12-31T18:55:00+08:00 | CM-19 第二切片：L2 -O1 纯叶子函数 callee-saved XMM 寄存器池扩展（xmm6..xmm13）与冗余 movsd 折叠 |
 | [TC-0316](task-cards/TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md) | Done | L2 | 2026-12-31T18:40:00+08:00 | CM-19 第一切片：L2 -O1 FP 栈操作数消除与纯叶子函数标量寄存器缓存 |
 | [TC-0315](task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) | Done | L2 | 2026-12-31T18:25:00+08:00 | CM-18 第二切片：L2 -O1 2 的幂强度削减与 rep movsb/stosb 宽拷贝 |
 | [TC-0314](task-cards/TC-0314-cm18-l2-asm-peephole.md) | Done | L2 | 2026-12-31T18:10:00+08:00 | CM-18 第一切片：L2 -O1 局部窥孔优化模块（asm_peephole.mtm） |
-| [TC-0313](task-cards/TC-0313-fix-bug152-l2-use-as-alias.md) | Done | L2 | 2026-12-31T17:56:00+08:00 | 修复 BUG-152：L2 清单模式支持文件级 use ... as alias 模块别名解析 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-28](sessions/SESSION-20261231-28.md) | CM-11 S2 / TC-0318 抽离 `codegen_abi.mtm` 与 `codegen_types.mtm` 并修复 `BUG-154` |
 | 2026-12-31 | [SESSION-20261231-27](sessions/SESSION-20261231-27.md) | CM-19 S2 / TC-0317 L2 `-O1` 纯叶子函数 `xmm6..xmm13` 按需保存恢复与 `Rule 14` 冗余 `movsd` 折叠 |
 | 2026-12-31 | [SESSION-20261231-26](sessions/SESSION-20261231-26.md) | CM-19 S1 / TC-0316 L2 `-O1` FP 栈暂存消除与纯叶子函数标量寄存器缓存 |
 | 2026-12-31 | [SESSION-20261231-25](sessions/SESSION-20261231-25.md) | CM-18 S2 / TC-0315 L2 `-O1` 2 的幂强度削减、宽拷贝与 `BUG-153` 修复 |
 | 2026-12-31 | [SESSION-20261231-24](sessions/SESSION-20261231-24.md) | CM-18 S1 / TC-0314 L2 `-O1` 局部窥孔优化与基准对比 |
-| 2026-12-31 | [SESSION-20261231-23](sessions/SESSION-20261231-23.md) | 修复 BUG-152（L2 清单模式 `use ns::mod as alias;` 模块别名解析） |

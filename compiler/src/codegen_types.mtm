@@ -1,0 +1,138 @@
+namespace compiler::codegen_types;
+
+use compiler::tokens;
+
+public unsafe function cty_I8(): i32 { return 1; }
+public unsafe function cty_I16(): i32 { return 2; }
+public unsafe function cty_I32(): i32 { return 3; }
+public unsafe function cty_I64(): i32 { return 4; }
+public unsafe function cty_U8(): i32 { return 5; }
+public unsafe function cty_U16(): i32 { return 6; }
+public unsafe function cty_U32(): i32 { return 7; }
+public unsafe function cty_U64(): i32 { return 8; }
+public unsafe function cty_BOOL(): i32 { return 9; }
+public unsafe function cty_CHAR(): i32 { return 10; }
+public unsafe function cty_F32(): i32 { return 11; }
+public unsafe function cty_F64(): i32 { return 12; }
+public unsafe function cty_STRING(): i32 { return 13; }
+public unsafe function cty_STRUCT(): i32 { return 14; }
+public unsafe function cty_PTR(): i32 { return 15; }
+public unsafe function cty_VOID(): i32 { return 16; }
+public unsafe function cty_FN(): i32 { return 17; }
+public unsafe function cty_I128(): i32 { return 18; }
+public unsafe function cty_U128(): i32 { return 19; }
+public unsafe function cty_STR(): i32 { return 20; }
+public unsafe function cty_RUNE(): i32 { return 21; }
+public unsafe function cty_UNIT(): i32 { return 22; }
+public unsafe function cty_NEVER(): i32 { return 23; }
+
+public unsafe function cty_is_128(t: i32): i32 {
+    if (t == 18 || t == 19) { return 1; }
+    return 0;
+}
+
+public unsafe function cty_is_int_or_char(t: i32): i32 {
+    if (t >= 1 && t <= 8) { return 1; }
+    if (t == 10 || t == 18 || t == 19) { return 1; }
+    return 0;
+}
+
+public unsafe function cty_is_integer(t: i32): i32 {
+    if (t >= 1 && t <= 8) { return 1; }
+    return 0;
+}
+
+public unsafe function cty_is_signed_int(t: i32): i32 {
+    if (t >= 1 && t <= 4) { return 1; }
+    return 0;
+}
+
+public unsafe function cty_is_float(t: i32): i32 {
+    if (t == 11 || t == 12) { return 1; }
+    return 0;
+}
+
+public unsafe function cty_size(t: i32): i32 {
+    if (t == 22) { return 0; }
+    if (t == 1 || t == 5 || t == 9 || t == 10) { return 1; }
+    if (t == 2 || t == 6) { return 2; }
+    if (t == 3 || t == 7 || t == 11 || t == 21) { return 4; }
+    return 8;
+}
+
+public unsafe function cty_tag_from_size(sz: i32): i32 {
+    if (sz == 1) { return 1; }
+    if (sz == 2) { return 2; }
+    if (sz == 4) { return 3; }
+    return 4;
+}
+
+public unsafe function cty_match_tag_is_scalar(t: i32): i32 {
+    if (cty_is_integer(t) != 0) { return 1; }
+    if (t == 9 || t == 10) { return 1; }
+    if (t == 11 || t == 12) { return 1; }
+    if (t == 15 || t == 17) { return 1; }
+    return 0;
+}
+
+/* ADR-0048: 聚合类型身份编码 */
+public unsafe function cty_AGG_STRUCT_BASE(): i32 { return 65536; }
+public unsafe function cty_AGG_ENUM_BASE(): i32 { return 131072; }
+
+public unsafe function cty_agg_kind_of(a: i32): i32 {
+    if (a < 65536) { return 0; }
+    if (a < 131072) { return 1; }
+    return 2;
+}
+
+public unsafe function cty_agg_idx_of(a: i32): i32 {
+    if (a < 65536) { return -1; }
+    if (a < 131072) { return a - 65536; }
+    return a - 131072;
+}
+
+public unsafe function cty_volatile_call_kind(src: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(src, off, len, "volatile_read") != 0) { return 1; }
+    if (tokens::buf_eq_lit(src, off, len, "volatile_write") != 0) { return 2; }
+    return 0;
+}
+
+public unsafe function cty_atomic_call_kind(src: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(src, off, len, "atomic_load") != 0) { return 1; }
+    if (tokens::buf_eq_lit(src, off, len, "atomic_store") != 0) { return 2; }
+    if (tokens::buf_eq_lit(src, off, len, "atomic_fetch_add") != 0) { return 3; }
+    if (tokens::buf_eq_lit(src, off, len, "atomic_exchange") != 0) { return 4; }
+    if (tokens::buf_eq_lit(src, off, len, "atomic_compare_exchange") != 0) { return 5; }
+    if (tokens::buf_eq_lit(src, off, len, "memory_barrier") != 0) { return 6; }
+    return 0;
+}
+
+public unsafe function cty_linear_call_kind(src: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(src, off, len, "linear_into_raw") != 0) { return 1; }
+    if (tokens::buf_eq_lit(src, off, len, "linear_from_raw") != 0) { return 2; }
+    return 0;
+}
+
+/* ADR-0066 S2：判断名字是否为匿名元组结构体 "__tuple_..." */
+public unsafe function cty_tup_name_is_tuple(buf: pointer(byte), len: i32): i32 {
+    if (buf == null || len < 8) { return 0; }
+    if (cast(i32, dereference(buf)) != 95 || cast(i32, dereference(buf + 1)) != 95) { return 0; }
+    let pat: byte[8];
+    dereference(address(pat[0]) + 0) = 95;
+    dereference(address(pat[0]) + 1) = 95;
+    dereference(address(pat[0]) + 2) = 116;
+    dereference(address(pat[0]) + 3) = 117;
+    dereference(address(pat[0]) + 4) = 112;
+    dereference(address(pat[0]) + 5) = 108;
+    dereference(address(pat[0]) + 6) = 101;
+    dereference(address(pat[0]) + 7) = 95;
+    let k: i32 = 0;
+    while (k < 8) {
+        if (dereference(buf + k) != dereference(address(pat[0]) + k)) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}

@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 317 张：Confirmed 18、Done 270、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 318 张：Confirmed 18、Done 271、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（270）
+### Done（271）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -303,6 +303,7 @@
 | TC-0315 | CM-18 第二切片：L2 -O1 2 的幂强度削减与 rep movsb/stosb 宽拷贝 | L2 | 2026-12-31T18:25:00+08:00 | [TC-0315-cm18-s2-strength-reduction-wide-copy.md](TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
 | TC-0316 | CM-19 第一切片：L2 -O1 FP 栈操作数消除与纯叶子函数标量寄存器缓存 | L2 | 2026-12-31T18:40:00+08:00 | [TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md](TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md) |
 | TC-0317 | CM-19 第二切片：L2 -O1 纯叶子函数 callee-saved XMM 寄存器池扩展（xmm6..xmm13）与冗余 movsd 折叠 | L2 | 2026-12-31T18:55:00+08:00 | [TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md](TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) |
+| TC-0318 | CM-11 第二切片：从 codegen_x64.mtm 抽离 codegen_abi.mtm 与 codegen_types.mtm | L2 | 2026-12-31T19:35:00+08:00 | [TC-0318-cm11-extract-codegen-abi-and-types.md](TC-0318-cm11-extract-codegen-abi-and-types.md) |
 
 ### Completed（2）
 

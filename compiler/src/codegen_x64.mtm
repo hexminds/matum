@@ -9,6 +9,8 @@ use compiler::ast;
 use compiler::parser;
 use compiler::sema_mem;
 use compiler::asm_buf;
+use compiler::codegen_abi;
+use compiler::codegen_types;
 use compiler::asm_peephole;
 use compiler::codegen_target;
 
@@ -228,108 +230,17 @@ unsafe function ab_ch(ab: pointer(asm_buf::AsmBuf), b: i32): void { asm_buf::buf
 unsafe function ab_str(ab: pointer(asm_buf::AsmBuf), s: String): void { asm_buf::buf_str(ab, s); }
 unsafe function ab_span(ab: pointer(asm_buf::AsmBuf), buf: pointer(byte), off: i32, len: i32): void { asm_buf::buf_span(ab, buf, off, len); }
 
-/* ===== ADR-0053 S3 / TC-0179: extern "<abi>" target default ABI and effective ABI ===== */
-/* L2 target default ABI explicit config (decision C): Win64 for now; switch only here. */
-let g_default_abi: i32 = 2; /* ast::CALL_ABI_WIN64() */
-
-public unsafe function set_default_abi(abi: i32): void {
-    g_default_abi = abi;
-}
-
-public unsafe function get_default_abi(): i32 {
-    return g_default_abi;
-}
-
-/* tag -> effective ABI: DEFAULT/C -> default_abi; WIN64/EFIAPI -> Win64; SYSV64 -> SysV. */
-unsafe function abi_effective(tag: i32): i32 {
-    if (tag == ast::CALL_ABI_SYSV64()) { return ast::CALL_ABI_SYSV64(); }
-    if (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI()) { return ast::CALL_ABI_WIN64(); }
-    return g_default_abi;
-}
-
-unsafe function abi_is_sysv(tag: i32): i32 {
-    if (abi_effective(tag) == ast::CALL_ABI_SYSV64()) { return 1; }
-    return 0;
-}
-
-/* TC-0201 / BUG-083：函数指针语境下的「非默认 ABI」按宿主 C11 目标默认 ABI 判定
- * （macOS=SysV，Windows/Linux=Win64）。L2 自身仍按 ADR-0053 决策 11 使用 Win64
- * 代码生成模型；此处只让显式 extern "win64"/"efiapi" 在 Darwin 宿主被诊断，
- * 与 C11 irgen 的 function_abi_allows_pointer 对齐，不改变非 Darwin 分支。 */
-unsafe function abi_is_nondefault(tag: i32): i32 {
-    if (g_darwin_x64 != 0 && (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI())) {
-        return 1;
-    }
-    if (abi_is_sysv(tag) != abi_is_sysv(g_default_abi)) { return 1; }
-    return 0;
-}
-
-unsafe function abi_tag_label(tag: i32): String {
-    if (tag == ast::CALL_ABI_C()) { return "C"; }
-    if (tag == ast::CALL_ABI_WIN64()) { return "win64"; }
-    if (tag == ast::CALL_ABI_SYSV64()) { return "sysv64"; }
-    if (tag == ast::CALL_ABI_EFIAPI()) { return "efiapi"; }
-    return "C";
-}
-
-unsafe function sysv_gp_reg(idx: i32): String {
-    if (idx == 0) { return "rdi"; }
-    if (idx == 1) { return "rsi"; }
-    if (idx == 2) { return "rdx"; }
-    if (idx == 3) { return "rcx"; }
-    if (idx == 4) { return "r8"; }
-    return "r9";
-}
-
-unsafe function sysv_xmm_reg(idx: i32): String {
-    if (idx == 0) { return "xmm0"; }
-    if (idx == 1) { return "xmm1"; }
-    if (idx == 2) { return "xmm2"; }
-    if (idx == 3) { return "xmm3"; }
-    if (idx == 4) { return "xmm4"; }
-    if (idx == 5) { return "xmm5"; }
-    if (idx == 6) { return "xmm6"; }
-    return "xmm7";
-}
-
-unsafe function ab_int(ab: pointer(asm_buf::AsmBuf), v: i64): void {
-    if (v == 0) {
-        ab_ch(ab, 48);
-        return;
-    }
-    let tmp: byte[32];
-    let pos: i32 = 0;
-    let neg: i32 = 0;
-    let x: i64 = v;
-    if (x < 0) {
-        neg = 1;
-        x = 0 - x;
-    }
-    while (x > 0) {
-        let d: i64 = x % 10;
-        tmp[pos] = cast(byte, 48 + cast(i32, d));
-        pos = pos + 1;
-        x = x / 10;
-    }
-    if (neg) { ab_ch(ab, 45); }
-    while (pos > 0) {
-        pos = pos - 1;
-        ab_ch(ab, cast(i32, tmp[pos]));
-    }
-}
-
-/* ===== BUG-069 / TC-0171：跨调用存活的压栈 ===== */
-/* 跨调用存活的压栈一律占 16 字节（8 字节值 + 8 字节相位填充），填充置于值下方，
- * 故既有的 [rsp] 读法与 pop 序列无需改动。
- * Win64 ABI 要求 call 前 rsp 为 16 字节对齐；函数体内基址已 16 字节对齐，
- * 因此跨调用期间栈上残留字节恒为 16 的倍数即相位不漂移。 */
-unsafe function push_live_rax(ab: pointer(asm_buf::AsmBuf)): void {
-    ab_str(ab, "    sub rsp, 8\n    push rax\n");
-}
-
-unsafe function push_live_rdx(ab: pointer(asm_buf::AsmBuf)): void {
-    ab_str(ab, "    sub rsp, 8\n    push rdx\n");
-}
+public unsafe function set_default_abi(abi: i32): void { codegen_abi::cfg_set_default_abi(abi); }
+public unsafe function get_default_abi(): i32 { return codegen_abi::cfg_get_default_abi(); }
+unsafe function abi_effective(tag: i32): i32 { return codegen_abi::cfg_abi_effective(tag); }
+unsafe function abi_is_sysv(tag: i32): i32 { return codegen_abi::cfg_abi_is_sysv(tag); }
+unsafe function abi_is_nondefault(tag: i32): i32 { return codegen_abi::cfg_abi_is_nondefault(tag, g_darwin_x64); }
+unsafe function abi_tag_label(tag: i32): String { return codegen_abi::cfg_abi_tag_label(tag); }
+unsafe function sysv_gp_reg(idx: i32): String { return codegen_abi::cfg_sysv_gp_reg(idx); }
+unsafe function sysv_xmm_reg(idx: i32): String { return codegen_abi::cfg_sysv_xmm_reg(idx); }
+unsafe function ab_int(ab: pointer(asm_buf::AsmBuf), v: i64): void { codegen_abi::cfg_ab_int(ab, v); }
+unsafe function push_live_rax(ab: pointer(asm_buf::AsmBuf)): void { codegen_abi::cfg_push_live_rax(ab); }
+unsafe function push_live_rdx(ab: pointer(asm_buf::AsmBuf)): void { codegen_abi::cfg_push_live_rdx(ab); }
 
 public struct StructReg {
     names: pointer(byte);
@@ -1343,35 +1254,30 @@ unsafe function node_is_unsigned_type(cg: pointer(CodegenCtx), np: pointer(ast::
     return 0;
 }
 
-unsafe function TY_I8(): i32 { return 1; }
-unsafe function TY_I16(): i32 { return 2; }
-unsafe function TY_I32(): i32 { return 3; }
-unsafe function TY_I64(): i32 { return 4; }
-unsafe function TY_U8(): i32 { return 5; }
-unsafe function TY_U16(): i32 { return 6; }
-unsafe function TY_U32(): i32 { return 7; }
-unsafe function TY_U64(): i32 { return 8; }
-unsafe function TY_BOOL(): i32 { return 9; }
-unsafe function TY_CHAR(): i32 { return 10; }
-unsafe function TY_F32(): i32 { return 11; }
-unsafe function TY_F64(): i32 { return 12; }
-unsafe function TY_STRING(): i32 { return 13; }
-unsafe function TY_STRUCT(): i32 { return 14; }
-unsafe function TY_PTR(): i32 { return 15; }
-unsafe function TY_VOID(): i32 { return 16; }
-unsafe function TY_FN(): i32 { return 17; }   /* 受限函数指针（ADR-0026）：指针宽度 */
-unsafe function TY_I128(): i32 { return 18; } /* TC-0164 S2：128 位有符号整数 */
-unsafe function TY_U128(): i32 { return 19; } /* TC-0164 S2：128 位无符号整数 */
-unsafe function TY_STR(): i32 { return 20; }  /* ADR-0065 S1：零堆不可变 UTF-8 切片 */
-unsafe function TY_RUNE(): i32 { return 21; } /* ADR-0065 S1：独立 Unicode 标量值 */
-unsafe function TY_UNIT(): i32 { return 22; }  /* ADR-0066 S1：零大小单元类型 () */
-unsafe function TY_NEVER(): i32 { return 23; } /* ADR-0067：永不返回底类型 never */
-
-unsafe function ty_is_int_or_char_l2(t: i32): i32 {
-    if (t >= TY_I8() && t <= TY_U64()) { return 1; }
-    if (t == TY_CHAR() || is_128_ty(t) != 0) { return 1; }
-    return 0;
-}
+unsafe function TY_I8(): i32 { return codegen_types::cty_I8(); }
+unsafe function TY_I16(): i32 { return codegen_types::cty_I16(); }
+unsafe function TY_I32(): i32 { return codegen_types::cty_I32(); }
+unsafe function TY_I64(): i32 { return codegen_types::cty_I64(); }
+unsafe function TY_U8(): i32 { return codegen_types::cty_U8(); }
+unsafe function TY_U16(): i32 { return codegen_types::cty_U16(); }
+unsafe function TY_U32(): i32 { return codegen_types::cty_U32(); }
+unsafe function TY_U64(): i32 { return codegen_types::cty_U64(); }
+unsafe function TY_BOOL(): i32 { return codegen_types::cty_BOOL(); }
+unsafe function TY_CHAR(): i32 { return codegen_types::cty_CHAR(); }
+unsafe function TY_F32(): i32 { return codegen_types::cty_F32(); }
+unsafe function TY_F64(): i32 { return codegen_types::cty_F64(); }
+unsafe function TY_STRING(): i32 { return codegen_types::cty_STRING(); }
+unsafe function TY_STRUCT(): i32 { return codegen_types::cty_STRUCT(); }
+unsafe function TY_PTR(): i32 { return codegen_types::cty_PTR(); }
+unsafe function TY_VOID(): i32 { return codegen_types::cty_VOID(); }
+unsafe function TY_FN(): i32 { return codegen_types::cty_FN(); }
+unsafe function TY_I128(): i32 { return codegen_types::cty_I128(); }
+unsafe function TY_U128(): i32 { return codegen_types::cty_U128(); }
+unsafe function TY_STR(): i32 { return codegen_types::cty_STR(); }
+unsafe function TY_RUNE(): i32 { return codegen_types::cty_RUNE(); }
+unsafe function TY_UNIT(): i32 { return codegen_types::cty_UNIT(); }
+unsafe function TY_NEVER(): i32 { return codegen_types::cty_NEVER(); }
+unsafe function ty_is_int_or_char_l2(t: i32): i32 { return codegen_types::cty_is_int_or_char(t); }
 
 unsafe function check_l2_str_rune_conv(cg: pointer(CodegenCtx), line: i32, col: i32,
                                        from_t: i32, to_t: i32, rhs_idx: i32): i32 {
@@ -1402,10 +1308,7 @@ unsafe function check_l2_str_rune_conv(cg: pointer(CodegenCtx), line: i32, col: 
     return 0;
 }
 
-unsafe function is_128_ty(t: i32): i32 {
-    if (t == TY_I128() || t == TY_U128()) { return 1; }
-    return 0;
-}
+unsafe function is_128_ty(t: i32): i32 { return codegen_types::cty_is_128(t); }
 
 unsafe function node_is_fn(np: pointer(ast::AstNode)): i32 {
     if (np == null) { return 0; }
@@ -1475,20 +1378,10 @@ unsafe function fn_decl_sig_equal(cg: pointer(CodegenCtx), a_idx: i32, b_idx: i3
 
 /* ADR-0048: 聚合类型身份编码（L2 无 TYPE_ENUM 标签，以注册表下标唯一标识名义类型）：
  * -1 非聚合；结构体 = 65536 + StructReg 下标；枚举 = 131072 + en_* 下标（上下同）。 */
-unsafe function AGG_STRUCT_BASE(): i32 { return 65536; }
-unsafe function AGG_ENUM_BASE(): i32 { return 131072; }
-
-unsafe function agg_kind_of(a: i32): i32 {
-    if (a < 65536) { return 0; }
-    if (a < 131072) { return 1; }
-    return 2;
-}
-
-unsafe function agg_idx_of(a: i32): i32 {
-    if (a < 65536) { return -1; }
-    if (a < 131072) { return a - 65536; }
-    return a - 131072;
-}
+unsafe function AGG_STRUCT_BASE(): i32 { return codegen_types::cty_AGG_STRUCT_BASE(); }
+unsafe function AGG_ENUM_BASE(): i32 { return codegen_types::cty_AGG_ENUM_BASE(); }
+unsafe function agg_kind_of(a: i32): i32 { return codegen_types::cty_agg_kind_of(a); }
+unsafe function agg_idx_of(a: i32): i32 { return codegen_types::cty_agg_idx_of(a); }
 
 /* 类型节点（声明/形参/字段/负载类型节点）的聚合身份；指针/数组/标量返回 -1。 */
 unsafe function node_agg_ref(cg: pointer(CodegenCtx), np: pointer(ast::AstNode)): i32 {
@@ -1585,60 +1478,14 @@ unsafe function fn_type_ret_tag(cg: pointer(CodegenCtx), ftp: pointer(ast::AstNo
     return type_tok_tag(cg, ftp.elem_tok);
 }
 
-unsafe function volatile_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
-    if (len <= 0) { return 0; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "volatile_read") != 0) { return 1; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "volatile_write") != 0) { return 2; }
-    return 0;
-}
-
-unsafe function atomic_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
-    if (len <= 0) { return 0; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_load") != 0) { return 1; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_store") != 0) { return 2; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_fetch_add") != 0) { return 3; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_exchange") != 0) { return 4; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "atomic_compare_exchange") != 0) { return 5; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "memory_barrier") != 0) { return 6; }
-    return 0;
-}
-
-unsafe function linear_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 {
-    if (len <= 0) { return 0; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "linear_into_raw") != 0) { return 1; }
-    if (tokens::buf_eq_lit(cg.src, off, len, "linear_from_raw") != 0) { return 2; }
-    return 0;
-}
-
-unsafe function tag_from_size(sz: i32): i32 {
-    if (sz == 1) { return TY_I8(); }
-    if (sz == 2) { return TY_I16(); }
-    if (sz == 4) { return TY_I32(); }
-    return TY_I64();
-}
-
-unsafe function ty_is_integer(t: i32): i32 {
-    if (t >= 1 && t <= 8) { return 1; }
-    return 0;
-}
-
-unsafe function ty_is_signed_int(t: i32): i32 {
-    if (t >= 1 && t <= 4) { return 1; }
-    return 0;
-}
-
-unsafe function ty_is_float(t: i32): i32 {
-    if (t == 11 || t == 12) { return 1; }
-    return 0;
-}
-
-unsafe function ty_size(t: i32): i32 {
-    if (t == 22) { return 0; }
-    if (t == 1 || t == 5 || t == 9 || t == 10) { return 1; }
-    if (t == 2 || t == 6) { return 2; }
-    if (t == 3 || t == 7 || t == 11 || t == 21) { return 4; }
-    return 8;
-}
+unsafe function volatile_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_volatile_call_kind(cg.src, off, len); }
+unsafe function atomic_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_atomic_call_kind(cg.src, off, len); }
+unsafe function linear_call_kind(cg: pointer(CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_linear_call_kind(cg.src, off, len); }
+unsafe function tag_from_size(sz: i32): i32 { return codegen_types::cty_tag_from_size(sz); }
+unsafe function ty_is_integer(t: i32): i32 { return codegen_types::cty_is_integer(t); }
+unsafe function ty_is_signed_int(t: i32): i32 { return codegen_types::cty_is_signed_int(t); }
+unsafe function ty_is_float(t: i32): i32 { return codegen_types::cty_is_float(t); }
+unsafe function ty_size(t: i32): i32 { return codegen_types::cty_size(t); }
 
 unsafe function sr_register_str_fn(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): void {
     if (sr == null) { return; }
@@ -1668,27 +1515,7 @@ unsafe function sr_is_str_fn(sr: pointer(StructReg), src: pointer(byte), off: i3
     return 0;
 }
 
-/* ADR-0066 S2：判断名字是否为匿名元组结构体 "__tuple_..." */
-unsafe function tup_name_is_tuple(buf: pointer(byte), len: i32): i32 {
-    if (buf == null || len < 8) { return 0; }
-    if (cast(i32, dereference(buf)) != 95 || cast(i32, dereference(buf + 1)) != 95) { return 0; }
-    /* "__tuple_" */
-    let pat: byte[8];
-    dereference(address(pat[0]) + 0) = 95;
-    dereference(address(pat[0]) + 1) = 95;
-    dereference(address(pat[0]) + 2) = 116;
-    dereference(address(pat[0]) + 3) = 117;
-    dereference(address(pat[0]) + 4) = 112;
-    dereference(address(pat[0]) + 5) = 108;
-    dereference(address(pat[0]) + 6) = 101;
-    dereference(address(pat[0]) + 7) = 95;
-    let k: i32 = 0;
-    while (k < 8) {
-        if (dereference(buf + k) != dereference(address(pat[0]) + k)) { return 0; }
-        k = k + 1;
-    }
-    return 1;
-}
+unsafe function tup_name_is_tuple(buf: pointer(byte), len: i32): i32 { return codegen_types::cty_tup_name_is_tuple(buf, len); }
 
 unsafe function register_struct(cg: pointer(CodegenCtx), st_idx: i32): void {
     let sr: pointer(StructReg) = cg.sr;
@@ -3419,13 +3246,7 @@ unsafe function match_tok_is_wild(cg: pointer(CodegenCtx), tok: i32): i32 {
     return 0;
 }
 
-unsafe function match_tag_is_scalar(t: i32): i32 {
-    if (ty_is_integer(t) != 0) { return 1; }
-    if (t == TY_BOOL() || t == TY_CHAR()) { return 1; }
-    if (t == TY_F32() || t == TY_F64()) { return 1; }
-    if (t == TY_PTR() || t == TY_FN()) { return 1; }
-    return 0;
-}
+unsafe function match_tag_is_scalar(t: i32): i32 { return codegen_types::cty_match_tag_is_scalar(t); }
 
 unsafe function match_unify_tag(a: i32, b: i32, out_ok: pointer(i32)): i32 {
     if (a == TY_NEVER()) { dereference(out_ok) = 1; return b; }
@@ -9536,7 +9357,7 @@ unsafe function emit_expr(cg: pointer(CodegenCtx), idx: i32): void {
             }
             let sv_is_sysv: i32 = 0;
             if (sv_tag_abi >= 0) { sv_is_sysv = abi_is_sysv(sv_tag_abi); }
-            if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { sv_is_sysv = abi_is_sysv(g_default_abi); }
+            if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { sv_is_sysv = abi_is_sysv(get_default_abi()); }
             if (sv_is_sysv != 0) {
                 let sv_has_sret: i32 = 0;
                 let sv_sret_sz: i32 = 0;

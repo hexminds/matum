@@ -1,0 +1,107 @@
+namespace compiler::codegen_abi;
+
+use compiler::ast;
+use compiler::asm_buf;
+
+/* ===== ADR-0053 S3 / TC-0179: extern "<abi>" target default ABI and effective ABI ===== */
+/* L2 target default ABI explicit config (decision C): Win64 for now; switch only here. */
+let g_default_abi: i32 = 2; /* ast::CALL_ABI_WIN64() */
+
+public unsafe function cfg_set_default_abi(abi: i32): void {
+    g_default_abi = abi;
+}
+
+public unsafe function cfg_get_default_abi(): i32 {
+    return g_default_abi;
+}
+
+/* tag -> effective ABI: DEFAULT/C -> default_abi; WIN64/EFIAPI -> Win64; SYSV64 -> SysV. */
+public unsafe function cfg_abi_effective(tag: i32): i32 {
+    if (tag == ast::CALL_ABI_SYSV64()) { return ast::CALL_ABI_SYSV64(); }
+    if (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI()) { return ast::CALL_ABI_WIN64(); }
+    return g_default_abi;
+}
+
+public unsafe function cfg_abi_is_sysv(tag: i32): i32 {
+    if (cfg_abi_effective(tag) == ast::CALL_ABI_SYSV64()) { return 1; }
+    return 0;
+}
+
+/* TC-0201 / BUG-083：函数指针语境下的「非默认 ABI」按宿主 C11 目标默认 ABI 判定
+ * （macOS=SysV，Windows/Linux=Win64）。L2 自身仍按 ADR-0053 决策 11 使用 Win64
+ * 代码生成模型；此处只让显式 extern "win64"/"efiapi" 在 Darwin 宿主被诊断，
+ * 与 C11 irgen 的 function_abi_allows_pointer 对齐，不改变非 Darwin 分支。 */
+public unsafe function cfg_abi_is_nondefault(tag: i32, darwin_x64: i32): i32 {
+    if (darwin_x64 != 0 && (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI())) {
+        return 1;
+    }
+    if (cfg_abi_is_sysv(tag) != cfg_abi_is_sysv(g_default_abi)) { return 1; }
+    return 0;
+}
+
+public unsafe function cfg_abi_tag_label(tag: i32): String {
+    if (tag == ast::CALL_ABI_C()) { return "C"; }
+    if (tag == ast::CALL_ABI_WIN64()) { return "win64"; }
+    if (tag == ast::CALL_ABI_SYSV64()) { return "sysv64"; }
+    if (tag == ast::CALL_ABI_EFIAPI()) { return "efiapi"; }
+    return "C";
+}
+
+public unsafe function cfg_sysv_gp_reg(idx: i32): String {
+    if (idx == 0) { return "rdi"; }
+    if (idx == 1) { return "rsi"; }
+    if (idx == 2) { return "rdx"; }
+    if (idx == 3) { return "rcx"; }
+    if (idx == 4) { return "r8"; }
+    return "r9";
+}
+
+public unsafe function cfg_sysv_xmm_reg(idx: i32): String {
+    if (idx == 0) { return "xmm0"; }
+    if (idx == 1) { return "xmm1"; }
+    if (idx == 2) { return "xmm2"; }
+    if (idx == 3) { return "xmm3"; }
+    if (idx == 4) { return "xmm4"; }
+    if (idx == 5) { return "xmm5"; }
+    if (idx == 6) { return "xmm6"; }
+    return "xmm7";
+}
+
+public unsafe function cfg_ab_int(ab: pointer(asm_buf::AsmBuf), v: i64): void {
+    if (v == 0) {
+        asm_buf::buf_ch(ab, 48);
+        return;
+    }
+    let tmp: byte[32];
+    let pos: i32 = 0;
+    let neg: i32 = 0;
+    let x: i64 = v;
+    if (x < 0) {
+        neg = 1;
+        x = 0 - x;
+    }
+    while (x > 0) {
+        let d: i64 = x % 10;
+        tmp[pos] = cast(byte, 48 + cast(i32, d));
+        pos = pos + 1;
+        x = x / 10;
+    }
+    if (neg) { asm_buf::buf_ch(ab, 45); }
+    while (pos > 0) {
+        pos = pos - 1;
+        asm_buf::buf_ch(ab, cast(i32, tmp[pos]));
+    }
+}
+
+/* ===== BUG-069 / TC-0171：跨调用存活的压栈 ===== */
+/* 跨调用存活的压栈一律占 16 字节（8 字节值 + 8 字节相位填充），填充置于值下方，
+ * 故既有的 [rsp] 读法与 pop 序列无需改动。
+ * Win64 ABI 要求 call 前 rsp 为 16 字节对齐；函数体内基址已 16 字节对齐，
+ * 因此跨调用期间栈上残留字节恒为 16 的倍数即相位不漂移。 */
+public unsafe function cfg_push_live_rax(ab: pointer(asm_buf::AsmBuf)): void {
+    asm_buf::buf_str(ab, "    sub rsp, 8\n    push rax\n");
+}
+
+public unsafe function cfg_push_live_rdx(ab: pointer(asm_buf::AsmBuf)): void {
+    asm_buf::buf_str(ab, "    sub rsp, 8\n    push rdx\n");
+}

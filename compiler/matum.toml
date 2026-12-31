@@ -35,6 +35,16 @@ name = "asm_buf"
 sources = ["src/asm_buf.mtm"]
 
 [[module]]
+name = "codegen_abi"
+deps = ["ast", "asm_buf"]
+sources = ["src/codegen_abi.mtm"]
+
+[[module]]
+name = "codegen_types"
+deps = ["tokens"]
+sources = ["src/codegen_types.mtm"]
+
+[[module]]
 name = "asm_peephole"
 deps = ["tokens", "asm_buf"]
 sources = ["src/asm_peephole.mtm"]
@@ -46,7 +56,7 @@ sources = ["src/codegen_target.mtm"]
 
 [[module]]
 name = "codegen_x64"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "asm_peephole", "codegen_target"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]
