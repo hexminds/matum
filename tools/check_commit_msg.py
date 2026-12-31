@@ -42,14 +42,29 @@ TYPES = (
 )
 
 HEADER_RE = re.compile(
-    r"^(?:"
+    r"^(?P<type>"
     + "|".join(TYPES)
     + r")\([a-z0-9][a-z0-9_-]*\):\s+"
     r"(?P<anchor>[A-Z][A-Z0-9_-]{1,24})\s+"
     r"(?P<subject>.+)$"
 )
 
+BUG_HEADING_RE = re.compile(r"^###\s+(BUG-\d{3,})\b", re.MULTILINE)
+BUG_REF_RE = re.compile(r"\bBUG-\d{3,}\b")
+
 BYPASS_PREFIXES = ("Merge ", "Revert ", "fixup! ", "squash! ")
+
+
+def load_known_bugs(bug_log_path: Path) -> set[str]:
+    try:
+        content = bug_log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    return set(BUG_HEADING_RE.findall(content))
+
+
+def strip_comments(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
 def validate_subject(first_line: str) -> tuple[bool, str]:
@@ -67,6 +82,32 @@ def validate_subject(first_line: str) -> tuple[bool, str]:
         )
     if len(m.group("subject").strip()) < 3:
         return False, "commit subject description after anchor is too short"
+    return True, "ok"
+
+
+def validate_message(text: str, known_bugs: set[str] | None = None) -> tuple[bool, str]:
+    first = first_non_comment_line(text)
+    ok, reason = validate_subject(first)
+    if not ok:
+        return False, reason
+    if first.startswith(BYPASS_PREFIXES):
+        return True, reason
+    m = HEADER_RE.match(first)
+    if m and m.group("type") == "fix":
+        body = strip_comments(text)
+        refs = sorted(set(BUG_REF_RE.findall(body)))
+        if not refs:
+            return (
+                False,
+                "fix(...) commit must reference a registered BUG-xxx in .ai/bug-log.md",
+            )
+        if known_bugs is not None:
+            missing = [b for b in refs if b not in known_bugs]
+            if missing:
+                return (
+                    False,
+                    f"referenced {', '.join(missing)} not found in .ai/bug-log.md",
+                )
     return True, "ok"
 
 
@@ -107,11 +148,33 @@ def selftest() -> int:
         ok, _ = validate_subject(msg)
         if ok:
             failures.append(f"expected FAIL for {msg!r}, got PASS")
+    msg_good = [
+        "fix(backend): BUG-067 isolate L2 temp directories per process",
+        "fix(ir): TC-0299 bind enum locals\n\n- fixes BUG-124\n",
+        "feat(cli): TC-0166 add --version output",
+    ]
+    msg_bad = [
+        "fix(ir): TC-0299 missing bug id",
+        "fix(ir): BUG-999 unregistered bug id",
+        "fix(ir): TC-0299 bad ref\n\n- fixes BUG-999\n",
+    ]
+    fake_bugs = {"BUG-067", "BUG-124"}
+    for msg in msg_good:
+        ok, reason = validate_message(msg, fake_bugs)
+        if not ok:
+            failures.append(f"expected PASS for {msg!r}, got FAIL: {reason}")
+    for msg in msg_bad:
+        ok, _ = validate_message(msg, fake_bugs)
+        if ok:
+            failures.append(f"expected FAIL for {msg!r}, got PASS")
     if failures:
         for f in failures:
             print(f"FAIL {f}", file=sys.stderr)
         return 1
-    print(f"commit-msg selftest: OK ({len(good)} valid, {len(bad)} invalid)")
+    print(
+        f"commit-msg selftest: OK ({len(good)} valid subjects, {len(bad)} invalid subjects, "
+        f"{len(msg_good)} valid fix msgs, {len(msg_bad)} invalid fix msgs)"
+    )
     return 0
 
 
@@ -133,8 +196,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"commit-msg: failed to read {path}: {exc}", file=sys.stderr)
         return 1
 
+    bug_log = Path(__file__).resolve().parent.parent / ".ai" / "bug-log.md"
+    known_bugs = load_known_bugs(bug_log) if bug_log.is_file() else None
     first = first_non_comment_line(text)
-    ok, reason = validate_subject(first)
+    ok, reason = validate_message(text, known_bugs)
     if not ok:
         print(f"[commit-msg] FAIL: {reason}", file=sys.stderr)
         print(f"[commit-msg] got : {first!r}", file=sys.stderr)
