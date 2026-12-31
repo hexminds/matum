@@ -255,8 +255,9 @@ typedef struct ASTNode {
 
     /* AST_STRUCT_DECL */
     char *struct_name;
-    char **field_names;   /* field name strings */
-    VarType *field_types; /* field type of each field */
+    char **field_names;    /* field name strings */
+    VarType *field_types;  /* field type of each field */
+    int *field_bit_widths; /* ADR-0076: 0 = regular, >0 = bit width, -1 = invalid/non-const */
     int field_count;
     int field_cap;
     int struct_size;          /* total byte size, computed after declaration */
@@ -417,6 +418,7 @@ void type_alias_reset(void);
 
 /* struct field management */
 void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type);
+void ast_struct_set_last_field_bitfield(ASTNode *struct_decl, int bit_width);
 void ast_struct_add_method(ASTNode *struct_decl, ASTNode *method);
 void ast_enum_add_variant(ASTNode *enum_decl, const char *name, int value);
 /* ADR-0037：设置泛型 enum 类型参数名（深拷贝） */
@@ -444,12 +446,15 @@ typedef struct {
     char **field_names;
     VarType *field_types;
     int *field_offsets;
+    int *field_bit_widths;  /* ADR-0076: 0 = regular, >0 = bit width */
+    int *field_bit_offsets; /* ADR-0076: LSB-first bit offset from byte 0 */
     int field_count;
     int total_size;
     int total_align;
     int is_must_use;
-    int is_linear; /* linear struct/class（ADR-0059） */
-    int is_union;  /* 非标签 union（ADR-0068） */
+    int is_linear;   /* linear struct/class（ADR-0059） */
+    int is_union;    /* 非标签 union（ADR-0068） */
+    int is_bitfield; /* ADR-0076: 1 if packed bitfield struct */
 } StructDef;
 
 /* register/lookup struct definitions by name */
@@ -458,6 +463,8 @@ StructDef *struct_registry_lookup(const char *name);
 int struct_registry_count(void);
 const StructDef *struct_registry_at(int index);
 int struct_registry_field_offset(const char *struct_name, const char *field_name);
+int struct_registry_field_bit_width(const char *struct_name, const char *field_name);
+int struct_registry_field_bit_offset(const char *struct_name, const char *field_name);
 VarType struct_registry_field_type(const char *struct_name, const char *field_name);
 const char *struct_registry_field_struct_name(const char *struct_name, const char *field_name);
 int struct_registry_total_size(const char *struct_name);

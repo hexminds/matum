@@ -1,0 +1,8 @@
+#[packed]
+struct BadBaseType {
+    x: f32 : 8;
+}
+
+function main(): i32 {
+    return 0;
+}

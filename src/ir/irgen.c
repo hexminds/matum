@@ -3814,6 +3814,14 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
             }
             return dst;
         }
+        if (operand->type == AST_FIELD_ACCESS) {
+            const char *obj_struct = expr_struct_name_cx(cx, operand->field_object);
+            if (obj_struct &&
+                struct_registry_field_bit_width(obj_struct, operand->field_name) != 0) {
+                irgen_error_at(node, "cannot take address of a bitfield");
+                return ir_null();
+            }
+        }
         irgen_error_at(node, "address() requires a variable or array element");
         return ir_null();
     }
@@ -3885,6 +3893,11 @@ static IrOperand lower_unary(GenCtx *cx, ASTNode *node) {
         }
         if (operand->type == AST_FIELD_ACCESS) {
             const char *obj_struct = expr_struct_name_cx(cx, operand->field_object);
+            if (obj_struct &&
+                struct_registry_field_bit_width(obj_struct, operand->field_name) != 0) {
+                irgen_error_at(node, "cannot take address of a bitfield");
+                return ir_null();
+            }
             int off =
                 obj_struct ? struct_registry_field_offset(obj_struct, operand->field_name) : -1;
             if (off < 0) {

@@ -799,9 +799,35 @@ static void parse_struct_body(Parser *p, ASTNode *decl, const char *owner_name) 
             field_type = type_make_pointer(field_type);
         }
 
+        int has_bitfield = 0;
+        int bit_width = 0;
+        if (current(p)->type == TOK_COLON) {
+            has_bitfield = 1;
+            advance(p); /* 吞掉 : */
+            ASTNode *wexpr = parse_expr(p);
+            if (wexpr && wexpr->type == AST_NUMBER && wexpr->value) {
+                char *endp = NULL;
+                long long wv = strtoll(wexpr->value, &endp, 0);
+                if (endp && *endp == '\0') {
+                    bit_width = (wv > 0 && wv <= 1024) ? (int)wv : -2;
+                } else {
+                    bit_width = -1;
+                }
+            } else if (wexpr && wexpr->type == AST_UNARY && wexpr->unary_op &&
+                       strcmp(wexpr->unary_op, "-") == 0 && wexpr->unary_expr &&
+                       wexpr->unary_expr->type == AST_NUMBER) {
+                bit_width = -2;
+            } else {
+                bit_width = -1;
+            }
+            ast_free(wexpr);
+        }
+
         expect(p, TOK_SEMICOLON, ";");
 
         ast_struct_add_field(decl, field_name->literal, field_type);
+        if (has_bitfield)
+            ast_struct_set_last_field_bitfield(decl, bit_width);
     }
 
     expect(p, TOK_RBRACE, "}");

@@ -2306,6 +2306,10 @@ unsafe function parse_struct_decl(p: pointer(Parser)): i32 {
         let fp: pointer(ast::AstNode) = ast::ast_get(p.pool, fld);
         fp.tok_idx = fname;
         parse_type_into(p, fp);
+        if (cur_kind(p) == tokens::TK_COLON()) {
+            let _ = advance(p);
+            fp.a = parse_expr(p);
+        }
         let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
         ast::ast_add_child(p.pool, st, fld);
         pending_m_mu = 0;

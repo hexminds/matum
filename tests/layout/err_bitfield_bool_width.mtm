@@ -1,0 +1,9 @@
+#[packed]
+struct BadBoolWidth {
+    flag: bool : 2;
+    rest: u8 : 6;
+}
+
+function main(): i32 {
+    return 0;
+}

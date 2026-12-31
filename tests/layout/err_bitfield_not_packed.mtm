@@ -1,0 +1,8 @@
+struct NotPacked {
+    flag: bool : 1;
+    rest: u8 : 7;
+}
+
+function main(): i32 {
+    return 0;
+}

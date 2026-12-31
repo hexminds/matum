@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 344 张：Confirmed 18、Done 297、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 345 张：Confirmed 18、Done 298、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（297）
+### Done（298）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -330,6 +330,7 @@
 | TC-0342 | 修复 BUG-159：L2 extern 返回 pointer(T) 与无注解 let 指针推导的写宽误发射（8 字节→元素宽度） | L2 | 2027-01-01T00:18:33+08:00 | [TC-0342-fix-bug159-l2-u8-ptr-store-width.md](TC-0342-fix-bug159-l2-u8-ptr-store-width.md) |
 | TC-0343 | CM-13 S2：标量 comptime function 与 comptime { ... } AST 解释器（双前端同步） | L2 | 2027-01-01T00:55:00+08:00 | [TC-0343-cm13-s2-scalar-comptime.md](TC-0343-cm13-s2-scalar-comptime.md) |
 | TC-0344 | CM-13 S3：定长数组 comptime 常量表（let TABLE: T[N] = comptime { ... };，双前端同步） | L2 | 2027-01-01T01:05:00+08:00 | [TC-0344-cm13-s3-comptime-array-tables.md](TC-0344-cm13-s3-comptime-array-tables.md) |
+| TC-0345 | CM-14 S1：硬件打包位域语法解析、布局校验与双前端诊断（ADR-0076） | L2 | 2027-01-01T01:18:00+08:00 | [TC-0345-cm14-s1-packed-bitfield-parse-validate.md](TC-0345-cm14-s1-packed-bitfield-parse-validate.md) |
 
 ### Completed（2）
 

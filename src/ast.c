@@ -68,6 +68,30 @@ static int struct_field_type_size(VarType t) {
     }
 }
 
+static int bitfield_base_bits(VarType t) {
+    t = type_strip_const(t);
+    if (type_is_pointer(t) || type_is_fn(t) || type_is_struct(t) || type_is_enum(t))
+        return 0;
+    switch (t) {
+    case TYPE_BOOL:
+        return 1;
+    case TYPE_I8:
+    case TYPE_U8:
+        return 8;
+    case TYPE_I16:
+    case TYPE_U16:
+        return 16;
+    case TYPE_I32:
+    case TYPE_U32:
+        return 32;
+    case TYPE_I64:
+    case TYPE_U64:
+        return 64;
+    default:
+        return 0;
+    }
+}
+
 static void struct_def_free(StructDef *def) {
     free(def->name);
     free(def->base_name);
@@ -77,6 +101,8 @@ static void struct_def_free(StructDef *def) {
     free(def->field_names);
     free(def->field_types);
     free(def->field_offsets);
+    free(def->field_bit_widths);
+    free(def->field_bit_offsets);
     def->name = NULL;
     def->base_name = NULL;
     def->field_count = 0;
@@ -118,11 +144,14 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
     def->field_names = (char **)malloc(sizeof(char *) * (total_fields + 1));
     def->field_types = (VarType *)malloc(sizeof(VarType) * (total_fields + 1));
     def->field_offsets = (int *)malloc(sizeof(int) * (total_fields + 1));
+    def->field_bit_widths = (int *)calloc((size_t)(total_fields + 1), sizeof(int));
+    def->field_bit_offsets = (int *)calloc((size_t)(total_fields + 1), sizeof(int));
     def->field_count = total_fields;
     def->total_size = struct_decl->struct_size;
     def->is_must_use = struct_decl->is_must_use;
     def->is_linear = struct_decl->is_linear;
     def->is_union = struct_decl->is_union;
+    def->is_bitfield = 0;
 
     if (def->is_union && own_count == 0) {
         diag_error(path, struct_decl->line, 0, "union '%s' must have at least one field",
@@ -139,10 +168,79 @@ void struct_registry_register(ASTNode *struct_decl, const char *path) {
         def->field_names[j] = strdup(struct_decl->field_names[i]);
         def->field_types[j] = struct_decl->field_types[i];
         def->field_offsets[j] = 0;
+        def->field_bit_widths[j] =
+            struct_decl->field_bit_widths ? struct_decl->field_bit_widths[i] : 0;
+        def->field_bit_offsets[j] = 0;
     }
 
     int offset = 0;
     StructLayout layout = struct_decl->struct_layout;
+    int bf_count = 0;
+    int non_bf_count = 0;
+    for (int i = 0; i < def->field_count; i++) {
+        if (def->field_bit_widths[i] != 0)
+            bf_count++;
+        else
+            non_bf_count++;
+    }
+    if (bf_count > 0) {
+        def->is_bitfield = 1;
+        if (layout != LAYOUT_PACKED) {
+            diag_error(path, struct_decl->line, 0, "bitfield requires a #[packed] struct");
+        }
+        if (non_bf_count > 0) {
+            diag_error(path, struct_decl->line, 0,
+                       "cannot mix bitfield and non-bitfield fields in the same struct");
+        }
+        int total_bits = 0;
+        int valid_all = 1;
+        for (int i = 0; i < def->field_count; i++) {
+            int w = def->field_bit_widths[i];
+            if (w == 0) {
+                valid_all = 0;
+                continue;
+            }
+            if (w < 0 && w != -2) {
+                diag_error(path, struct_decl->line, 0,
+                           "bitfield width must be a compile-time integer constant");
+                valid_all = 0;
+                continue;
+            }
+            VarType bt = type_strip_const(def->field_types[i]);
+            int max_bits = bitfield_base_bits(bt);
+            if (max_bits == 0) {
+                diag_error(path, struct_decl->line, 0, "unsupported bitfield base type");
+                valid_all = 0;
+                continue;
+            }
+            if (bt == TYPE_BOOL && w != 1) {
+                diag_error(path, struct_decl->line, 0, "bool bitfield must have width 1");
+                valid_all = 0;
+                continue;
+            }
+            if (w <= 0 || w > max_bits) {
+                diag_error(path, struct_decl->line, 0,
+                           "bitfield width out of range for field type");
+                valid_all = 0;
+                continue;
+            }
+            def->field_bit_offsets[i] = total_bits;
+            def->field_offsets[i] = total_bits / 8;
+            total_bits += w;
+        }
+        if (valid_all &&
+            !(total_bits == 8 || total_bits == 16 || total_bits == 32 || total_bits == 64)) {
+            diag_error(path, struct_decl->line, 0,
+                       "packed bitfield struct total width must be 8, 16, 32, or 64 bits");
+        }
+        int total_align = struct_decl->explicit_align > 1 ? struct_decl->explicit_align : 1;
+        def->total_align = total_align;
+        def->total_size = (total_bits > 0) ? ((total_bits + 7) / 8) : 1;
+        if (def->total_size < 1)
+            def->total_size = 1;
+        struct_decl->struct_size = def->total_size;
+        return;
+    }
     if (layout == LAYOUT_AUTO && own_count > 1) {
         /* 按对齐降序稳定排序（仅重排本 struct 自有字段，保留基类前缀） */
         for (int i = base_count + 1; i < def->field_count; i++) {
@@ -298,6 +396,28 @@ int struct_registry_field_offset(const char *struct_name, const char *field_name
     for (int i = 0; i < def->field_count; i++) {
         if (strcmp(def->field_names[i], field_name) == 0)
             return def->field_offsets[i];
+    }
+    return -1;
+}
+
+int struct_registry_field_bit_width(const char *struct_name, const char *field_name) {
+    StructDef *def = struct_registry_lookup(struct_name);
+    if (!def || !def->is_bitfield || !def->field_bit_widths)
+        return 0;
+    for (int i = 0; i < def->field_count; i++) {
+        if (strcmp(def->field_names[i], field_name) == 0)
+            return def->field_bit_widths[i];
+    }
+    return 0;
+}
+
+int struct_registry_field_bit_offset(const char *struct_name, const char *field_name) {
+    StructDef *def = struct_registry_lookup(struct_name);
+    if (!def || !def->is_bitfield || !def->field_bit_offsets)
+        return -1;
+    for (int i = 0; i < def->field_count; i++) {
+        if (strcmp(def->field_names[i], field_name) == 0)
+            return def->field_bit_offsets[i];
     }
     return -1;
 }
@@ -1120,6 +1240,7 @@ ASTNode *ast_new_struct_decl(const char *name) {
     node->field_cap = 4;
     node->field_names = (char **)malloc(sizeof(char *) * node->field_cap);
     node->field_types = (VarType *)malloc(sizeof(VarType) * node->field_cap);
+    node->field_bit_widths = (int *)calloc((size_t)node->field_cap, sizeof(int));
     node->field_count = 0;
     node->struct_size = 0;
     node->is_class = 0;
@@ -1132,15 +1253,28 @@ ASTNode *ast_new_struct_decl(const char *name) {
 
 void ast_struct_add_field(ASTNode *struct_decl, const char *name, VarType type) {
     if (struct_decl->field_count >= struct_decl->field_cap) {
+        int old_cap = struct_decl->field_cap;
         struct_decl->field_cap *= 2;
         struct_decl->field_names =
             (char **)realloc(struct_decl->field_names, sizeof(char *) * struct_decl->field_cap);
         struct_decl->field_types =
             (VarType *)realloc(struct_decl->field_types, sizeof(VarType) * struct_decl->field_cap);
+        struct_decl->field_bit_widths =
+            (int *)realloc(struct_decl->field_bit_widths, sizeof(int) * struct_decl->field_cap);
+        for (int i = old_cap; i < struct_decl->field_cap; i++)
+            struct_decl->field_bit_widths[i] = 0;
     }
     struct_decl->field_names[struct_decl->field_count] = strdup(name);
     struct_decl->field_types[struct_decl->field_count] = type;
+    if (struct_decl->field_bit_widths)
+        struct_decl->field_bit_widths[struct_decl->field_count] = 0;
     struct_decl->field_count++;
+}
+
+void ast_struct_set_last_field_bitfield(ASTNode *struct_decl, int bit_width) {
+    if (!struct_decl || struct_decl->field_count <= 0 || !struct_decl->field_bit_widths)
+        return;
+    struct_decl->field_bit_widths[struct_decl->field_count - 1] = bit_width;
 }
 
 void ast_struct_add_method(ASTNode *struct_decl, ASTNode *method) {
@@ -1668,6 +1802,7 @@ void ast_free(ASTNode *node) {
         }
         free(node->field_names);
         free(node->field_types);
+        free(node->field_bit_widths);
         for (i = 0; i < node->method_count; i++) {
             ast_free(node->methods[i]);
         }
@@ -2154,9 +2289,13 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
             (char **)malloc(sizeof(char *) * (node->field_count ? node->field_count : 1));
         n->field_types =
             (VarType *)malloc(sizeof(VarType) * (node->field_count ? node->field_count : 1));
+        n->field_bit_widths =
+            (int *)calloc((size_t)(node->field_count ? node->field_count : 1), sizeof(int));
         for (i = 0; i < node->field_count; i++) {
             n->field_names[i] = strdup(node->field_names[i]);
             n->field_types[i] = subst_var_type(node->field_types[i], args, argc);
+            if (node->field_bit_widths)
+                n->field_bit_widths[i] = node->field_bit_widths[i];
         }
         n->method_count = node->method_count;
         n->methods =

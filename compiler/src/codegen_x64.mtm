@@ -721,10 +721,13 @@ unsafe function register_struct(cg: pointer(codegen_ctx::CodegenCtx), st_idx: i3
         asm_buf::asm_buf_free(address(eb));
     }
     let fill_idx: i32 = 0;
+    let bf_count: i32 = 0;
+    let non_bf_count: i32 = 0;
     let cur: i32 = sp.child_head;
     while (cur >= 0) {
         let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, cur);
         if (fp.kind == ast::AST_FIELD_DECL()) {
+            if (fp.a >= 0) { bf_count = bf_count + 1; } else { non_bf_count = non_bf_count + 1; }
             if (is_union != 0 && fp.tok_idx >= 0) {
                 let fn_off: i32 = tok_off(cg, fp.tok_idx);
                 let fn_len: i32 = tok_len(cg, fp.tok_idx);
@@ -810,6 +813,8 @@ unsafe function register_struct(cg: pointer(codegen_ctx::CodegenCtx), st_idx: i3
             dereference(sr.fld_offs + dst_fi) = dereference(sr.fld_offs + src_fi);
             dereference(sr.fld_lens + dst_fi) = dereference(sr.fld_lens + src_fi);
             dereference(sr.fld_byte_offs + dst_fi) = dereference(sr.fld_byte_offs + src_fi);
+            dereference(sr.fld_bit_offs + dst_fi) = dereference(sr.fld_bit_offs + src_fi);
+            dereference(sr.fld_bit_widths + dst_fi) = dereference(sr.fld_bit_widths + src_fi);
             dereference(sr.fld_sizes + dst_fi) = dereference(sr.fld_sizes + src_fi);
             dereference(sr.fld_elem_sizes + dst_fi) = dereference(sr.fld_elem_sizes + src_fi);
             dereference(sr.fld_ptr_depth + dst_fi) = dereference(sr.fld_ptr_depth + src_fi);
@@ -822,6 +827,107 @@ unsafe function register_struct(cg: pointer(codegen_ctx::CodegenCtx), st_idx: i3
         }
         offset = dereference(sr.st_sizes + base_idx);
         max_align = dereference(sr.st_aligns + base_idx);
+    }
+    if (bf_count > 0) {
+        if (layout_mode != 3) {
+            diag::diag_error(sp.line, sp.col, "bitfield requires a #[packed] struct");
+        }
+        if (non_bf_count > 0 || base_idx >= 0) {
+            diag::diag_error(sp.line, sp.col, "cannot mix bitfield and non-bitfield fields in the same struct");
+        }
+        let total_bits: i32 = 0;
+        let valid_all: i32 = 1;
+        let bk: i32 = 0;
+        while (bk < nfields && ok != 0) {
+            let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(fidxs + bk));
+            let bw: i32 = 0;
+            if (fp.a < 0) {
+                valid_all = 0;
+            } else {
+                let wnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fp.a);
+                if (wnp != null && wnp.kind == ast::AST_NUMBER()) {
+                    let wval: i64 = parse_int_span(cg.src, wnp.text_off, wnp.text_len);
+                    if (wval > 0 && wval <= 1024) { bw = cast(i32, wval); } else { bw = -2; }
+                } elseif (wnp != null && wnp.kind == ast::AST_UNARY() && wnp.tok_idx >= 0 &&
+                          dereference(cg.tl.kinds + wnp.tok_idx) == tokens::TK_MINUS()) {
+                    let subp: pointer(ast::AstNode) = ast::ast_get(cg.pool, wnp.a);
+                    if (subp != null && subp.kind == ast::AST_NUMBER()) { bw = -2; } else { bw = -1; }
+                } else {
+                    bw = -1;
+                }
+                if (bw == -1) {
+                    diag::diag_error(fp.line, fp.col, "bitfield width must be a compile-time integer constant");
+                    valid_all = 0;
+                } else {
+                    let max_bits: i32 = 0;
+                    let is_bool_bf: i32 = 0;
+                    if (fp.ptr_depth == 0 && fp.type_tok >= 0 &&
+                        tflags_is_ref(fp.flags) == 0 && tflags_is_mref(fp.flags) == 0) {
+                        let fto: i32 = tok_off(cg, fp.type_tok);
+                        let ftl: i32 = tok_len(cg, fp.type_tok);
+                        if (tokens::buf_eq_lit(cg.src, fto, ftl, "bool") != 0) { max_bits = 1; is_bool_bf = 1; }
+                        elseif (tokens::buf_eq_lit(cg.src, fto, ftl, "u8") != 0 || tokens::buf_eq_lit(cg.src, fto, ftl, "i8") != 0) { max_bits = 8; }
+                        elseif (tokens::buf_eq_lit(cg.src, fto, ftl, "u16") != 0 || tokens::buf_eq_lit(cg.src, fto, ftl, "i16") != 0) { max_bits = 16; }
+                        elseif (tokens::buf_eq_lit(cg.src, fto, ftl, "u32") != 0 || tokens::buf_eq_lit(cg.src, fto, ftl, "i32") != 0) { max_bits = 32; }
+                        elseif (tokens::buf_eq_lit(cg.src, fto, ftl, "u64") != 0 || tokens::buf_eq_lit(cg.src, fto, ftl, "i64") != 0) { max_bits = 64; }
+                    }
+                    if (max_bits == 0) {
+                        diag::diag_error(fp.line, fp.col, "unsupported bitfield base type");
+                        valid_all = 0;
+                    } elseif (is_bool_bf != 0 && bw != 1) {
+                        diag::diag_error(fp.line, fp.col, "bool bitfield must have width 1");
+                        valid_all = 0;
+                    } elseif (bw <= 0 || bw > max_bits) {
+                        diag::diag_error(fp.line, fp.col, "bitfield width out of range for field type");
+                        valid_all = 0;
+                    }
+                }
+            }
+            let fi: i32 = sr.fld_count;
+            let foff: i32 = tok_off(cg, fp.tok_idx);
+            let flen: i32 = tok_len(cg, fp.tok_idx);
+            let f_name_off: i32 = sr_intern(sr, cg.src, foff, flen);
+            if (f_name_off < 0) {
+                ok = 0;
+            } else {
+                dereference(sr.fld_offs + fi) = f_name_off;
+                dereference(sr.fld_lens + fi) = flen;
+                dereference(sr.fld_byte_offs + fi) = total_bits / 8;
+                dereference(sr.fld_bit_offs + fi) = total_bits;
+                if (bw > 0) { dereference(sr.fld_bit_widths + fi) = bw; } else { dereference(sr.fld_bit_widths + fi) = 0; }
+                dereference(sr.fld_sizes + fi) = node_type_size(cg, fp);
+                dereference(sr.fld_elem_sizes + fi) = node_elem_size(cg, fp);
+                dereference(sr.fld_ptr_depth + fi) = fp.ptr_depth;
+                dereference(sr.fld_struct_idx + fi) = node_struct_idx(cg, fp);
+                dereference(sr.fld_is_str + fi) = node_is_string_type(cg, fp);
+                dereference(sr.fld_type + fi) = node_type_tag(cg, fp);
+                sr.fld_count = fi + 1;
+                fcount = fcount + 1;
+                if (bw > 0) { total_bits = total_bits + bw; }
+            }
+            bk = bk + 1;
+        }
+        if (fidxs != null) { free(cast(pointer(byte), fidxs)); }
+        if (faligns != null) { free(cast(pointer(byte), faligns)); }
+        if (ok == 0) { sr.fld_count = fld_start; return; }
+        if (valid_all != 0 &&
+            total_bits != 8 && total_bits != 16 && total_bits != 32 && total_bits != 64) {
+            diag::diag_error(sp.line, sp.col, "packed bitfield struct total width must be 8, 16, 32, or 64 bits");
+        }
+        let bf_sz: i32 = 1;
+        if (total_bits > 0) { bf_sz = (total_bits + 7) / 8; }
+        let bf_al: i32 = 1;
+        if (explicit_al > 1) { bf_al = explicit_al; }
+        dereference(sr.st_field_count + si) = fcount;
+        dereference(sr.st_sizes + si) = bf_sz;
+        dereference(sr.st_aligns + si) = bf_al;
+        dereference(sr.st_must_use + si) = is_mu;
+        dereference(sr.st_is_class + si) = is_cls + is_union * 2;
+        dereference(sr.st_is_bitfield + si) = 1;
+        dereference(sr.st_base_idx + si) = base_idx;
+        dereference(sr.st_mod + si) = cg.cur_mod_idx;
+        sr.st_count = si + 1;
+        return;
     }
     let k: i32 = 0;
     let u_max_sz: i32 = 0;
@@ -850,6 +956,8 @@ unsafe function register_struct(cg: pointer(codegen_ctx::CodegenCtx), st_idx: i3
             dereference(sr.fld_offs + fi) = f_name_off;
             dereference(sr.fld_lens + fi) = flen;
             dereference(sr.fld_byte_offs + fi) = fboff;
+            dereference(sr.fld_bit_offs + fi) = 0;
+            dereference(sr.fld_bit_widths + fi) = 0;
             dereference(sr.fld_sizes + fi) = fsz;
             dereference(sr.fld_elem_sizes + fi) = node_elem_size(cg, fp);
             dereference(sr.fld_ptr_depth + fi) = fp.ptr_depth;
@@ -882,6 +990,7 @@ unsafe function register_struct(cg: pointer(codegen_ctx::CodegenCtx), st_idx: i3
     dereference(sr.st_aligns + si) = total_align;
     dereference(sr.st_must_use + si) = is_mu;
     dereference(sr.st_is_class + si) = is_cls + is_union * 2;
+    dereference(sr.st_is_bitfield + si) = 0;
     dereference(sr.st_base_idx + si) = base_idx;
     dereference(sr.st_mod + si) = cg.cur_mod_idx;
     sr.st_count = si + 1;
@@ -7958,6 +8067,16 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
     if (np.kind == ast::AST_UNARY()) {
         if (np.tok_idx >= 0 && tokens::buf_eq_lit(cg.src, tok_off(cg, np.tok_idx), tok_len(cg, np.tok_idx), "address")) {
             let anp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+            if (anp != null && anp.kind == ast::AST_FIELD() && anp.tok_idx >= 0) {
+                let bsi: i32 = expr_struct_idx(cg, anp.a);
+                if (bsi >= 0) {
+                    let bfi: i32 = find_struct_field(cg, bsi, tok_off(cg, anp.tok_idx), tok_len(cg, anp.tok_idx));
+                    if (bfi >= 0 && dereference(cg.sr.fld_bit_widths + bfi) != 0) {
+                        diag::diag_error(np.line, np.col, "cannot take address of a bitfield");
+                        return;
+                    }
+                }
+            }
             if (anp != null && anp.kind == ast::AST_IDENT()) {
                 let ali: i32 = find_local_idx(cg, anp.text_off, anp.text_len);
                 let agi: i32 = find_global_idx(cg, anp.text_off, anp.text_len);
@@ -7977,7 +8096,19 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let ok_lv: i32 = 0;
             let opnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (opnp != null && opnp.kind == ast::AST_INDEX()) { ok_lv = 1; }
-            if (opnp != null && opnp.kind == ast::AST_FIELD()) { ok_lv = 1; }
+            if (opnp != null && opnp.kind == ast::AST_FIELD()) {
+                ok_lv = 1;
+                if (opnp.tok_idx >= 0) {
+                    let bsi2: i32 = expr_struct_idx(cg, opnp.a);
+                    if (bsi2 >= 0) {
+                        let bfi2: i32 = find_struct_field(cg, bsi2, tok_off(cg, opnp.tok_idx), tok_len(cg, opnp.tok_idx));
+                        if (bfi2 >= 0 && dereference(cg.sr.fld_bit_widths + bfi2) != 0) {
+                            diag::diag_error(np.line, np.col, "cannot take address of a bitfield");
+                            return;
+                        }
+                    }
+                }
+            }
             if (opnp != null && opnp.kind == ast::AST_IDENT()) {
                 let ali2: i32 = find_local_idx(cg, opnp.text_off, opnp.text_len);
                 let agi2: i32 = find_global_idx(cg, opnp.text_off, opnp.text_len);

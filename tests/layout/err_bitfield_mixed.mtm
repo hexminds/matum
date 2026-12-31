@@ -1,0 +1,9 @@
+#[packed]
+struct MixedFields {
+    a: u8 : 4;
+    b: u8;
+}
+
+function main(): i32 {
+    return 0;
+}

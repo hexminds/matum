@@ -19,6 +19,7 @@ public struct StructReg {
     st_aligns: pointer(i32);
     st_must_use: pointer(i32);
     st_is_class: pointer(i32);
+    st_is_bitfield: pointer(i32);
     st_base_idx: pointer(i32);
     st_mod: pointer(i32);
     st_field_start: pointer(i32);
@@ -27,6 +28,8 @@ public struct StructReg {
     fld_offs: pointer(i32);
     fld_lens: pointer(i32);
     fld_byte_offs: pointer(i32);
+    fld_bit_offs: pointer(i32);
+    fld_bit_widths: pointer(i32);
     fld_sizes: pointer(i32);
     fld_elem_sizes: pointer(i32);
     fld_ptr_depth: pointer(i32);
@@ -115,6 +118,7 @@ public unsafe function ctx_sr_init(sr: pointer(StructReg)): void {
     sr.st_aligns = cast(pointer(i32), malloc(8192 * 4));
     sr.st_must_use = cast(pointer(i32), malloc(8192 * 4));
     sr.st_is_class = cast(pointer(i32), malloc(8192 * 4));
+    sr.st_is_bitfield = cast(pointer(i32), malloc(8192 * 4));
     sr.st_base_idx = cast(pointer(i32), malloc(8192 * 4));
     sr.st_mod = cast(pointer(i32), malloc(8192 * 4));
     sr.st_field_start = cast(pointer(i32), malloc(8192 * 4));
@@ -123,6 +127,8 @@ public unsafe function ctx_sr_init(sr: pointer(StructReg)): void {
     sr.fld_offs = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_lens = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_byte_offs = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_bit_offs = cast(pointer(i32), malloc(16384 * 4));
+    sr.fld_bit_widths = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_sizes = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_elem_sizes = cast(pointer(i32), malloc(16384 * 4));
     sr.fld_ptr_depth = cast(pointer(i32), malloc(16384 * 4));
@@ -216,6 +222,7 @@ public unsafe function ctx_sr_free(sr: pointer(StructReg)): void {
     if (sr.st_aligns != null) { free(cast(pointer(byte), sr.st_aligns)); }
     if (sr.st_must_use != null) { free(cast(pointer(byte), sr.st_must_use)); }
     if (sr.st_is_class != null) { free(cast(pointer(byte), sr.st_is_class)); }
+    if (sr.st_is_bitfield != null) { free(cast(pointer(byte), sr.st_is_bitfield)); }
     if (sr.st_base_idx != null) { free(cast(pointer(byte), sr.st_base_idx)); }
     if (sr.st_mod != null) { free(cast(pointer(byte), sr.st_mod)); }
     if (sr.st_field_start != null) { free(cast(pointer(byte), sr.st_field_start)); }
@@ -223,6 +230,8 @@ public unsafe function ctx_sr_free(sr: pointer(StructReg)): void {
     if (sr.fld_offs != null) { free(cast(pointer(byte), sr.fld_offs)); }
     if (sr.fld_lens != null) { free(cast(pointer(byte), sr.fld_lens)); }
     if (sr.fld_byte_offs != null) { free(cast(pointer(byte), sr.fld_byte_offs)); }
+    if (sr.fld_bit_offs != null) { free(cast(pointer(byte), sr.fld_bit_offs)); }
+    if (sr.fld_bit_widths != null) { free(cast(pointer(byte), sr.fld_bit_widths)); }
     if (sr.fld_sizes != null) { free(cast(pointer(byte), sr.fld_sizes)); }
     if (sr.fld_elem_sizes != null) { free(cast(pointer(byte), sr.fld_elem_sizes)); }
     if (sr.fld_ptr_depth != null) { free(cast(pointer(byte), sr.fld_ptr_depth)); }
@@ -426,6 +435,7 @@ public struct CodegenCtx {
     st_aligns: pointer(i32);
     st_must_use: pointer(i32);
     st_is_class: pointer(i32);
+    st_is_bitfield: pointer(i32);
     st_base_idx: pointer(i32);
     st_mod: pointer(i32);
     st_field_start: pointer(i32);
@@ -434,6 +444,8 @@ public struct CodegenCtx {
     fld_offs: pointer(i32);
     fld_lens: pointer(i32);
     fld_byte_offs: pointer(i32);
+    fld_bit_offs: pointer(i32);
+    fld_bit_widths: pointer(i32);
     fld_sizes: pointer(i32);
     fld_elem_sizes: pointer(i32);
     fld_ptr_depth: pointer(i32);
@@ -514,6 +526,12 @@ public unsafe function ctx_sr_ensure_fld_cap(sr: pointer(StructReg), extra: i32)
     let p9: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_type), cast(usize, nb)));
     if (p9 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
     sr.fld_type = p9;
+    let p10: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_bit_offs), cast(usize, nb)));
+    if (p10 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_bit_offs = p10;
+    let p11: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), sr.fld_bit_widths), cast(usize, nb)));
+    if (p11 == null) { diag::diag_error(0, 0, "out of memory growing struct field table"); return -1; }
+    sr.fld_bit_widths = p11;
     sr.fld_cap = nc;
     return 0;
 }

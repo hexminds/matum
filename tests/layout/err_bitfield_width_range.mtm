@@ -1,0 +1,8 @@
+#[packed]
+struct OverflowField {
+    x: u8 : 9;
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,52 @@
+#[packed]
+struct PageEntry {
+    present: bool : 1;
+    writable: bool : 1;
+    user: bool : 1;
+    write_through: bool : 1;
+    cache_disable: bool : 1;
+    accessed: bool : 1;
+    dirty: bool : 1;
+    huge_page: bool : 1;
+    global: bool : 1;
+    avail_low: u8 : 3;
+    pfn: u64 : 40;
+    avail_high: u16 : 11;
+    no_exec: bool : 1;
+}
+
+static_assert(size_of(PageEntry) == 8, "x64 PTE must be 8 bytes");
+
+#[packed]
+struct SignedField16 {
+    lo: u8 : 4;
+    delta: i8 : 4;
+    _: u8 : 8;
+}
+
+static_assert(size_of(SignedField16) == 2, "SignedField16 must be 2 bytes");
+
+#[packed]
+struct Flags8 {
+    a: bool : 1;
+    b: u8 : 3;
+    c: u8 : 4;
+}
+
+static_assert(size_of(Flags8) == 1, "Flags8 must be 1 byte");
+
+#[packed]
+struct PciReg32 {
+    vendor: u16 : 16;
+    device: u16 : 16;
+}
+
+static_assert(size_of(PciReg32) == 4, "PciReg32 must be 4 bytes");
+
+function main(): i32 {
+    println(size_of(PageEntry));
+    println(size_of(SignedField16));
+    println(size_of(Flags8));
+    println(size_of(PciReg32));
+    return 0;
+}

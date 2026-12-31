@@ -1,0 +1,13 @@
+#[packed]
+struct Flags8 {
+    present: bool : 1;
+    rest: u8 : 7;
+}
+
+function bad_addr(p: mut ref(Flags8)): ref(bool) {
+    return borrow(p.present);
+}
+
+function main(): i32 {
+    return 0;
+}

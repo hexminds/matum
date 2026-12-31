@@ -1,0 +1,12 @@
+#[packed]
+struct NonConstWidth {
+    a: u8 : get_width();
+}
+
+function get_width(): i32 {
+    return 8;
+}
+
+function main(): i32 {
+    return 0;
+}
