@@ -1,0 +1,124 @@
+namespace compiler::codegen_atomic;
+
+use compiler::diag;
+use compiler::tokens;
+use compiler::lexer;
+use compiler::ast;
+use compiler::asm_buf;
+use compiler::codegen_ctx;
+
+/* CM-11 / TC-0328: Panic trap/handler-slot and atomic ordering/diagnostic/extend helpers. */
+
+unsafe function cat_tok_off(cg: pointer(codegen_ctx::CodegenCtx), tidx: i32): i32 {
+    if (tidx < 0) { return 0; }
+    return dereference(cg.tl.offs + tidx);
+}
+
+unsafe function cat_tok_len(cg: pointer(codegen_ctx::CodegenCtx), tidx: i32): i32 {
+    if (tidx < 0) { return 0; }
+    return dereference(cg.tl.lens + tidx);
+}
+
+/* 终止兜底序列，不返回。hosted 以退出码 101 终止；freestanding 只发 ud2，
+ * 不引用任何宿主符号（Linux 目标由既有 ExitProcess shim 转为 exit）。 */
+export unsafe function cat_emit_trap_to(ab: pointer(asm_buf::AsmBuf), is_lib: i32): void {
+    if (is_lib == 2) {
+        asm_buf::buf_str(ab, "    ud2\n");
+    } else {
+        asm_buf::buf_str(ab, "    sub rsp, 32\n    mov ecx, 101\n    call ExitProcess\n    add rsp, 32\n");
+    }
+}
+
+/* 已登记的 #[panic_handler] 的函数登记表下标：优先本单元定义（有函数体），
+ * 其次导入的别名条目；没有处理器返回 -1。 */
+export unsafe function cat_find_panic_handler_slot(cg: pointer(codegen_ctx::CodegenCtx)): i32 {
+    let i: i32 = 0;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_is_panic_handler + i) != 0 && dereference(cg.fn_nodes + i) >= 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < cg.fn_count) {
+        if (dereference(cg.fn_is_panic_handler + i) != 0) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+export unsafe function cat_atomic_ptr_diag(line: i32, ak: i32, is_int: i32): void {
+    if (is_int == 0) {
+        if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires a pointer"); }
+        elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires a pointer"); }
+        elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires a pointer"); }
+        elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires a pointer"); }
+        else { diag::diag_error(line, 0, "atomic_compare_exchange() requires a pointer"); }
+    } else {
+        if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires an integer pointer"); }
+        elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires an integer pointer"); }
+        elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires an integer pointer"); }
+        elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires an integer pointer"); }
+        else { diag::diag_error(line, 0, "atomic_compare_exchange() requires an integer pointer"); }
+    }
+}
+
+export unsafe function cat_atomic_arity_diag(line: i32, ak: i32): void {
+    if (ak == 1) { diag::diag_error(line, 0, "atomic_load() requires 2 arguments"); }
+    elseif (ak == 2) { diag::diag_error(line, 0, "atomic_store() requires 3 arguments"); }
+    elseif (ak == 3) { diag::diag_error(line, 0, "atomic_fetch_add() requires 3 arguments"); }
+    elseif (ak == 4) { diag::diag_error(line, 0, "atomic_exchange() requires 3 arguments"); }
+    elseif (ak == 5) { diag::diag_error(line, 0, "atomic_compare_exchange() requires 5 arguments"); }
+    else { diag::diag_error(line, 0, "memory_barrier() requires 1 argument"); }
+}
+
+export unsafe function cat_parse_atomic_order(cg: pointer(codegen_ctx::CodegenCtx), arg_idx: i32): i32 {
+    if (arg_idx < 0) {
+        diag::diag_error(0, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_idx);
+    if (np.kind != ast::AST_FIELD() || np.flags == 0 || np.a < 0) {
+        diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let base: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+    if (base.kind != ast::AST_IDENT()) {
+        diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let boff: i32 = cat_tok_off(cg, base.tok_idx);
+    let blen: i32 = cat_tok_len(cg, base.tok_idx);
+    if (tokens::buf_eq_lit(cg.src, boff, blen, "Ordering") == 0) {
+        diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+        return -1;
+    }
+    let moff: i32 = cat_tok_off(cg, np.tok_idx);
+    let mlen: i32 = cat_tok_len(cg, np.tok_idx);
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "Relaxed") != 0) { return 1; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "Acquire") != 0) { return 2; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "Release") != 0) { return 3; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "AcqRel") != 0) { return 4; }
+    if (tokens::buf_eq_lit(cg.src, moff, mlen, "SeqCst") != 0) { return 0; }
+    diag::diag_error(np.line, 0, "invalid atomic memory ordering");
+    return -1;
+}
+
+export unsafe function cat_atomic_cmpxchg_fail_ok(succ: i32, fail: i32): i32 {
+    if (fail == 3 || fail == 4) { return 0; }
+    if (succ == 1 || succ == 3) {
+        if (fail == 1) { return 1; }
+        return 0;
+    }
+    if (succ == 2 || succ == 4) {
+        if (fail == 1 || fail == 2) { return 1; }
+        return 0;
+    }
+    return 1;
+}
+
+export unsafe function cat_emit_atomic_extend(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
+    if (sz == 1) { asm_buf::buf_str(ab, "    movzx rax, al\n"); }
+    elseif (sz == 2) { asm_buf::buf_str(ab, "    movzx rax, ax\n"); }
+    elseif (sz == 4) { asm_buf::buf_str(ab, "    movsxd rax, eax\n"); }
+}

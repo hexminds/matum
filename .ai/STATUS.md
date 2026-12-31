@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 327 (Confirmed 18, Done 280, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 259 (latest: [SESSION-20261231-37](sessions/SESSION-20261231-37.md))
+- **Task cards**: 328 (Confirmed 18, Done 281, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 260 (latest: [SESSION-20261231-38](sessions/SESSION-20261231-38.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0328](task-cards/TC-0328-cm11-extract-codegen-atomic.md) | Done | L2 | 2026-12-31T21:27:00+08:00 | CM-11 第十二切片（收官）：从 codegen_x64.mtm 无环抽离 codegen_atomic.mtm（panic trap 与原子操作诊断/内存序辅助） |
 | [TC-0327](task-cards/TC-0327-cm11-extract-codegen-check.md) | Done | L2 | 2026-12-31T21:25:00+08:00 | CM-11 第十一切片：从 codegen_x64.mtm 无环抽离 codegen_check.mtm（panic_handler 唯一性、导出/自定义节校验与 8086-rom 目标拒绝） |
 | [TC-0326](task-cards/TC-0326-cm11-extract-codegen-lit.md) | Done | L2 | 2026-12-31T21:05:00+08:00 | CM-11 第十切片：从 codegen_x64.mtm 无环抽离 codegen_lit.mtm（浮点/整数/UTF-8 字面量解析） |
 | [TC-0325](task-cards/TC-0325-cm11-extract-codegen-sr.md) | Done | L2 | 2026-12-31T20:55:00+08:00 | CM-11 第九切片：从 codegen_x64.mtm 无环抽离 codegen_sr.mtm（StructReg 符号、导出与字符串函数表查询注册） |
 | [TC-0324](task-cards/TC-0324-cm11-extract-codegen-data.md) | Done | L2 | 2026-12-31T20:47:00+08:00 | CM-11 第八切片：从 codegen_x64.mtm 无环抽离 codegen_data.mtm（数据段发射、内置 extern 判定与 MASM 关键字判定） |
-| [TC-0323](task-cards/TC-0323-cm11-extract-codegen-i128.md) | Done | L2 | 2026-12-31T20:34:00+08:00 | CM-11 第七切片：从 codegen_x64.mtm 无环抽离 codegen_i128.mtm（128 位整数字面量解析与运算发射） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-38](sessions/SESSION-20261231-38.md) | CM-11 S12 收官 / TC-0328 无环抽离 `codegen_atomic.mtm` |
 | 2026-12-31 | [SESSION-20261231-37](sessions/SESSION-20261231-37.md) | CM-11 S11 / TC-0327 无环抽离 `codegen_check.mtm` |
 | 2026-12-31 | [SESSION-20261231-36](sessions/SESSION-20261231-36.md) | CM-11 S10 / TC-0326 无环抽离 `codegen_lit.mtm` |
 | 2026-12-31 | [SESSION-20261231-35](sessions/SESSION-20261231-35.md) | CM-11 S9 / TC-0325 无环抽离 `codegen_sr.mtm` |
 | 2026-12-31 | [SESSION-20261231-34](sessions/SESSION-20261231-34.md) | CM-11 S8 / TC-0324 无环抽离 `codegen_data.mtm` |
-| 2026-12-31 | [SESSION-20261231-33](sessions/SESSION-20261231-33.md) | CM-11 S7 / TC-0323 无环抽离 `codegen_i128.mtm` 并修复 `BUG-155` |
