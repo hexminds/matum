@@ -1,0 +1,253 @@
+namespace compiler::codegen_sr;
+
+use compiler::diag;
+use compiler::asm_buf;
+use compiler::codegen_ctx;
+
+/* ===== StructReg symbol / export / string-return registry helpers (CM-11 / TC-0325) ===== */
+
+public unsafe function csr_register_str_fn(sr: pointer(codegen_ctx::StructReg),
+                                           src: pointer(byte), off: i32, len: i32): void {
+    if (sr == null) { return; }
+    let i: i32 = 0;
+    while (i < sr.str_fn_count) {
+        if (codegen_ctx::ctx_sr_eq(sr, dereference(sr.str_fn_offs + i),
+                                   dereference(sr.str_fn_lens + i), src, off, len)) {
+            return;
+        }
+        i = i + 1;
+    }
+    if (codegen_ctx::ctx_sr_ensure_str_fn_cap(sr, 1) != 0) { return; }
+    let idx: i32 = sr.str_fn_count;
+    dereference(sr.str_fn_offs + idx) = codegen_ctx::ctx_sr_intern(sr, src, off, len);
+    dereference(sr.str_fn_lens + idx) = len;
+    sr.str_fn_count = idx + 1;
+}
+
+public unsafe function csr_is_str_fn(sr: pointer(codegen_ctx::StructReg),
+                                     src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null) { return 0; }
+    let i: i32 = 0;
+    while (i < sr.str_fn_count) {
+        if (codegen_ctx::ctx_sr_eq(sr, dereference(sr.str_fn_offs + i),
+                                   dereference(sr.str_fn_lens + i), src, off, len)) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+public unsafe function csr_register_sym(sr: pointer(codegen_ctx::StructReg),
+                                        src: pointer(byte), off: i32, len: i32,
+                                        vis: i32, mod_idx: i32, kind: i32): void {
+    if (sr == null || sr.sym_count >= 16384 || len <= 0) { return; }
+    let idx: i32 = sr.sym_count;
+    dereference(sr.sym_offs + idx) = codegen_ctx::ctx_sr_intern(sr, src, off, len);
+    dereference(sr.sym_lens + idx) = len;
+    dereference(sr.sym_vis + idx) = vis;
+    dereference(sr.sym_mod + idx) = mod_idx;
+    dereference(sr.sym_kind + idx) = kind;
+    sr.sym_count = idx + 1;
+}
+
+public unsafe function csr_find_sym(sr: pointer(codegen_ctx::StructReg),
+                                    src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null || len <= 0) { return -1; }
+    let i: i32 = 0;
+    while (i < sr.sym_count) {
+        if (dereference(sr.sym_kind + i) != 3 &&
+            codegen_ctx::ctx_sr_eq(sr, dereference(sr.sym_offs + i),
+                                   dereference(sr.sym_lens + i), src, off, len)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/* TC-0208 / BUG-091：按名字查跨单元 extern 声明签名下标；无则 -1。 */
+public unsafe function csr_extern_decl_index(sr: pointer(codegen_ctx::StructReg),
+                                             src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null || len <= 0) { return -1; }
+    let i: i32 = 0;
+    while (i < sr.ed_count) {
+        if (codegen_ctx::ctx_sr_eq(sr, dereference(sr.ed_offs + i),
+                                   dereference(sr.ed_lens + i), src, off, len) != 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/* TC-0079: cross-module colliding symbol check (name inside sr.names). */
+public unsafe function csr_sym_is_cross_mod(sr: pointer(codegen_ctx::StructReg),
+                                            off: i32, len: i32): i32 {
+    if (sr == null || len <= 0) { return 0; }
+    let first_mod: i32 = -1;
+    let i: i32 = 0;
+    while (i < sr.sym_count) {
+        if (dereference(sr.sym_kind + i) != 3 &&
+            codegen_ctx::ctx_sr_eq(sr, dereference(sr.sym_offs + i),
+                                   dereference(sr.sym_lens + i), sr.names, off, len)) {
+            let m: i32 = dereference(sr.sym_mod + i);
+            if (m >= 0) {
+                if (first_mod < 0) { first_mod = m; }
+                elseif (m != first_mod) { return 1; }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+public unsafe function csr_sym_is_cross_mod_src(sr: pointer(codegen_ctx::StructReg),
+                                                src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null || len <= 0) { return 0; }
+    let first_mod: i32 = -1;
+    let i: i32 = 0;
+    while (i < sr.sym_count) {
+        if (dereference(sr.sym_kind + i) != 3 &&
+            codegen_ctx::ctx_sr_eq(sr, dereference(sr.sym_offs + i),
+                                   dereference(sr.sym_lens + i), src, off, len)) {
+            let m: i32 = dereference(sr.sym_mod + i);
+            if (m >= 0) {
+                if (first_mod < 0) { first_mod = m; }
+                elseif (m != first_mod) { return 1; }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+/* TC-0079: module index of the first declaration of a symbol name, or -1. */
+public unsafe function csr_sym_owner_mod(sr: pointer(codegen_ctx::StructReg),
+                                         src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null || len <= 0) { return -1; }
+    let i: i32 = 0;
+    while (i < sr.sym_count) {
+        if (dereference(sr.sym_kind + i) != 3 &&
+            codegen_ctx::ctx_sr_eq(sr, dereference(sr.sym_offs + i),
+                                   dereference(sr.sym_lens + i), src, off, len)) {
+            let m: i32 = dereference(sr.sym_mod + i);
+            if (m >= 0) { return m; }
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+public unsafe function csr_st_is_cross_mod_struct(sr: pointer(codegen_ctx::StructReg),
+                                                  si: i32): i32 {
+    if (sr == null || si < 0 || si >= sr.st_count) { return 0; }
+    let soff: i32 = dereference(sr.st_offs + si);
+    let slen: i32 = dereference(sr.st_lens + si);
+    let sm: i32 = dereference(sr.st_mod + si);
+    let i: i32 = 0;
+    while (i < sr.st_count) {
+        if (i != si && dereference(sr.st_lens + i) == slen) {
+            let j: i32 = 0;
+            let eq: i32 = 1;
+            let ioff: i32 = dereference(sr.st_offs + i);
+            while (j < slen) {
+                if (dereference(sr.names + soff + j) != dereference(sr.names + ioff + j)) {
+                    eq = 0;
+                    break;
+                }
+                j = j + 1;
+            }
+            if (eq != 0 && dereference(sr.st_mod + i) != sm) { return 1; }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+public unsafe function csr_find_sym_in_mod(sr: pointer(codegen_ctx::StructReg), mod_idx: i32,
+                                           src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null || len <= 0) { return -1; }
+    let i: i32 = 0;
+    while (i < sr.sym_count) {
+        if (dereference(sr.sym_kind + i) != 3 &&
+            dereference(sr.sym_mod + i) == mod_idx &&
+            codegen_ctx::ctx_sr_eq(sr, dereference(sr.sym_offs + i),
+                                   dereference(sr.sym_lens + i), src, off, len)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+public unsafe function csr_sym_is_ambiguous(sr: pointer(codegen_ctx::StructReg), cur_mod_idx: i32,
+                                            src: pointer(byte), off: i32, len: i32): i32 {
+    if (sr == null || cur_mod_idx < 0 || len <= 0) { return 0; }
+    let first_mod: i32 = -1;
+    let i: i32 = 0;
+    while (i < sr.sym_count) {
+        if (dereference(sr.sym_kind + i) != 3 &&
+            codegen_ctx::ctx_sr_eq(sr, dereference(sr.sym_offs + i),
+                                   dereference(sr.sym_lens + i), src, off, len)) {
+            let m: i32 = dereference(sr.sym_mod + i);
+            let v: i32 = dereference(sr.sym_vis + i);
+            if (m == cur_mod_idx) { return 0; }
+            if (m >= 0 && v > 0) {
+                if (first_mod < 0) { first_mod = m; }
+                elseif (m != first_mod) { return 1; }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+public unsafe function csr_register_export_sym(sr: pointer(codegen_ctx::StructReg),
+                                               src: pointer(byte), off: i32, len: i32,
+                                               line: i32): void {
+    if (len <= 0 || sr == null) { return; }
+    let i: i32 = 0;
+    while (i < sr.exp_sym_count) {
+        if (codegen_ctx::ctx_sr_eq(sr, dereference(sr.exp_sym_off + i),
+                                   dereference(sr.exp_sym_len + i), src, off, len) != 0) {
+            let eb: asm_buf::AsmBuf;
+            asm_buf::asm_buf_init(address(eb));
+            asm_buf::buf_str(address(eb), "duplicate exported symbol '");
+            asm_buf::buf_span(address(eb), src, off, len);
+            asm_buf::buf_str(address(eb), "'");
+            diag::diag_error_raw(line, 0, eb.data, eb.len);
+            asm_buf::asm_buf_free(address(eb));
+            return;
+        }
+        i = i + 1;
+    }
+    if (codegen_ctx::ctx_sr_ensure_exp_sym_cap(sr, 1) == 0) {
+        let idx: i32 = sr.exp_sym_count;
+        dereference(sr.exp_sym_off + idx) = codegen_ctx::ctx_sr_intern(sr, src, off, len);
+        dereference(sr.exp_sym_len + idx) = len;
+        sr.exp_sym_count = idx + 1;
+    }
+}
+
+public unsafe function csr_find_export_name(sr: pointer(codegen_ctx::StructReg),
+                                            src: pointer(byte), name_off: i32, name_len: i32,
+                                            mod_idx: i32, out_off: pointer(i32),
+                                            out_len: pointer(i32)): i32 {
+    if (sr == null) { return 0; }
+    let i: i32 = 0;
+    while (i < sr.m_count) {
+        if (dereference(sr.m_sidx + i) < 0 && dereference(sr.m_exp_len + i) > 0) {
+            if (mod_idx < 0 || dereference(sr.m_ph_mod + i) == mod_idx) {
+                if (codegen_ctx::ctx_sr_eq(sr, dereference(sr.m_offs + i),
+                                           dereference(sr.m_lens + i), src, name_off, name_len) != 0) {
+                    dereference(out_off) = dereference(sr.m_exp_off + i);
+                    dereference(out_len) = dereference(sr.m_exp_len + i);
+                    return 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}

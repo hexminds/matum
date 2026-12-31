@@ -19,6 +19,7 @@ use compiler::codegen_runtime;
 use compiler::codegen_inline_asm;
 use compiler::codegen_i128;
 use compiler::codegen_data;
+use compiler::codegen_sr;
 
 extern function malloc(size: usize): pointer(byte);
 extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);
@@ -648,31 +649,11 @@ unsafe function ty_is_float(t: i32): i32 { return codegen_types::cty_is_float(t)
 unsafe function ty_size(t: i32): i32 { return codegen_types::cty_size(t); }
 
 unsafe function sr_register_str_fn(sr: pointer(codegen_ctx::StructReg), src: pointer(byte), off: i32, len: i32): void {
-    if (sr == null) { return; }
-    let i: i32 = 0;
-    while (i < sr.str_fn_count) {
-        if (sr_eq(sr, dereference(sr.str_fn_offs + i), dereference(sr.str_fn_lens + i), src, off, len)) {
-            return;
-        }
-        i = i + 1;
-    }
-    if (sr_ensure_str_fn_cap(sr, 1) != 0) { return; }
-    let idx: i32 = sr.str_fn_count;
-    dereference(sr.str_fn_offs + idx) = sr_intern(sr, src, off, len);
-    dereference(sr.str_fn_lens + idx) = len;
-    sr.str_fn_count = idx + 1;
+    codegen_sr::csr_register_str_fn(sr, src, off, len);
 }
 
 unsafe function sr_is_str_fn(sr: pointer(codegen_ctx::StructReg), src: pointer(byte), off: i32, len: i32): i32 {
-    if (sr == null) { return 0; }
-    let i: i32 = 0;
-    while (i < sr.str_fn_count) {
-        if (sr_eq(sr, dereference(sr.str_fn_offs + i), dereference(sr.str_fn_lens + i), src, off, len)) {
-            return 1;
-        }
-        i = i + 1;
-    }
-    return 0;
+    return codegen_sr::csr_is_str_fn(sr, src, off, len);
 }
 
 unsafe function tup_name_is_tuple(buf: pointer(byte), len: i32): i32 { return codegen_types::cty_tup_name_is_tuple(buf, len); }
@@ -905,156 +886,39 @@ unsafe function register_struct(cg: pointer(codegen_ctx::CodegenCtx), st_idx: i3
 
 unsafe function sr_register_sym(sr: pointer(codegen_ctx::StructReg), src: pointer(byte), off: i32, len: i32,
                          vis: i32, mod_idx: i32, kind: i32): void {
-    if (sr == null || sr.sym_count >= 16384 || len <= 0) { return; }
-    let idx: i32 = sr.sym_count;
-    dereference(sr.sym_offs + idx) = sr_intern(sr, src, off, len);
-    dereference(sr.sym_lens + idx) = len;
-    dereference(sr.sym_vis + idx) = vis;
-    dereference(sr.sym_mod + idx) = mod_idx;
-    dereference(sr.sym_kind + idx) = kind;
-    sr.sym_count = idx + 1;
+    codegen_sr::csr_register_sym(sr, src, off, len, vis, mod_idx, kind);
 }
 
 unsafe function sr_find_sym(sr: pointer(codegen_ctx::StructReg), src: pointer(byte), off: i32, len: i32): i32 {
-    if (sr == null || len <= 0) { return -1; }
-    let i: i32 = 0;
-    while (i < sr.sym_count) {
-        if (dereference(sr.sym_kind + i) != 3 &&
-            sr_eq(sr, dereference(sr.sym_offs + i), dereference(sr.sym_lens + i), src, off, len)) {
-            return i;
-        }
-        i = i + 1;
-    }
-    return -1;
+    return codegen_sr::csr_find_sym(sr, src, off, len);
 }
 
-/* TC-0208 / BUG-091：按名字查跨单元 extern 声明签名下标；无则 -1。 */
 unsafe function sr_extern_decl_index(sr: pointer(codegen_ctx::StructReg), src: pointer(byte), off: i32, len: i32): i32 {
-    if (sr == null || len <= 0) { return -1; }
-    let i: i32 = 0;
-    while (i < sr.ed_count) {
-        if (sr_eq(sr, dereference(sr.ed_offs + i), dereference(sr.ed_lens + i), src, off, len) != 0) {
-            return i;
-        }
-        i = i + 1;
-    }
-    return -1;
+    return codegen_sr::csr_extern_decl_index(sr, src, off, len);
 }
 
-// TC-0079: a symbol name is "cross-module colliding" when it is declared by
-// more than one module in the global struct registry.  Only such symbols need
-// the deterministic per-module prefix; unique names keep their original
-// spelling, so the L2 self-hosting compiler (whose symbols are unique) is
-// unaffected and its bootstrap fixed point stays intact.
 unsafe function sr_sym_is_cross_mod(sr: pointer(codegen_ctx::StructReg), off: i32, len: i32): i32 {
-    if (sr == null || len <= 0) { return 0; }
-    let first_mod: i32 = -1;
-    let i: i32 = 0;
-    while (i < sr.sym_count) {
-        if (dereference(sr.sym_kind + i) != 3 &&
-            sr_eq(sr, dereference(sr.sym_offs + i), dereference(sr.sym_lens + i), sr.names, off, len)) {
-            let m: i32 = dereference(sr.sym_mod + i);
-            if (m >= 0) {
-                if (first_mod < 0) { first_mod = m; }
-                elseif (m != first_mod) { return 1; }
-            }
-        }
-        i = i + 1;
-    }
-    return 0;
+    return codegen_sr::csr_sym_is_cross_mod(sr, off, len);
 }
 
 unsafe function sym_is_cross_mod(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 {
-    if (cg.sr == null || len <= 0) { return 0; }
-    let first_mod: i32 = -1;
-    let i: i32 = 0;
-    while (i < cg.sr.sym_count) {
-        if (dereference(cg.sr.sym_kind + i) != 3 &&
-            sr_eq(cg.sr, dereference(cg.sr.sym_offs + i), dereference(cg.sr.sym_lens + i), cg.src, off, len)) {
-            let m: i32 = dereference(cg.sr.sym_mod + i);
-            if (m >= 0) {
-                if (first_mod < 0) { first_mod = m; }
-                elseif (m != first_mod) { return 1; }
-            }
-        }
-        i = i + 1;
-    }
-    return 0;
+    return codegen_sr::csr_sym_is_cross_mod_src(cg.sr, cg.src, off, len);
 }
 
-// TC-0079: module index of the first declaration of a symbol name, or -1.
 unsafe function sym_owner_mod(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 {
-    if (cg.sr == null || len <= 0) { return -1; }
-    let i: i32 = 0;
-    while (i < cg.sr.sym_count) {
-        if (dereference(cg.sr.sym_kind + i) != 3 &&
-            sr_eq(cg.sr, dereference(cg.sr.sym_offs + i), dereference(cg.sr.sym_lens + i), cg.src, off, len)) {
-            let m: i32 = dereference(cg.sr.sym_mod + i);
-            if (m >= 0) { return m; }
-        }
-        i = i + 1;
-    }
-    return -1;
+    return codegen_sr::csr_sym_owner_mod(cg.sr, cg.src, off, len);
 }
 
-// TC-0079: emit the deterministic "mtm_m<idx>__" prefix when off/len names a
-// cross-module colliding symbol.  mod_idx <= 0 (root module / unresolved)
-// emits nothing.
 unsafe function st_is_cross_mod_struct(cg: pointer(codegen_ctx::CodegenCtx), si: i32): i32 {
-    if (cg.sr == null || si < 0 || si >= cg.sr.st_count) { return 0; }
-    let sr: pointer(codegen_ctx::StructReg) = cg.sr;
-    let soff: i32 = dereference(sr.st_offs + si);
-    let slen: i32 = dereference(sr.st_lens + si);
-    let sm: i32 = dereference(sr.st_mod + si);
-    let i: i32 = 0;
-    while (i < sr.st_count) {
-        if (i != si && dereference(sr.st_lens + i) == slen) {
-            let j: i32 = 0;
-            let eq: i32 = 1;
-            let ioff: i32 = dereference(sr.st_offs + i);
-            while (j < slen) {
-                if (dereference(sr.names + soff + j) != dereference(sr.names + ioff + j)) { eq = 0; break; }
-                j = j + 1;
-            }
-            if (eq != 0 && dereference(sr.st_mod + i) != sm) { return 1; }
-        }
-        i = i + 1;
-    }
-    return 0;
+    return codegen_sr::csr_st_is_cross_mod_struct(cg.sr, si);
 }
 
 unsafe function sr_find_sym_in_mod(sr: pointer(codegen_ctx::StructReg), mod_idx: i32, src: pointer(byte), off: i32, len: i32): i32 {
-    if (sr == null || len <= 0) { return -1; }
-    let i: i32 = 0;
-    while (i < sr.sym_count) {
-        if (dereference(sr.sym_kind + i) != 3 &&
-            dereference(sr.sym_mod + i) == mod_idx &&
-            sr_eq(sr, dereference(sr.sym_offs + i), dereference(sr.sym_lens + i), src, off, len)) {
-            return i;
-        }
-        i = i + 1;
-    }
-    return -1;
+    return codegen_sr::csr_find_sym_in_mod(sr, mod_idx, src, off, len);
 }
 
 unsafe function sym_is_ambiguous(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 {
-    if (cg.sr == null || cg.cur_mod_idx < 0 || len <= 0) { return 0; }
-    let first_mod: i32 = -1;
-    let i: i32 = 0;
-    while (i < cg.sr.sym_count) {
-        if (dereference(cg.sr.sym_kind + i) != 3 &&
-            sr_eq(cg.sr, dereference(cg.sr.sym_offs + i), dereference(cg.sr.sym_lens + i), cg.src, off, len)) {
-            let m: i32 = dereference(cg.sr.sym_mod + i);
-            let v: i32 = dereference(cg.sr.sym_vis + i);
-            if (m == cg.cur_mod_idx) { return 0; }
-            if (m >= 0 && v > 0) {
-                if (first_mod < 0) { first_mod = m; }
-                elseif (m != first_mod) { return 1; }
-            }
-        }
-        i = i + 1;
-    }
-    return 0;
+    return codegen_sr::csr_sym_is_ambiguous(cg.sr, cg.cur_mod_idx, cg.src, off, len);
 }
 
 unsafe function resolve_sr_enum_val(cg: pointer(codegen_ctx::CodegenCtx), mod_idx: i32,
@@ -1096,47 +960,13 @@ unsafe function check_unit_exports_and_sections(cg: pointer(codegen_ctx::Codegen
 
 unsafe function sr_register_export_sym(sr: pointer(codegen_ctx::StructReg), src: pointer(byte),
                                        off: i32, len: i32, line: i32): void {
-    if (len <= 0 || sr == null) { return; }
-    let i: i32 = 0;
-    while (i < sr.exp_sym_count) {
-        if (sr_eq(sr, dereference(sr.exp_sym_off + i), dereference(sr.exp_sym_len + i), src, off, len) != 0) {
-            let eb: asm_buf::AsmBuf;
-            asm_buf::asm_buf_init(address(eb));
-            ab_str(address(eb), "duplicate exported symbol '");
-            ab_span(address(eb), src, off, len);
-            ab_str(address(eb), "'");
-            diag::diag_error_raw(line, 0, eb.data, eb.len);
-            asm_buf::asm_buf_free(address(eb));
-            return;
-        }
-        i = i + 1;
-    }
-    if (sr_ensure_exp_sym_cap(sr, 1) == 0) {
-        let idx: i32 = sr.exp_sym_count;
-        dereference(sr.exp_sym_off + idx) = sr_intern(sr, src, off, len);
-        dereference(sr.exp_sym_len + idx) = len;
-        sr.exp_sym_count = idx + 1;
-    }
+    codegen_sr::csr_register_export_sym(sr, src, off, len, line);
 }
 
 unsafe function sr_find_export_name(sr: pointer(codegen_ctx::StructReg), src: pointer(byte),
                                     name_off: i32, name_len: i32, mod_idx: i32,
                                     out_off: pointer(i32), out_len: pointer(i32)): i32 {
-    if (sr == null) { return 0; }
-    let i: i32 = 0;
-    while (i < sr.m_count) {
-        if (dereference(sr.m_sidx + i) < 0 && dereference(sr.m_exp_len + i) > 0) {
-            if (mod_idx < 0 || dereference(sr.m_ph_mod + i) == mod_idx) {
-                if (sr_eq(sr, dereference(sr.m_offs + i), dereference(sr.m_lens + i), src, name_off, name_len) != 0) {
-                    dereference(out_off) = dereference(sr.m_exp_off + i);
-                    dereference(out_len) = dereference(sr.m_exp_len + i);
-                    return 1;
-                }
-            }
-        }
-        i = i + 1;
-    }
-    return 0;
+    return codegen_sr::csr_find_export_name(sr, src, name_off, name_len, mod_idx, out_off, out_len);
 }
 
 public unsafe function struct_reg_collect_mod(sr: pointer(codegen_ctx::StructReg), src: pointer(byte),
