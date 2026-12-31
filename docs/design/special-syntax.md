@@ -1,10 +1,10 @@
 ---
 title: Matum 特殊语法参考
 doc_id: DESIGN-SPECIAL-SYNTAX
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2026-12-31
 source_of_truth: false
 ---
 
@@ -476,7 +476,7 @@ let off = offset_of(Point, y);    // 4
 ```
 
 > ⚠️ 拼写是带下划线的 `size_of` / `align_of` / `offset_of`，不是 `sizeof` / `alignof` / `offsetof`。
-- **测试**：[test_types.mtm](../../tests/types/test_types.mtm)。
+- **测试**：[packed_align.mtm](../../tests/layout/packed_align.mtm)。
 
 ### §6.2 `cast` 与类型转换 ✅
 

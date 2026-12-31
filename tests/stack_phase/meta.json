@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "栈对齐相位",
+    "description": "验证调用边界与栈帧分配下的 RSP 对齐相位一致性（BUG-069）"
+  },
+  "en": {
+    "name": "Stack Phase",
+    "description": "Verify RSP alignment phase consistency across calls and stack frames (BUG-069)"
+  },
+  "order": 75
+}

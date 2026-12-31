@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "Linux 自举测试",
+    "description": "在 Linux x86-64 目标上验证 L1/L2 自举固定点（非默认套件）"
+  },
+  "en": {
+    "name": "Linux Bootstrap",
+    "description": "Verify L1/L2 self-hosting fixed-point on Linux x86-64 (non-default suite)"
+  },
+  "order": 73
+}

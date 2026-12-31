@@ -1,5 +1,0 @@
-let x: i32 = 42;
-function main(): int {
-    print(x);
-    return 0;
-}

@@ -1,7 +1,7 @@
-// matumc.mtm - matum compiler written in matum
+// matumc_linux.mtm - matum compiler written in matum (Linux x86-64 variant)
 // Stage 2: Self-hosting (bootstrapping)
-// Native backend: emits x86-64 MASM assembly.
-// Compile with: matumc matumc.mtm -o stage1.exe
+// Native backend: emits Linux x86-64 assembly (syscall ABI).
+// Compile with: matumc matumc_linux.mtm -o stage1
 
 module matumc;
 
@@ -866,7 +866,7 @@ unsafe function expect_tok(ty: int): int {
 
 
 // ============================================================
-// Native x86-64 MASM backend
+// Native x86-64 Linux backend
 // ============================================================
 
 let g_label: i32;

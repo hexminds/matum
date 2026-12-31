@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "Panic 与处理器",
+    "description": "验证 panic 内建与 #[panic_handler] 默认行为、自定义处理器及跨模块与诊断规则（ADR-0051）"
+  },
+  "en": {
+    "name": "Panic Handler",
+    "description": "Verify panic builtin and #[panic_handler] default behavior, custom/cross-module handlers, and diagnostics (ADR-0051)"
+  },
+  "order": 74
+}
