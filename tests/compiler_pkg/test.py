@@ -941,6 +941,7 @@ def main() -> int:
             str(root / "compiler" / "src" / "codegen_i128.mtm"),
             str(root / "compiler" / "src" / "codegen_data.mtm"),
             str(root / "compiler" / "src" / "codegen_sr.mtm"),
+            str(root / "compiler" / "src" / "codegen_lit.mtm"),
             str(root / "compiler" / "src" / "codegen_x64.mtm"),
             str(root / "compiler" / "src" / "pkg_meta.mtm"),
             str(root / "compiler" / "src" / "pkg_verify.mtm"),

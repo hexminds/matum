@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 325 张：Confirmed 18、Done 278、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 326 张：Confirmed 18、Done 279、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（278）
+### Done（279）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -311,6 +311,7 @@
 | TC-0323 | CM-11 第七切片：从 codegen_x64.mtm 无环抽离 codegen_i128.mtm（128 位整数字面量解析与运算发射） | L2 | 2026-12-31T20:34:00+08:00 | [TC-0323-cm11-extract-codegen-i128.md](TC-0323-cm11-extract-codegen-i128.md) |
 | TC-0324 | CM-11 第八切片：从 codegen_x64.mtm 无环抽离 codegen_data.mtm（数据段发射、内置 extern 判定与 MASM 关键字判定） | L2 | 2026-12-31T20:47:00+08:00 | [TC-0324-cm11-extract-codegen-data.md](TC-0324-cm11-extract-codegen-data.md) |
 | TC-0325 | CM-11 第九切片：从 codegen_x64.mtm 无环抽离 codegen_sr.mtm（StructReg 符号、导出与字符串函数表查询注册） | L2 | 2026-12-31T20:55:00+08:00 | [TC-0325-cm11-extract-codegen-sr.md](TC-0325-cm11-extract-codegen-sr.md) |
+| TC-0326 | CM-11 第十切片：从 codegen_x64.mtm 无环抽离 codegen_lit.mtm（浮点/整数/UTF-8 字面量解析） | L2 | 2026-12-31T21:05:00+08:00 | [TC-0326-cm11-extract-codegen-lit.md](TC-0326-cm11-extract-codegen-lit.md) |
 
 ### Completed（2）
 
