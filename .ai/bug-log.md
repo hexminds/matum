@@ -2076,3 +2076,15 @@
   - 改写 `ssa_term_branch(cx->ssa_cur, ssa_cond, body_id, header_args, entry_count, exit_id, header_args, entry_count)`，用 `ssa_args_for_keys(header_snap, header_count, entry_snap, entry_count)` 对齐块参数；`!ssa_value_valid(ssa_cond)` 时置 `incomplete = 1` 并以常量 `0` 占位。
   - 回归用例：`ir_ssa/test_opt_o1_while_logical`（`-O1` 运行返回 `460`）。
 - **关联**：`TC-0303`、`BUG-127`、`ADR-0029`
+
+### BUG-150 `x64_ssa.c` 未对窄整数参数、返回值及运算结果执行符号/零扩展归一化，导致高 32 位脏值误判
+
+- **发现时间**：2026-12-31T11:37:00+08:00
+- **位置**：`src/backend/x64_ssa.c`（`emit_params`、`emit_call`、`emit_binop`、`emit_unop`）
+- **现象**：`-O1 --manifest compiler/matum.toml` 编译出的 `stage1_o1.exe` 运行 `tests/basics/HelloWorld.mtm` 及大量含 `match` 用例失败，报 `memory.mtm:584: error: non-exhaustive match: missing variant 'Result__Tb4287c64::'`。模块级 + 函数级二分定位至唯一元凶函数 `matum_fn_codegen_x64__mono_imp_remap_node(idx: i32, pool_base: i32): i32`。
+- **根因**：`-O1` 的 `x64_ssa.c` 假设所有非浮点 SSA 值都是 64 位规范值（已按类型符号/零扩展）。`emit_params` 直接 `mov r8, rcx` 接 `i32` 参数，`emit_binop` 直接执行 64 位 `cmp rax, 0` / `setl al`。在 Win64 ABI 下调用者（如 `-O0` 代码或窄值计算路径）传 `i32` `-1` 时高 32 位可能为 0（`0x00000000FFFFFFFF`），导致 `cmp rax, 0; setl al` 误判 `-1 < 0` 为假，返回了 `pool_base + (-1)` 而非 `-1`。同理 `emit_call` 返回值与 `emit_binop`/`emit_unop` 算术结果也未按窄整数宽度归一化。
+- **状态**：`Fixed`（2026-12-31T11:42:00+08:00，`TC-0306`）
+  - 新增 `is_narrow_int_type()` / `emit_normalize_int_rax()`，在 `emit_params()`、`emit_call()`、`emit_binop()`（算术/移位/除模）及 `emit_unop()`（`-`/`~`）对窄整数（`bool`/`i8`/`u8`/`i16`/`u16`/`i32`/`u32`）执行符号/零扩展归一化。
+  - 回归用例：`ir_ssa/test_opt_o1_i32_param_sign`（断言 `-O1` 汇编含 `movsxd rax, eax` 且运行时返回 `42`）。
+  - 复验：`stage1_o1_fixed.exe` 跑 `basics,arrays,functions` 从 `20/52` 恢复至 `52/52` 全绿。
+- **关联**：`TC-0306`、`ADR-0029`、`CM-09`

@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 305 张：Confirmed 18、Done 258、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 306 张：Confirmed 18、Done 259、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（258）
+### Done（259）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -291,6 +291,7 @@
 | TC-0303 | 排查并修复 -O1 下 L2 driver / parser 的 0xC0000005 AV 崩溃及 SSA 校验补强 | L2 | 2026-12-31T10:45:00+08:00 | [TC-0303-fix-o1-l2-driver-parser-av.md](TC-0303-fix-o1-l2-driver-parser-av.md) |
 | TC-0304 | 剖析并收敛 -O1 下 L2 模块汇编体积与编译耗时膨胀热点 | L2 | 2026-12-31T10:45:00+08:00 | [TC-0304-analyze-o1-l2-size-and-time.md](TC-0304-analyze-o1-l2-size-and-time.md) |
 | TC-0305 | 为 ssa_validate_program 补充未定义/非支配 temp 引用校验 | L2 | 2026-12-31T11:01:00+08:00 | [TC-0305-ssa-validate-undef-temp.md](TC-0305-ssa-validate-undef-temp.md) |
+| TC-0306 | 修复 BUG-150：x64_ssa.c 窄整数参数/返回值/运算结果宽度归一化 | L2 | 2026-12-31T11:37:00+08:00 | [TC-0306-fix-bug150-x64-ssa-int-width.md](TC-0306-fix-bug150-x64-ssa-int-width.md) |
 
 ### Completed（2）
 

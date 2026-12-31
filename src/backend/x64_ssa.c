@@ -248,6 +248,31 @@ static const SsaBlock *find_block(const SsaFunc *sf, int id) {
 
 static int block_label_id(const SsaEmitCtx *cx, int block_id) { return cx->label_base + block_id; }
 
+static int is_narrow_int_type(VarType t) {
+    VarType b = type_strip_const(t);
+    return b == TYPE_BOOL || b == TYPE_I8 || b == TYPE_U8 || b == TYPE_I16 || b == TYPE_U16 ||
+           b == TYPE_I32 || b == TYPE_U32;
+}
+
+static void emit_normalize_int_rax(CodeBuf *cb, VarType t) {
+    VarType b = type_strip_const(t);
+    if (b == TYPE_BOOL) {
+        buf_append(cb, "    test eax, eax\n    setne al\n    movzx rax, al\n");
+    } else if (b == TYPE_I8) {
+        buf_append(cb, "    movsx rax, al\n");
+    } else if (b == TYPE_U8) {
+        buf_append(cb, "    movzx rax, al\n");
+    } else if (b == TYPE_I16) {
+        buf_append(cb, "    movsx rax, ax\n");
+    } else if (b == TYPE_U16) {
+        buf_append(cb, "    movzx rax, ax\n");
+    } else if (b == TYPE_I32) {
+        buf_append(cb, "    movsxd rax, eax\n");
+    } else if (b == TYPE_U32) {
+        buf_append(cb, "    mov eax, eax\n");
+    }
+}
+
 /* Emit `mov rax, <value>` without clobbering any allocated GP register. */
 static void emit_load_rax(CodeBuf *cb, const SsaEmitCtx *cx, const SsaValue *v) {
     if (v->kind == IRV_IMM) {
@@ -784,8 +809,10 @@ static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
             buf_append(cb, "    sar rax, cl\n");
         if (cx->abi->is_sysv)
             buf_append(cb, "    pop rcx\n");
-        if (in->has_result)
+        if (in->has_result) {
+            emit_normalize_int_rax(cb, in->type);
             emit_store_from_rax(cb, cx, in->result.id);
+        }
         return;
     }
 
@@ -809,8 +836,10 @@ static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
             buf_append(cb, "    mov rax, rdx\n");
         if (save_rdx)
             buf_append(cb, "    pop rdx\n");
-        if (in->has_result)
+        if (in->has_result) {
+            emit_normalize_int_rax(cb, in->type);
             emit_store_from_rax(cb, cx, in->result.id);
+        }
         return;
     }
 
@@ -855,8 +884,11 @@ static void emit_binop(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
         buf_appendf(cb, "    xor rax, %s\n", rhs_op);
     }
 
-    if (in->has_result)
+    if (in->has_result) {
+        if (!setcc)
+            emit_normalize_int_rax(cb, in->type);
         emit_store_from_rax(cb, cx, in->result.id);
+    }
 }
 
 static void emit_cast(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
@@ -983,10 +1015,12 @@ static void emit_call(CodeBuf *cb, const SsaEmitCtx *cx, const SsaInstr *in) {
     }
     buf_appendf(cb, "    call %s\n", sym);
     if (in->has_result) {
-        if (is_float_type(in->type))
+        if (is_float_type(in->type)) {
             emit_store_from_xmm0(cb, cx, in->result.id, in->type);
-        else
+        } else {
+            emit_normalize_int_rax(cb, in->type);
             emit_store_from_rax(cb, cx, in->result.id);
+        }
     }
 }
 
@@ -1053,6 +1087,24 @@ static void emit_params(CodeBuf *cb, const SsaEmitCtx *cx) {
     }
 
     emit_parallel_copies(cb, cx, copies, n, 1);
+    for (int i = 0; i < n; i++) {
+        VarType ptype = cx->fn->params[i].type;
+        if (is_float_type(ptype) || !is_narrow_int_type(ptype))
+            continue;
+        const X64SsaRegBinding *b = find_binding(cx, entry->params[i].value_id);
+        if (!b)
+            continue;
+        if (b->phys) {
+            buf_appendf(cb, "    mov rax, %s\n", b->phys);
+            emit_normalize_int_rax(cb, ptype);
+            buf_appendf(cb, "    mov %s, rax\n", b->phys);
+        } else {
+            int off = cx->spill_base + b->spill_rbp_off;
+            buf_appendf(cb, "    mov rax, qword ptr [rbp - %d]\n", off);
+            emit_normalize_int_rax(cb, ptype);
+            buf_appendf(cb, "    mov qword ptr [rbp - %d], rax\n", off);
+        }
+    }
     if (copies != stack_copies)
         free(copies);
 }
@@ -1167,8 +1219,11 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
                         buf_append(out, "    not rax\n");
                     else if (strcmp(in->text, "!") == 0)
                         buf_append(out, "    test rax, rax\n    sete al\n    movzx rax, al\n");
-                    if (in->has_result)
+                    if (in->has_result) {
+                        if (strcmp(in->text, "!") != 0)
+                            emit_normalize_int_rax(out, in->type);
                         emit_store_from_rax(out, &cx, in->result.id);
+                    }
                 }
                 break;
             case IR_CAST:

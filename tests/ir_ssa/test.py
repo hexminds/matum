@@ -1,4 +1,5 @@
 """tests/ir_ssa/test.py — migrated from tests/ir_ssa/test.ps1 (TC-0181)."""
+import re
 import sys
 from pathlib import Path
 
@@ -654,4 +655,50 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": o1wl_name, "Status": "FAIL", "Detail": o1wl_err})
+    # BUG-150 / TC-0306: x64_ssa must sign/zero-extend narrow integer params, returns and ALU results
+    o1iw_name = "ir_ssa/test_opt_o1_i32_param_sign"
+    o1iw_ok = False
+    o1iw_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "i32_param_sign.mtm"
+        tmp_src.write_text(
+            "function remap_idx(idx: i32, base: i32): i32 {\n"
+            "    if (idx < 0) { return idx; }\n"
+            "    return base + idx;\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    let raw: i64 = 4294967295;\n"
+            "    let neg: i32 = cast(i32, raw);\n"
+            "    let r1: i32 = remap_idx(neg, 100);\n"
+            "    let r2: i32 = remap_idx(5, 100);\n"
+            "    if (r1 == -1 && r2 == 105) { return 42; }\n"
+            "    return 1;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        asm_path = Path(tmpdir) / "i32_param_sign.asm"
+        c_asm = subprocess.run([comp, "-O1", "-S", "-c", str(asm_path), str(tmp_src)],
+                               capture_output=True, text=True)
+        exe = Path(tmpdir) / ("i32_param_sign_o1.exe" if os.name == "nt" else "i32_param_sign_o1")
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_asm.returncode != 0 or c_exe.returncode != 0:
+            o1iw_err = f"compile rc={c_asm.returncode}/{c_exe.returncode}: {(c_exe.stderr or c_asm.stderr).strip()[:200]}"
+        else:
+            asm_txt = asm_path.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"matum_fn_remap_idx\b[\s\S]*?ENDP", asm_txt)
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if not m or "movsxd rax, eax" not in m.group(0):
+                o1iw_err = "missing movsxd rax, eax normalization in remap_idx under -O1"
+            elif r.returncode != 42:
+                o1iw_err = f"run rc={r.returncode} (expected 42)"
+            else:
+                o1iw_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1iw_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1iw_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1iw_name, "Status": "FAIL", "Detail": o1iw_err})
     tr.emit_suite_result(res)

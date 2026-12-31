@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 305 (Confirmed 18, Done 258, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 239 (latest: [SESSION-20261231-17](sessions/SESSION-20261231-17.md))
+- **Task cards**: 306 (Confirmed 18, Done 259, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 240 (latest: [SESSION-20261231-18](sessions/SESSION-20261231-18.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0306](task-cards/TC-0306-fix-bug150-x64-ssa-int-width.md) | Done | L2 | 2026-12-31T11:37:00+08:00 | 修复 BUG-150：x64_ssa.c 窄整数参数/返回值/运算结果宽度归一化 |
 | [TC-0305](task-cards/TC-0305-ssa-validate-undef-temp.md) | Done | L2 | 2026-12-31T11:01:00+08:00 | 为 ssa_validate_program 补充未定义/非支配 temp 引用校验 |
 | [TC-0304](task-cards/TC-0304-analyze-o1-l2-size-and-time.md) | Done | L2 | 2026-12-31T10:45:00+08:00 | 剖析并收敛 -O1 下 L2 模块汇编体积与编译耗时膨胀热点 |
 | [TC-0303](task-cards/TC-0303-fix-o1-l2-driver-parser-av.md) | Done | L2 | 2026-12-31T10:45:00+08:00 | 排查并修复 -O1 下 L2 driver / parser 的 0xC0000005 AV 崩溃及 SSA 校验补强 |
 | [TC-0302](task-cards/TC-0302-backfill-unlogged-bugs.md) | Done | L0 | 2026-12-31T10:45:00+08:00 | 补登历史提交中漏登的真实缺陷至 .ai/bug-log.md |
-| [TC-0301](task-cards/TC-0301-fix-bug127-lower-logical-ssa.md) | Done | L2 | 2026-12-31T10:36:00+08:00 | 修复 BUG-127：lower_logical 嵌套 &&/\|\| 时误写 sf->blocks[right_idx] 而非 cx->ssa_cur |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-18](sessions/SESSION-20261231-18.md) | BUG-150 / TC-0306 修复 `x64_ssa.c` 窄整数宽度归一化 |
 | 2026-12-31 | [SESSION-20261231-17](sessions/SESSION-20261231-17.md) | BUG-127 / TC-0301 修复 `lower_logical` 嵌套 `&&`/`\|\|` 缺陷 |
 | 2026-12-31 | [SESSION-20261231-16](sessions/SESSION-20261231-16.md) | CM-09 S3 / TC-0300 `--manifest -O1` 接线与跨模块 `LK005` 修复 |
 | 2026-12-31 | [SESSION-20261231-15](sessions/SESSION-20261231-15.md) | CM-09 S2 / TC-0299 26 套件 `-O0`/`-O1` 差分验证与枚举 SSA 绑定修复 |
 | 2026-12-31 | [SESSION-20261231-14](sessions/SESSION-20261231-14.md) | CM-09 S1 / TC-0298 新增 `-O0` / `-O1` 优化档位开关 |
-| 2026-12-31 | [SESSION-20261231-13](sessions/SESSION-20261231-13.md) | 更新性能优化计划并完成 TinyCC vs GCC C11 编译速度实测 |
