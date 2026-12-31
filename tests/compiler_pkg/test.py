@@ -1443,6 +1443,71 @@ def main() -> int:
             add_check("compiler_pkg/cm19_s1_leaf_loop_opt", "run", "exit=42,reg_cache,deterministic", detail_19, ok_19, str(cm19_src))
         finally:
             tr.remove_path_safe(cm19_dir)
+
+        cm19s2_dir = root / "build" / "_cp_cm19_s2"
+        cm19s2_dir.mkdir(parents=True, exist_ok=True)
+        cm19s2_src = cm19s2_dir / "main.mtm"
+        cm19s2_asm1a = cm19s2_dir / "out_o1a.asm"
+        cm19s2_asm1b = cm19s2_dir / "out_o1b.asm"
+        cm19s2_exe0 = cm19s2_dir / f"out_o0{exe_ext}"
+        cm19s2_exe1 = cm19s2_dir / f"out_o1{exe_ext}"
+        try:
+            cm19s2_src.write_text(
+                "function leaf_fp_many(n: i64): f64 {\n"
+                "    let one: f64 = 1.0;\n"
+                "    let half: f64 = 0.5;\n"
+                "    let four: f64 = 4.0;\n"
+                "    let step: f64 = one / 16.0;\n"
+                "    let sum: f64 = 0.0;\n"
+                "    let i: i64 = 0;\n"
+                "    while (i < n) {\n"
+                "        let fi: f64 = i;\n"
+                "        let x: f64 = (fi + half) * step;\n"
+                "        sum = sum + four / (one + x * x);\n"
+                "        i = i + 1;\n"
+                "    }\n"
+                "    return step * sum;\n"
+                "}\n"
+                "function main(): int {\n"
+                "    let r: f64 = leaf_fp_many(16);\n"
+                "    let k: i64 = to_i64(r * 1000.0 + 0.5);\n"
+                "    if (k == 3142) { return 42; }\n"
+                "    return 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            rc_s2a, out_s2a = run_s([str(out_exe), "-O1", "-S", str(cm19s2_asm1a), str(cm19s2_src)])
+            rc_s2b, out_s2b = run_s([str(out_exe), "-O1", "-S", str(cm19s2_asm1b), str(cm19s2_src)])
+            rc_s2e0, out_s2e0 = run_s([str(out_exe), "-O0", "-o", str(cm19s2_exe0), str(cm19s2_src)])
+            rc_s2e1, out_s2e1 = run_s([str(out_exe), "-O1", "-o", str(cm19s2_exe1), str(cm19s2_src)])
+            ok_19s2 = (rc_s2a == 0 and rc_s2b == 0 and rc_s2e0 == 0 and rc_s2e1 == 0)
+            detail_19s2 = ""
+            if not ok_19s2:
+                detail_19s2 = f"rc=({rc_s2a},{rc_s2b},{rc_s2e0},{rc_s2e1}) {out_s2a.strip()} {out_s2e1.strip()}"
+            else:
+                a1a = cm19s2_asm1a.read_text(encoding="utf-8", errors="replace")
+                a1b = cm19s2_asm1b.read_text(encoding="utf-8", errors="replace")
+                rc_r0, _ = run_s([str(cm19s2_exe0)])
+                rc_r1, _ = run_s([str(cm19s2_exe1)])
+                det_ok = (a1a == a1b)
+                f_start = a1a.find("leaf_fp_many PROC")
+                f_end = a1a.find("leaf_fp_many ENDP", f_start) if f_start >= 0 else -1
+                f_body = a1a[f_start:f_end] if (f_start >= 0 and f_end > f_start) else ""
+                l_start = f_body.find("__L1:")
+                l_end = f_body.find("jmp __L1", l_start) if l_start >= 0 else -1
+                l_body = f_body[l_start:l_end] if (l_start >= 0 and l_end > l_start) else f_body
+                has_xmm6 = ("xmm6" in f_body)
+                has_save = ("movdqu [rsp + 0], xmm6" in f_body)
+                has_restore = ("movdqu xmm6, [rsp + 0]" in f_body)
+                no_rbp_loop = (len(l_body) > 0 and "[rbp - " not in l_body)
+                ok_19s2 = (rc_r0 == 42 and rc_r1 == 42 and det_ok and has_xmm6 and has_save and has_restore and no_rbp_loop)
+                detail_19s2 = (
+                    f"exit=({rc_r0},{rc_r1}) det={det_ok} xmm6={has_xmm6} "
+                    f"save={has_save} restore={has_restore} no_rbp_loop={no_rbp_loop}"
+                )
+            add_check("compiler_pkg/cm19_s2_callee_saved_xmm", "run", "exit=42,xmm6_saved,no_rbp_loop", detail_19s2, ok_19s2, str(cm19s2_src))
+        finally:
+            tr.remove_path_safe(cm19s2_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1475,6 +1540,7 @@ def main() -> int:
             ("compiler_pkg/cm18_o1_peephole", "run", "exit=42,smaller,deterministic"),
             ("compiler_pkg/cm18_s2_strength_reduce", "run", "exit=42,no_div_imul,deterministic"),
             ("compiler_pkg/cm19_s1_leaf_loop_opt", "run", "exit=42,reg_cache,deterministic"),
+            ("compiler_pkg/cm19_s2_callee_saved_xmm", "run", "exit=42,xmm6_saved,no_rbp_loop"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 
