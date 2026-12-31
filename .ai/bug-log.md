@@ -2178,3 +2178,12 @@
 - **根因**：`match_type_is_aggregate(pt)` 对所有枚举（含无负载 `SysError`）为真；SSA 双发射 `IR_STRUCT_COPY` 后直接 `ssa_env_set(cx, hname, ssa_laddr)`，将栈地址绑定给 `hname`，后续 `lower_ident` 读取该值得到地址而非判别位。
 - **修复**：仅在 `payload_type_is_block(pt, ps)` 时绑定 `ssa_laddr`；对无负载枚举在 `IR_STRUCT_COPY` 后额外发射 `IR_LOAD_IND` 读取判别位整数并写入 `ssa_env`。
 - **关联**：`TC-0333`、`CM-09`
+
+### BUG-158 C11 编出的 `l2_stage1`（`-O0`/`-O1` 共有）在 7 个套件上触发 `0xC0000005` AV，而自举后的 `l2_stage2`/`l2_stage3` 全部通过
+- **状态**：Open
+- **发现时间**：2026-12-31
+- **现象**：使用 C11 `build/debug/matumc.exe` 编译 `compiler/matum.toml` 产出的 `l2_stage1`（无论是 `-O0` 还是 `-O1`）在 `union/err_linear_field`、`linear`、`borrow_b1_g2`、`definite_init`、`std_sys`、`utf8_types`（2 条）、`refs`（1 条）上均返回 `exit=3221225477`（`0xC0000005` AV）。但由该 `l2_stage1` 自举产出的 `l2_O1_s2.exe` 与既有 `bootstrap/l2_stage3.exe` 在上述 7 个套件上全部 100% 通过。
+- **位置**：待定位（C11 后端编译 `compiler/src/` 中 `sema_mem.mtm` / `std.sys` / 诊断路径时触发，`-O0` 与 `-O1` 表现完全一致）。
+- **根因**：待排查。
+- **建议修法**：以 `union/err_linear_field.mtm` 为最小复现用例，在调试器/反汇编下定位 `l2_stage1` 崩溃函数并对比 C11 后端与 L2 后端生成的汇编差异。
+- **关联**：`TC-0334`、`CM-09`

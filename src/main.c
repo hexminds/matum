@@ -220,8 +220,8 @@ static void print_usage(const char *prog) {
     printf("  --ssa-x64-regalloc Print x86-64 ABI-mapped SSA regalloc plan (debug)\n");
     printf("  --ssa-stats Print before/after SSA optimization and regalloc stats (debug)\n");
     printf("  --ssa-lower Print metadata-complete SSA->IR lowering summary (debug)\n");
-    printf("  -O0         Disable SSA optimizations (default)\n");
-    printf("  -O1         Enable SSA optimizations and linear-scan regalloc codegen\n");
+    printf("  -O0         Disable SSA optimizations\n");
+    printf("  -O1         Enable SSA optimizations and linear-scan regalloc codegen (default)\n");
     printf("  --ssa-codegen Emit code via optimized+lowered SSA IR (experimental)\n");
     printf("  --ssa-regalloc-codegen Emit eligible functions with SSA linear-scan regalloc "
            "(experimental)\n");
@@ -990,7 +990,7 @@ int main(int argc, char **argv) {
     int dump_ssa_lower = 0;
     int ssa_codegen = 0;
     int ssa_regalloc_codegen = 0;
-    int opt_level = 0;
+    int opt_level = 1;
     int target_8086 = 0;
     int target_freestanding = 0;
     int target_uefi = 0;

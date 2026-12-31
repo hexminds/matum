@@ -2305,6 +2305,10 @@ static IrOperand emit_conv(GenCtx *cx, IrOperand src, VarType to, int mode) {
         ssa_block_add_instr(cx->ssa_cur, IR_CAST, "cast", to, res, 1, ssa_src, ssa_invalid(), 0, 0,
                             mode);
         cx->ssa_last = res;
+    } else if (cx->ssa_on && cx->ssa_func &&
+               ((is_128bit_type(to) && is_float_type(src.type)) ||
+                (is_float_type(to) && is_128bit_type(src.type)))) {
+        cx->ssa_func->incomplete = 1;
     }
     return dst;
 }
@@ -4100,9 +4104,10 @@ static IrOperand lower_volatile_write(GenCtx *cx, ASTNode *node) {
     in->a = val;
     in->type = t;
     in->flags |= IRF_VOLATILE;
-    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_val))
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_val)) {
         ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", t, ssa_invalid(), 0, ssa_ptr,
                             ssa_val, 1, 0, in->flags);
+    }
     return ir_none();
 }
 
@@ -4179,6 +4184,8 @@ static IrOperand lower_atomic_load(GenCtx *cx, ASTNode *node) {
         SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", t, res, 1, ssa_ptr, ssa_invalid(),
                             0, 0, in->flags);
+        if (cx->ssa_cur->instr_count > 0)
+            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].atomic_order = ord;
         cx->ssa_last = res;
     }
     return dst;
@@ -4211,9 +4218,12 @@ static IrOperand lower_atomic_store(GenCtx *cx, ASTNode *node) {
     in->type = t;
     in->flags |= IRF_ATOMIC;
     in->atomic_order = ord;
-    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_val))
+    if (cx->ssa_on && ssa_scalar_ok(t) && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_val)) {
         ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", t, ssa_invalid(), 0, ssa_ptr,
                             ssa_val, 1, 0, in->flags);
+        if (cx->ssa_cur->instr_count > 0)
+            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].atomic_order = ord;
+    }
     return ir_none();
 }
 
@@ -4245,6 +4255,8 @@ static IrOperand lower_atomic_fetch_add(GenCtx *cx, ASTNode *node) {
         SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_ATOMIC_FETCH_ADD, "atomic_fetch_add", t, res, 1,
                             ssa_ptr, ssa_delta, 1, 0, 0);
+        if (cx->ssa_cur->instr_count > 0)
+            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].atomic_order = ord;
         cx->ssa_last = res;
     }
     return dst;
@@ -4278,6 +4290,8 @@ static IrOperand lower_atomic_exchange(GenCtx *cx, ASTNode *node) {
         SsaValue res = ssa_value_new(g_ssa_prog, t, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_ATOMIC_EXCHANGE, "atomic_exchange", t, res, 1, ssa_ptr,
                             ssa_val, 1, 0, 0);
+        if (cx->ssa_cur->instr_count > 0)
+            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].atomic_order = ord;
         cx->ssa_last = res;
     }
     return dst;
@@ -4330,6 +4344,11 @@ static IrOperand lower_atomic_cmpxchg(GenCtx *cx, ASTNode *node) {
         SsaValue res = ssa_value_new(g_ssa_prog, TYPE_BOOL, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr_args(cx->ssa_cur, IR_ATOMIC_CMPXCHG, "atomic_compare_exchange",
                                  TYPE_BOOL, res, 1, args, 3);
+        if (cx->ssa_cur->instr_count > 0) {
+            SsaInstr *si = &cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1];
+            si->atomic_order = succ_ord;
+            si->atomic_fail_order = fail_ord;
+        }
         cx->ssa_last = res;
     }
     return dst;
@@ -4350,9 +4369,12 @@ static IrOperand lower_memory_barrier(GenCtx *cx, ASTNode *node) {
     IrInstr *in = ir_emit(cx->fn, IR_FENCE);
     in->type = TYPE_VOID;
     in->atomic_order = ord;
-    if (cx->ssa_on)
+    if (cx->ssa_on) {
         ssa_block_add_instr(cx->ssa_cur, IR_FENCE, "fence", TYPE_VOID, ssa_invalid(), 0,
                             ssa_invalid(), ssa_invalid(), 0, 0, 0);
+        if (cx->ssa_cur->instr_count > 0)
+            cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].atomic_order = ord;
+    }
     return ir_none();
 }
 

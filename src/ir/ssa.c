@@ -1244,6 +1244,8 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                 in->imm = si->imm;
                 in->flags = si->flags;
                 in->line = si->line;
+                in->atomic_order = si->atomic_order;
+                in->atomic_fail_order = si->atomic_fail_order;
                 if (si->has_result)
                     in->dst = ssa_val_to_ir(si->result);
                 if (si->op == IR_CALL) {
@@ -1637,6 +1639,17 @@ static int ssa_instr_has_side_effect(const SsaInstr *ins) {
     case IR_ASM:
     case IR_LOCAL_DECL:
         return 1;
+    case IR_CAST: {
+        VarType dst_t = type_strip_const(ins->type);
+        VarType src_t = type_strip_const(ins->lhs.type);
+        int dst_128 = (dst_t == TYPE_I128 || dst_t == TYPE_U128);
+        int src_128 = (src_t == TYPE_I128 || src_t == TYPE_U128);
+        int dst_fp = (dst_t == TYPE_F32 || dst_t == TYPE_F64);
+        int src_fp = (src_t == TYPE_F32 || src_t == TYPE_F64);
+        if ((dst_128 && src_fp) || (dst_fp && src_128))
+            return 1; /* Keep unsupported i128/u128 <-> float cast for backend error */
+        return 0;
+    }
     default:
         return 0;
     }

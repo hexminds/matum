@@ -451,12 +451,15 @@ if __name__ == "__main__":
         tmp_src = Path(tmpdir) / o1_src.name
         tmp_src.write_bytes(o1_src.read_bytes())
         asm_o0 = Path(tmpdir) / "o0.asm"
+        asm_def = Path(tmpdir) / "def.asm"
         asm_o1a = Path(tmpdir) / "o1a.asm"
         asm_o1b = Path(tmpdir) / "o1b.asm"
         exe_o0 = Path(tmpdir) / ("o0.exe" if os.name == "nt" else "o0")
         exe_o1 = Path(tmpdir) / ("o1.exe" if os.name == "nt" else "o1")
         c0_asm = subprocess.run([comp, "-O0", "-S", "-c", str(asm_o0), str(tmp_src)],
                                 capture_output=True, text=True)
+        cdef_asm = subprocess.run([comp, "-S", "-c", str(asm_def), str(tmp_src)],
+                                  capture_output=True, text=True)
         c1_asm_a = subprocess.run([comp, "-O1", "-S", "-c", str(asm_o1a), str(tmp_src)],
                                   capture_output=True, text=True)
         c1_asm_b = subprocess.run([comp, "-O1", "-S", "-c", str(asm_o1b), str(tmp_src)],
@@ -465,11 +468,12 @@ if __name__ == "__main__":
                                 capture_output=True, text=True)
         c1_exe = subprocess.run([comp, "-O1", "-o", str(exe_o1), str(tmp_src)],
                                 capture_output=True, text=True)
-        if any(p.returncode != 0 for p in (c0_asm, c1_asm_a, c1_asm_b, c0_exe, c1_exe)):
-            bad = next(p for p in (c0_asm, c1_asm_a, c1_asm_b, c0_exe, c1_exe) if p.returncode != 0)
+        if any(p.returncode != 0 for p in (c0_asm, cdef_asm, c1_asm_a, c1_asm_b, c0_exe, c1_exe)):
+            bad = next(p for p in (c0_asm, cdef_asm, c1_asm_a, c1_asm_b, c0_exe, c1_exe) if p.returncode != 0)
             o1_err = f"compile rc={bad.returncode}: {(bad.stderr or bad.stdout).strip()[:200]}"
         else:
             t0 = asm_o0.read_text(encoding="utf-8", errors="replace")
+            tdef = asm_def.read_bytes()
             t1a = asm_o1a.read_bytes()
             t1b = asm_o1b.read_bytes()
             t1 = t1a.decode("utf-8", errors="replace")
@@ -492,6 +496,8 @@ if __name__ == "__main__":
             r1 = subprocess.run([str(exe_o1)], capture_output=True, text=True)
             if t1a != t1b:
                 o1_err = "-O1 assembly output is not deterministic across identical runs"
+            elif tdef != t1a:
+                o1_err = "default assembly output does not match explicit -O1"
             elif r0.returncode != 0 or r1.returncode != 0:
                 o1_err = f"run rc O0={r0.returncode}, O1={r1.returncode}"
             elif r0.stdout != o1_expected_out or r1.stdout != o1_expected_out:

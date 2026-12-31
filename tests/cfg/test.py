@@ -229,6 +229,8 @@ def main() -> int:
     ):
         asm_out = TMP / "out" / f"baseline_{tag}.s"
         cmd = [comp, *cmd_args, "-S", "-c", str(asm_out)]
+        if not is_l2:
+            cmd.insert(1, "-O0")
         rc, out, err, to = tr.run_cmd(cmd, cwd=ROOT, timeout=180)
         if rc == 0 and asm_out.is_file():
             payload = asm_out.read_bytes() if is_l2 else extract_user_procs(asm_out, user_procs[tag])

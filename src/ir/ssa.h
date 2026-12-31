@@ -86,6 +86,8 @@ typedef struct {
     int flags;              /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
     int line;               /* 源行号（ASM 用；0 = 未知） */
     int sym_overload_index; /* IR_CALL 目标的重载序号（0 = 非重载/首重载） */
+    int atomic_order;       /* IR_ORD_*（ADR-0063 M4c-1，仅原子/屏障指令） */
+    int atomic_fail_order;  /* IR_ORD_*（仅 IR_ATOMIC_CMPXCHG 失败内存序） */
 } SsaInstr;
 
 /* 基本块 */

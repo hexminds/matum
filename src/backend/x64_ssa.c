@@ -128,6 +128,8 @@ static int resolve_call_target(const IrProgram *prog, const Backend *be, const S
         const IrFunc *f = &prog->funcs[i];
         if (f->name && strcmp(f->name, in->text) == 0 &&
             f->sym_overload_index == in->sym_overload_index) {
+            if (f->call_abi != CALL_ABI_DEFAULT)
+                return 0;
             if (f->export_name && f->export_name[0]) {
                 snprintf(out, out_size, "%s", f->export_name);
             } else {
@@ -146,6 +148,8 @@ static int x64_ssa_func_supported(const IrProgram *prog, const IrFunc *fn, const
     if (!fn || !sf || sf->incomplete || !fn->from_input)
         return 0;
     if (fn->sret || fn->is_naked || fn->is_interrupt || fn->is_panic_handler || fn->sym_overloaded)
+        return 0;
+    if (fn->call_abi != CALL_ABI_DEFAULT || fn->section || fn->export_name)
         return 0;
     if (strcmp(fn->name, "main") == 0)
         return 0; /* Keep main's implicit xor eax, eax epilogue on standard path for slice 1 */

@@ -3742,7 +3742,14 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
                     break;
                 }
             }
-            if (matched_sf) {
+            int skip_ssa_fast = 0;
+            if (g_freestanding && !g_is_library_unit &&
+                ((g_freestanding_entry && strcmp(fn->name, g_freestanding_entry) == 0) ||
+                 fn->is_exported) &&
+                !fn->export_name) {
+                skip_ssa_fast = 1;
+            }
+            if (matched_sf && !skip_ssa_fast) {
                 char fname[160];
                 resolve_func_link_name(fn->export_name, fn->name, fn->sym_is_user,
                                        fn->sym_overloaded, fn->sym_overload_index,
