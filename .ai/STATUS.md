@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 337 (Confirmed 18, Done 290, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 270 (latest: [SESSION-20261231-48](sessions/SESSION-20261231-48.md))
+- **Task cards**: 338 (Confirmed 18, Done 291, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 271 (latest: [SESSION-20261231-49](sessions/SESSION-20261231-49.md))
 - **ADRs**: 72
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0338](task-cards/TC-0338-cm12-s1-dialect-emitter-hooks.md) | Done | L2 | 2026-12-31T23:12:00+08:00 | CM-12 S1：L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令（暂不翻转 ABI） |
 | [TC-0337](task-cards/TC-0337-cm10-s2-ssa-debug-line.md) | Done | L2 | 2026-12-31T22:58:00+08:00 | CM-10 S2：-O1 -g 的 SsaInstr.line 传播与 x64_ssa %line 输出 |
 | [TC-0336](task-cards/TC-0336-cm10-s1-debug-info-line-markers.md) | Done | L2 | 2026-12-31T22:50:00+08:00 | CM-10 S1：C11 -g/--debug-info、IR 行号传播、%line 标记与 tatum -g 透传 |
 | [TC-0335](task-cards/TC-0335-cm09b-backend-peephole-sr-wide-copy.md) | Done | L2 | 2026-12-31T22:45:00+08:00 | CM-09b：C11 后端窥孔优化、强度削减与定长拷贝/清零瘦身 |
 | [TC-0334](task-cards/TC-0334-cm09-default-opt-o1.md) | Done | L2 | 2026-12-31T22:07:00+08:00 | CM-09 收官：将 C11 默认优化档位切换为 -O1（保留显式 -O0） |
-| [TC-0333](task-cards/TC-0333-cm09-fix-ssa-struct-copy-size-and-enum-bind.md) | Done | L2 | 2026-12-31T21:55:00+08:00 | CM-09：修复 SSA 双发射中 IR_STRUCT_COPY 字节尺寸写死 0（BUG-156）与 match 绑定无负载枚举误绑栈地址（BUG-157） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-49](sessions/SESSION-20261231-49.md) | CM-12 S1 / TC-0338 L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令 |
 | 2026-12-31 | [SESSION-20261231-48](sessions/SESSION-20261231-48.md) | CM-10 S2 / TC-0337 `-O1 -g` 的 `SsaInstr.line` 传播与 `x64_ssa` `%line` 输出 |
 | 2026-12-31 | [SESSION-20261231-47](sessions/SESSION-20261231-47.md) | CM-10 S1 / TC-0336 批准 ADR-0071 并落地 C11 `-g` 与 `%line` 调试行号标记 |
 | 2026-12-31 | [SESSION-20261231-46](sessions/SESSION-20261231-46.md) | CM-09b 收官 / TC-0335 C11 后端窥孔、强度削减与偏移寻址拷贝 |
 | 2026-12-31 | [SESSION-20261231-45](sessions/SESSION-20261231-45.md) | 修复 BUG-158（C11 编出的 `l2_stage1` 7 套件 `0xC0000005` AV） |
-| 2026-12-31 | [SESSION-20261231-44](sessions/SESSION-20261231-44.md) | CM-09 收官 / TC-0334 切换 C11 默认优化档位为 `-O1` |

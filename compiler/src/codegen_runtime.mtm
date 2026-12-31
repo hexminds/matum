@@ -3,16 +3,19 @@ namespace compiler::codegen_runtime;
 /* Runtime helper stubs emitted into generated x64 assembly (CM-11 / TC-0321). */
 
 use compiler::asm_buf;
+use compiler::codegen_target;
 
 public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: i32, darwin_x64: i32): void {
-    asm_buf::buf_str(ab, "matum_start PROC\n");
+    let is_posix: i32 = 0;
+    if (linux_x64 != 0 || darwin_x64 != 0) { is_posix = 1; }
+    codegen_target::emit_proc_open_lit(ab, "matum_start", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     asm_buf::buf_str(ab, "    call main\n");
     asm_buf::buf_str(ab, "    mov ecx, eax\n");
     asm_buf::buf_str(ab, "    call ExitProcess\n");
-    asm_buf::buf_str(ab, "matum_start ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "matum_start", is_posix);
 
-    asm_buf::buf_str(ab, "malloc PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "malloc", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
     asm_buf::buf_str(ab, "    mov [rsp+40], rcx\n");
     asm_buf::buf_str(ab, "    call GetProcessHeap\n");
@@ -22,9 +25,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    call HeapAlloc\n");
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "malloc ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "malloc", is_posix);
 
-    asm_buf::buf_str(ab, "realloc PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "realloc", is_posix);
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jnz __mtm_realloc_nz\n");
     asm_buf::buf_str(ab, "    mov rcx, rdx\n");
@@ -41,9 +44,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    call HeapReAlloc\n");
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "realloc ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "realloc", is_posix);
 
-    asm_buf::buf_str(ab, "free PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "free", is_posix);
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __mtm_free_done\n");
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
@@ -56,9 +59,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "__mtm_free_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "free ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "free", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_print_str PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_print_str", is_posix);
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
@@ -76,13 +79,13 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    pop rsi\n");
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_print_str ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_str", is_posix);
 
     /* ADR-0051 决策 3：hosted 缺处理器的默认 panic 行为。入口 rcx = msg 指针。
      * 帧（push rbx + sub rsp, 80：push 后 rsp 已对齐，再减 16 的倍数保持相位）：
      * [rsp+32] lpOverlapped=0，[rsp+40] bytesWritten，[rsp+48..55] 前缀/换行缓冲，
      * [rsp+56] stderr 句柄。rbx 为被调方保存寄存器，跨 WriteFile 保存 msg 指针。序列不返回。 */
-    asm_buf::buf_str(ab, "__matum_panic_default PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_panic_default", is_posix);
     asm_buf::buf_str(ab, "    push rbx\n    sub rsp, 80\n");
     asm_buf::buf_str(ab, "    mov rbx, rcx\n");
     asm_buf::buf_str(ab, "    mov byte ptr [rsp + 48], 112\n");
@@ -103,9 +106,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov qword ptr [rsp + 32], 0\n");
     asm_buf::buf_str(ab, "    mov rcx, [rsp + 56]\n    lea rdx, [rsp + 48]\n    mov r8d, 1\n    lea r9, [rsp + 40]\n    call WriteFile\n");
     asm_buf::buf_str(ab, "    mov ecx, 101\n    call ExitProcess\n");
-    asm_buf::buf_str(ab, "__matum_panic_default ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_panic_default", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_print_nl PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_print_nl", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     asm_buf::buf_str(ab, "    lea rcx, matum_nl_str\n");
     /* BUG-102 / TC-0233: POSIX 目标输出 LF（与 C11 stdio.mtm 一致），Windows 保持 CRLF。 */
@@ -117,9 +120,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    call __matum_print_str\n");
     asm_buf::buf_str(ab, "    add rsp, 40\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_print_nl ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_nl", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_print_i64 PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_print_i64", is_posix);
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    sub rsp, 64\n");
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
@@ -158,9 +161,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    add rsp, 64\n");
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_print_i64 ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_i64", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_str_len PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_str_len", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __msl_done\n");
@@ -171,18 +174,18 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    jmp __msl_loop\n");
     asm_buf::buf_str(ab, "__msl_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_str_len ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_str_len", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_str_byte_at PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_str_byte_at", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __msba_done\n");
     asm_buf::buf_str(ab, "    movzx eax, byte ptr [rcx + rdx]\n");
     asm_buf::buf_str(ab, "__msba_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_str_byte_at ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_str_byte_at", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_str_eq PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_str_eq", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __mse_done\n");
@@ -202,9 +205,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "__mse_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_str_eq ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_str_eq", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_str_slice PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_str_slice", is_posix);
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    push rdi\n");
@@ -244,9 +247,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    pop rsi\n");
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_str_slice ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_str_slice", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_mem_copy PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_mem_copy", is_posix);
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
     asm_buf::buf_str(ab, "    jle __mmc_done\n");
@@ -259,9 +262,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    jl __mmc_loop\n");
     asm_buf::buf_str(ab, "__mmc_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_mem_copy ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_mem_copy", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_mem_move PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_mem_move", is_posix);
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
     asm_buf::buf_str(ab, "    jle __mmm_done\n");
@@ -285,9 +288,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    jl __mmm_floop\n");
     asm_buf::buf_str(ab, "__mmm_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_mem_move ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_mem_move", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_mem_set PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_mem_set", is_posix);
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
     asm_buf::buf_str(ab, "    jle __mms_done\n");
@@ -299,9 +302,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    jl __mms_loop\n");
     asm_buf::buf_str(ab, "__mms_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_mem_set ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_mem_set", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_mem_cmp PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_mem_cmp", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
     asm_buf::buf_str(ab, "    jle __mmcmp_done\n");
@@ -323,9 +326,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "__mmcmp_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_mem_cmp ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_mem_cmp", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_bb_append PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_bb_append", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test rdx, rdx\n");
     asm_buf::buf_str(ab, "    js __mbba_done\n");
@@ -339,9 +342,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "__mbba_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_bb_append ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_bb_append", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_bb_read PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_bb_read", is_posix);
     asm_buf::buf_str(ab, "    mov rax, -1\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
     asm_buf::buf_str(ab, "    js __mbbr_done\n");
@@ -350,9 +353,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    movzx eax, byte ptr [rcx + r8]\n");
     asm_buf::buf_str(ab, "__mbbr_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_bb_read ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_bb_read", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_bb_write PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_bb_write", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
     asm_buf::buf_str(ab, "    js __mbbw_done\n");
@@ -366,9 +369,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "__mbbw_done:\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_bb_write ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_bb_write", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_putchar PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_putchar", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     asm_buf::buf_str(ab, "    mov byte ptr [rsp + 32], cl\n");
     asm_buf::buf_str(ab, "    lea rcx, [rsp + 32]\n");
@@ -376,9 +379,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    call __matum_print_str\n");
     asm_buf::buf_str(ab, "    add rsp, 40\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_putchar ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_putchar", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_print_chars PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_print_chars", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __mpc_done\n");
@@ -395,9 +398,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "__mpc_done:\n");
     asm_buf::buf_str(ab, "    add rsp, 40\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_print_chars ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_chars", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_read_line PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_read_line", is_posix);
     asm_buf::buf_str(ab, "    test edx, edx\n");
     asm_buf::buf_str(ab, "    jle __mrl_zero\n");
     asm_buf::buf_str(ab, "    push rbx\n");
@@ -444,9 +447,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "__mrl_zero:\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_read_line ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_read_line", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_print_f64 PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_print_f64", is_posix);
     asm_buf::buf_str(ab, "    ucomisd xmm0, xmm0\n");
     asm_buf::buf_str(ab, "    jp __mpf_nan\n");
     asm_buf::buf_str(ab, "    push rbx\n");
@@ -594,9 +597,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    call __matum_print_str\n");
     asm_buf::buf_str(ab, "    add rsp, 40\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_print_f64 ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_f64", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_file_open PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_file_open", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
     asm_buf::buf_str(ab, "    mov dword ptr [rsp + 32], r8d\n");
     asm_buf::buf_str(ab, "    mov dword ptr [rsp + 40], 128\n");
@@ -606,16 +609,16 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    call CreateFileA\n");
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_file_open ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_file_open", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_file_close PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_file_close", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     asm_buf::buf_str(ab, "    call CloseHandle\n");
     asm_buf::buf_str(ab, "    add rsp, 40\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_file_close ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_file_close", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_file_read PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_file_read", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
     asm_buf::buf_str(ab, "    mov qword ptr [rsp + 32], 0\n");
     asm_buf::buf_str(ab, "    mov dword ptr [rsp + 40], 0\n");
@@ -624,9 +627,9 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov eax, dword ptr [rsp + 40]\n");
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_file_read ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_file_read", is_posix);
 
-    asm_buf::buf_str(ab, "__matum_file_write PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_file_write", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
     asm_buf::buf_str(ab, "    mov qword ptr [rsp + 32], 0\n");
     asm_buf::buf_str(ab, "    mov dword ptr [rsp + 40], 0\n");
@@ -635,12 +638,12 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov eax, dword ptr [rsp + 40]\n");
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_file_write ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_file_write", is_posix);
 
     /* ADR-0055 S1：__syscall6 运行时助手（Win64 传参 -> SysV syscall 寄存器）。
      * 入参：rcx=nr, rdx=a1, r8=a2, r9=a3, [rsp+40]=a4, [rsp+48]=a5, [rsp+56]=a6。
      * 返回 rax；Darwin 出错时 CF=1 且 rax=errno，此处归一为 -errno；Linux 原样返回。 */
-    asm_buf::buf_str(ab, "__matum_syscall6 PROC\n");
+    codegen_target::emit_proc_open_lit(ab, "__matum_syscall6", is_posix);
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
     asm_buf::buf_str(ab, "    mov r10, r9\n");
     asm_buf::buf_str(ab, "    mov r9, qword ptr [rsp + 56]\n");
@@ -656,5 +659,5 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
         asm_buf::buf_str(ab, "__mtm_sys6_ok:\n");
     }
     asm_buf::buf_str(ab, "    ret\n");
-    asm_buf::buf_str(ab, "__matum_syscall6 ENDP\n\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_syscall6", is_posix);
 }

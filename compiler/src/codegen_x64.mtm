@@ -9652,13 +9652,15 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
     }
     cg.unsafe_depth = is_unsafe;
     if (is_naked != 0) {
+        let is_posix_nk: i32 = 0;
+        if (g_darwin_x64 != 0 || g_linux_x64 != 0) { is_posix_nk = 1; }
         emit_block(cg, fp.a);
         cg.ab = out_ab;
         ab_fn_sym(cg, out_ab, fn_slot);
-        ab_str(out_ab, " PROC\n");
+        codegen_target::emit_proc_open_suffix(out_ab, is_posix_nk);
         ab_span(out_ab, fn_ab.data, 0, fn_ab.len);
-        ab_fn_sym(cg, out_ab, fn_slot);
-        ab_str(out_ab, " ENDP\n\n");
+        if (is_posix_nk == 0) { ab_fn_sym(cg, out_ab, fn_slot); }
+        codegen_target::emit_proc_close_sym(out_ab, is_posix_nk);
         return;
     }
 
@@ -9688,9 +9690,12 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
     let rem16: i32 = frame_sz % 16;
     if (rem16 != 0) { frame_sz = frame_sz + (16 - rem16); }
 
+    let is_posix_fn: i32 = 0;
+    if (g_darwin_x64 != 0 || g_linux_x64 != 0) { is_posix_fn = 1; }
     cg.ab = out_ab;
     ab_fn_sym(cg, out_ab, fn_slot);
-    ab_str(out_ab, " PROC\n    push rbp\n    mov rbp, rsp\n");
+    codegen_target::emit_proc_open_suffix(out_ab, is_posix_fn);
+    ab_str(out_ab, "    push rbp\n    mov rbp, rsp\n");
     if (frame_sz > 4096) {
         let lp_probe: i32 = new_label(cg);
         let lp_done: i32 = new_label(cg);
@@ -9711,8 +9716,8 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         ab_ch(out_ab, 10);
     }
     ab_span(out_ab, fn_ab.data, 0, fn_ab.len);
-    ab_fn_sym(cg, out_ab, fn_slot);
-    ab_str(out_ab, " ENDP\n\n");
+    if (is_posix_fn == 0) { ab_fn_sym(cg, out_ab, fn_slot); }
+    codegen_target::emit_proc_close_sym(out_ab, is_posix_fn);
 }
 
 unsafe function emit_runtime_helpers(ab: pointer(asm_buf::AsmBuf)): void {
@@ -10475,6 +10480,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
      * 实例化，外部签名记录里的返回 struct 下标为 -1。合并并单态化完成后，用
      * 池中的 FUNC_DEF 刷新这些外部条目的返回签名，保证跨单元 sret 约定一致。 */
     mono_refresh_dep_sigs(address(cg), pool);
+    let is_posix_out: i32 = 0;
+    if (g_darwin_x64 != 0 || g_linux_x64 != 0) { is_posix_out = 1; }
     let cur_fn_sec_off: i32 = -1;
     let cur_fn_sec_len: i32 = 0;
     let fi: i32 = 0;
@@ -10490,7 +10497,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
                 ab_span(address(body_ab), src, fso, fsl);
                 ab_str(address(body_ab), "(exec, alloc, align=16)\n");
             } else {
-                ab_str(address(body_ab), "\n    .code\n");
+                ab_ch(address(body_ab), 10);
+                codegen_target::emit_section_text(address(body_ab), is_posix_out);
             }
             cur_fn_sec_off = fso;
             cur_fn_sec_len = fsl;
@@ -10500,47 +10508,49 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     }
 
     if (is_lib == 0) {
-        ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
-        ab_str(out_ab, "EXTERN GetStdHandle:PROC\n");
-        ab_str(out_ab, "EXTERN WriteFile:PROC\n");
-        ab_str(out_ab, "EXTERN ReadFile:PROC\n");
-        ab_str(out_ab, "EXTERN GetProcessHeap:PROC\n");
-        ab_str(out_ab, "EXTERN HeapAlloc:PROC\n");
-        ab_str(out_ab, "EXTERN HeapReAlloc:PROC\n");
-        ab_str(out_ab, "EXTERN HeapFree:PROC\n");
-        ab_str(out_ab, "EXTERN CreateFileA:PROC\n");
-        ab_str(out_ab, "EXTERN CloseHandle:PROC\n");
+        if (is_posix_out == 0) {
+            codegen_target::emit_extern_lit(out_ab, "ExitProcess", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "GetStdHandle", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "WriteFile", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "ReadFile", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "GetProcessHeap", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "HeapAlloc", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "HeapReAlloc", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "HeapFree", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "CreateFileA", ":PROC", is_posix_out);
+            codegen_target::emit_extern_lit(out_ab, "CloseHandle", ":PROC", is_posix_out);
+        }
     } elseif (is_lib == 1) {
-        ab_str(out_ab, "EXTERN malloc:PROC\n");
-        ab_str(out_ab, "EXTERN realloc:PROC\n");
-        ab_str(out_ab, "EXTERN free:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_print_str:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_panic_default:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_print_nl:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_print_i64:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_str_len:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_str_byte_at:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_str_eq:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_str_slice:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_mem_copy:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_mem_move:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_mem_set:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_mem_cmp:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_bb_append:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_bb_read:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_bb_write:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_putchar:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_print_chars:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_read_line:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_print_f64:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_file_open:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_file_close:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_file_read:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_file_write:PROC\n");
-        ab_str(out_ab, "EXTERN __matum_syscall6:PROC\n");
+        codegen_target::emit_extern_lit(out_ab, "malloc", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "realloc", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "free", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_print_str", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_panic_default", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_print_nl", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_print_i64", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_str_len", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_str_byte_at", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_str_eq", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_str_slice", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_mem_copy", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_mem_move", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_mem_set", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_mem_cmp", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_bb_append", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_bb_read", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_bb_write", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_putchar", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_print_chars", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_read_line", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_print_f64", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_file_open", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_file_close", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_file_read", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_file_write", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__matum_syscall6", ":PROC", is_posix_out);
         /* 库单元只有发射了宿主终止序列（panic 调用点 / 处理器收尾）才需要 ExitProcess。 */
         if (cg.panic_trap_used != 0) {
-            ab_str(out_ab, "EXTERN ExitProcess:PROC\n");
+            codegen_target::emit_extern_lit(out_ab, "ExitProcess", ":PROC", is_posix_out);
         }
     }
     let ei: i32 = 0;
@@ -10549,17 +10559,28 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         let el: i32 = dereference(cg.ext_lens + ei);
         let em: i32 = dereference(cg.ext_mods + ei);
         if (em < 0) { em = sym_owner_mod(address(cg), eo, el); }
-        ab_str(out_ab, "EXTERN ");
         let ex_o3: i32 = 0;
         let ex_l3: i32 = 0;
-        if (sr_find_export_name(use_sr, src, eo, el, em, address(ex_o3), address(ex_l3)) != 0) {
-            ab_span(out_ab, use_sr.names, ex_o3, ex_l3);
-        } else {
-            ab_mod_prefix(address(cg), out_ab, eo, el, em);
-            if (is_masm_kw_sym(src, eo, el) != 0) { ab_str(out_ab, "mtm_fn_"); }
-            ab_span(out_ab, src, eo, el);
+        let has_exp_nm: i32 = sr_find_export_name(use_sr, src, eo, el, em, address(ex_o3), address(ex_l3));
+        let skip_shim: i32 = 0;
+        if (is_lib == 0 && is_posix_out != 0) {
+            if (has_exp_nm != 0) {
+                skip_shim = codegen_target::is_posix_shim_sym(use_sr.names, ex_o3, ex_l3, g_linux_x64, g_darwin_x64);
+            } else {
+                skip_shim = codegen_target::is_posix_shim_sym(src, eo, el, g_linux_x64, g_darwin_x64);
+            }
         }
-        ab_str(out_ab, ":PROC\n");
+        if (skip_shim == 0) {
+            codegen_target::emit_extern_prefix(out_ab, is_posix_out);
+            if (has_exp_nm != 0) {
+                ab_span(out_ab, use_sr.names, ex_o3, ex_l3);
+            } else {
+                ab_mod_prefix(address(cg), out_ab, eo, el, em);
+                if (is_masm_kw_sym(src, eo, el) != 0) { ab_str(out_ab, "mtm_fn_"); }
+                ab_span(out_ab, src, eo, el);
+            }
+            codegen_target::emit_extern_suffix(out_ab, ":PROC", is_posix_out);
+        }
         ei = ei + 1;
     }
     /* ADR-0051：导入模块的 #[panic_handler] 在本单元源码中没有文本引用，无法经
@@ -10568,9 +10589,9 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     while (phi < cg.fn_count) {
         if (dereference(cg.fn_is_panic_handler + phi) != 0 &&
             dereference(cg.fn_nodes + phi) < 0) {
-            ab_str(out_ab, "EXTERN ");
+            codegen_target::emit_extern_prefix(out_ab, is_posix_out);
             ab_fn_sym(address(cg), out_ab, phi);
-            ab_str(out_ab, ":PROC\n");
+            codegen_target::emit_extern_suffix(out_ab, ":PROC", is_posix_out);
         }
         phi = phi + 1;
     }
@@ -10602,10 +10623,10 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
                     px = px + 1;
                 }
                 if (dup_x == 0) {
-                    ab_str(out_ab, "EXTERN ");
+                    codegen_target::emit_extern_prefix(out_ab, is_posix_out);
                     if (is_masm_kw_sym(use_sr.names, sxo, sxl) != 0) { ab_str(out_ab, "mtm_fn_"); }
                     ab_span(out_ab, use_sr.names, sxo, sxl);
-                    ab_str(out_ab, ":PROC\n");
+                    codegen_target::emit_extern_suffix(out_ab, ":PROC", is_posix_out);
                 }
             }
             sxi = sxi + 1;
@@ -10613,9 +10634,9 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     }
     let emi: i32 = 0;
     while (emi < cg.ext_m_count) {
-        ab_str(out_ab, "EXTERN ");
+        codegen_target::emit_extern_prefix(out_ab, is_posix_out);
         ab_fn_sym(address(cg), out_ab, dereference(cg.ext_m_idxs + emi));
-        ab_str(out_ab, ":PROC\n");
+        codegen_target::emit_extern_suffix(out_ab, ":PROC", is_posix_out);
         emi = emi + 1;
     }
     let edi: i32 = 0;
@@ -10624,10 +10645,10 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         let dlen: i32 = dereference(cg.ext_data_lens + edi);
         let dm: i32 = dereference(cg.ext_data_mods + edi);
         if (dm < 0) { dm = sym_owner_mod(address(cg), doff, dlen); }
-        ab_str(out_ab, "EXTERN ");
+        codegen_target::emit_extern_prefix(out_ab, is_posix_out);
         ab_mod_prefix(address(cg), out_ab, doff, dlen, dm);
         ab_span(out_ab, src, doff, dlen);
-        ab_str(out_ab, ":QWORD\n");
+        codegen_target::emit_extern_suffix(out_ab, ":QWORD", is_posix_out);
         edi = edi + 1;
     }
     let eli: i32 = 0;
@@ -10635,44 +10656,44 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         let eoff: i32 = dereference(el_ext_offs + eli);
         let elen: i32 = dereference(el_ext_lens + eli);
         let esz: i32 = dereference(el_ext_sizes + eli);
-        ab_str(out_ab, "EXTERN ");
+        codegen_target::emit_extern_prefix(out_ab, is_posix_out);
         ab_span(out_ab, src, eoff, elen);
-        if (esz == 2) { ab_str(out_ab, ":WORD\n"); }
-        elseif (esz == 4) { ab_str(out_ab, ":DWORD\n"); }
-        elseif (esz == 8) { ab_str(out_ab, ":QWORD\n"); }
-        else { ab_str(out_ab, ":BYTE\n"); }
+        if (esz == 2) { codegen_target::emit_extern_suffix(out_ab, ":WORD", is_posix_out); }
+        elseif (esz == 4) { codegen_target::emit_extern_suffix(out_ab, ":DWORD", is_posix_out); }
+        elseif (esz == 8) { codegen_target::emit_extern_suffix(out_ab, ":QWORD", is_posix_out); }
+        else { codegen_target::emit_extern_suffix(out_ab, ":BYTE", is_posix_out); }
         eli = eli + 1;
     }
     if (is_lib == 0) {
-        ab_str(out_ab, "PUBLIC main\n");
-        ab_str(out_ab, "PUBLIC matum_start\n");
-        ab_str(out_ab, "PUBLIC malloc\n");
-        ab_str(out_ab, "PUBLIC realloc\n");
-        ab_str(out_ab, "PUBLIC free\n");
-        ab_str(out_ab, "PUBLIC __matum_print_str\n");
-        ab_str(out_ab, "PUBLIC __matum_panic_default\n");
-        ab_str(out_ab, "PUBLIC __matum_print_nl\n");
-        ab_str(out_ab, "PUBLIC __matum_print_i64\n");
-        ab_str(out_ab, "PUBLIC __matum_str_len\n");
-        ab_str(out_ab, "PUBLIC __matum_str_byte_at\n");
-        ab_str(out_ab, "PUBLIC __matum_str_eq\n");
-        ab_str(out_ab, "PUBLIC __matum_str_slice\n");
-        ab_str(out_ab, "PUBLIC __matum_mem_copy\n");
-        ab_str(out_ab, "PUBLIC __matum_mem_move\n");
-        ab_str(out_ab, "PUBLIC __matum_mem_set\n");
-        ab_str(out_ab, "PUBLIC __matum_mem_cmp\n");
-        ab_str(out_ab, "PUBLIC __matum_bb_append\n");
-        ab_str(out_ab, "PUBLIC __matum_bb_read\n");
-        ab_str(out_ab, "PUBLIC __matum_bb_write\n");
-        ab_str(out_ab, "PUBLIC __matum_putchar\n");
-        ab_str(out_ab, "PUBLIC __matum_print_chars\n");
-        ab_str(out_ab, "PUBLIC __matum_read_line\n");
-        ab_str(out_ab, "PUBLIC __matum_print_f64\n");
-        ab_str(out_ab, "PUBLIC __matum_file_open\n");
-        ab_str(out_ab, "PUBLIC __matum_file_close\n");
-        ab_str(out_ab, "PUBLIC __matum_file_read\n");
-        ab_str(out_ab, "PUBLIC __matum_file_write\n");
-        ab_str(out_ab, "PUBLIC __matum_syscall6\n");
+        codegen_target::emit_public_lit(out_ab, "main", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "matum_start", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "malloc", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "realloc", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "free", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_print_str", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_panic_default", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_print_nl", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_print_i64", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_str_len", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_str_byte_at", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_str_eq", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_str_slice", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_mem_copy", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_mem_move", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_mem_set", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_mem_cmp", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_bb_append", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_bb_read", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_bb_write", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_putchar", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_print_chars", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_read_line", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_print_f64", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_file_open", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_file_close", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_file_read", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_file_write", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__matum_syscall6", is_posix_out);
     }
     fi = 0;
     while (fi < cg.fn_local_count) {
@@ -10685,7 +10706,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
             if (fnp != null && ((fnp.flags / 8) % 4) == 0) { is_priv_mod = 1; }
         }
         if (is_priv_mod == 0 && (is_lib != 0 || tokens::buf_eq_lit(src, fo, fl, "main") == 0)) {
-            ab_str(out_ab, "PUBLIC ");
+            codegen_target::emit_public_prefix(out_ab, is_posix_out);
             ab_fn_sym(address(cg), out_ab, fi);
             ab_ch(out_ab, 10);
         }
@@ -10693,7 +10714,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     }
     let pgi: i32 = 0;
     while (pgi < cg.pub_glob_count) {
-        ab_str(out_ab, "PUBLIC ");
+        codegen_target::emit_public_prefix(out_ab, is_posix_out);
         let pgi_g: i32 = find_global_idx(address(cg), dereference(cg.pub_glob_offs + pgi), dereference(cg.pub_glob_lens + pgi));
         if (pgi_g >= 0) {
             ab_glob_sym(address(cg), out_ab, pgi_g);
@@ -10707,7 +10728,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     ab_ch(out_ab, 10);
     cg.ab = out_ab;
     emit_data_section(address(cg));
-    ab_str(out_ab, "    .code\n\n");
+    codegen_target::emit_section_text(out_ab, is_posix_out);
+    ab_ch(out_ab, 10);
     if (g_opt_level >= 1) {
         let opt_ab: asm_buf::AsmBuf;
         asm_buf::asm_buf_init(address(opt_ab));
@@ -10717,7 +10739,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     } else {
         ab_span(out_ab, body_ab.data, 0, body_ab.len);
     }
-    ab_str(out_ab, "END\n");
+    codegen_target::emit_end(out_ab, is_posix_out);
     if (g_darwin_x64 != 0) {
         let darwin_ab: asm_buf::AsmBuf;
         asm_buf::asm_buf_init(address(darwin_ab));

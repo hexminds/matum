@@ -77,6 +77,9 @@ unsafe function ph_is_barrier(buf: pointer(byte), off: i32, len: i32): i32 {
     if (ph_contains_lit(buf, off, len, " ENDP") != 0) { return 1; }
     if (ph_starts_lit(buf, off, len, "EXTERN ") != 0) { return 1; }
     if (ph_starts_lit(buf, off, len, "PUBLIC ") != 0) { return 1; }
+    if (ph_starts_lit(buf, off, len, "extern ") != 0) { return 1; }
+    if (ph_starts_lit(buf, off, len, "global ") != 0) { return 1; }
+    if (ph_starts_lit(buf, off, len, "section ") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "END") != 0) { return 1; }
     return 0;
 }

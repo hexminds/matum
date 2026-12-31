@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 270 份：当前 270 份，归档 0 份。
+> 收录 271 份：当前 271 份，归档 0 份。
 
-### 2026-12（250 份）
+### 2026-12（251 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-49` | CM-12 S1 / TC-0338 L2 codegen_target 方言发射助手与直出 Tatum/NASM 指令 | [SESSION-20261231-49.md](SESSION-20261231-49.md) |
 | 2026-12-31 | `SESSION-20261231-48` | CM-10 S2 / TC-0337 `-O1 -g` 的 `SsaInstr.line` 传播与 `x64_ssa` `%line` 输出 | [SESSION-20261231-48.md](SESSION-20261231-48.md) |
 | 2026-12-31 | `SESSION-20261231-47` | CM-10 S1 / TC-0336 批准 ADR-0071 并落地 C11 `-g` 与 `%line` 调试行号标记 | [SESSION-20261231-47.md](SESSION-20261231-47.md) |
 | 2026-12-31 | `SESSION-20261231-46` | CM-09b 收官 / TC-0335 C11 后端窥孔、强度削减与偏移寻址拷贝 | [SESSION-20261231-46.md](SESSION-20261231-46.md) |

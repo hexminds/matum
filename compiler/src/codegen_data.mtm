@@ -7,6 +7,7 @@ use compiler::asm_buf;
 use compiler::codegen_abi;
 use compiler::codegen_types;
 use compiler::codegen_ctx;
+use compiler::codegen_target;
 
 unsafe function cd_span_eq(buf: pointer(byte), off1: i32, len1: i32, off2: i32, len2: i32): i32 {
     if (len1 != len2) { return 0; }
@@ -133,7 +134,7 @@ public unsafe function cd_is_builtin_extern(src: pointer(byte), off: i32, len: i
 public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx), is_posix: i32,
                                             glob_is_extern: pointer(i32)): void {
     let ab: pointer(asm_buf::AsmBuf) = cg.ab;
-    asm_buf::buf_str(ab, "    .data\n");
+    codegen_target::emit_section_data(ab, is_posix);
     /* BUG-102 / TC-0233: 与 C11 stdio_win.mtm 的 __io_putc(10) 换行分工对齐。 */
     if (is_posix != 0) {
         asm_buf::buf_str(ab, "matum_nl_str DB 10, 0\n");
@@ -174,7 +175,8 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
                 in_default_data = 0;
             }
         } elseif (in_default_data == 0) {
-            asm_buf::buf_str(ab, "\n    .data\n");
+            asm_buf::buf_ch(ab, 10);
+            codegen_target::emit_section_data(ab, is_posix);
             in_default_data = 1;
             cur_sec_off = -1;
             cur_sec_len = 0;
@@ -236,7 +238,8 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
     }
 
     if (in_default_data == 0 && (cg.str_count > 0 || cg.flt_count > 0)) {
-        asm_buf::buf_str(ab, "\n    .data\n");
+        asm_buf::buf_ch(ab, 10);
+        codegen_target::emit_section_data(ab, is_posix);
     }
 
     let s: i32 = 0;

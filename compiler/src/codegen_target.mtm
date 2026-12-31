@@ -5,7 +5,104 @@ import "stdio";
 use compiler::tokens;
 use compiler::asm_buf;
 
-unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
+/* ===== CM-12 S1 / ADR-0072: Target-aware dialect emitter helpers ===== */
+/* is_posix != 0 selects Tatum/NASM directive syntax (linux-x64 / darwin-x64).
+ * is_posix == 0 preserves byte-identical MASM directive syntax (win64 / 8086-rom). */
+
+public unsafe function emit_section_data(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "section .data\n");
+    } else {
+        asm_buf::buf_str(ab, "    .data\n");
+    }
+}
+
+public unsafe function emit_section_text(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "section .text\n");
+    } else {
+        asm_buf::buf_str(ab, "    .code\n");
+    }
+}
+
+public unsafe function emit_extern_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "extern ");
+    } else {
+        asm_buf::buf_str(ab, "EXTERN ");
+    }
+}
+
+public unsafe function emit_extern_suffix(ab: pointer(asm_buf::AsmBuf), masm_suffix: String, is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_ch(ab, 10);
+    } else {
+        asm_buf::buf_str(ab, masm_suffix);
+        asm_buf::buf_ch(ab, 10);
+    }
+}
+
+public unsafe function emit_extern_lit(ab: pointer(asm_buf::AsmBuf), sym: String, masm_suffix: String, is_posix: i32): void {
+    emit_extern_prefix(ab, is_posix);
+    asm_buf::buf_str(ab, sym);
+    emit_extern_suffix(ab, masm_suffix, is_posix);
+}
+
+public unsafe function emit_public_prefix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "global ");
+    } else {
+        asm_buf::buf_str(ab, "PUBLIC ");
+    }
+}
+
+public unsafe function emit_public_lit(ab: pointer(asm_buf::AsmBuf), sym: String, is_posix: i32): void {
+    emit_public_prefix(ab, is_posix);
+    asm_buf::buf_str(ab, sym);
+    asm_buf::buf_ch(ab, 10);
+}
+
+public unsafe function emit_proc_open_lit(ab: pointer(asm_buf::AsmBuf), name: String, is_posix: i32): void {
+    asm_buf::buf_str(ab, name);
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ":\n");
+    } else {
+        asm_buf::buf_str(ab, " PROC\n");
+    }
+}
+
+public unsafe function emit_proc_open_suffix(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, ":\n");
+    } else {
+        asm_buf::buf_str(ab, " PROC\n");
+    }
+}
+
+public unsafe function emit_proc_close_lit(ab: pointer(asm_buf::AsmBuf), name: String, is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_ch(ab, 10);
+    } else {
+        asm_buf::buf_str(ab, name);
+        asm_buf::buf_str(ab, " ENDP\n\n");
+    }
+}
+
+public unsafe function emit_proc_close_sym(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_ch(ab, 10);
+    } else {
+        asm_buf::buf_str(ab, " ENDP\n\n");
+    }
+}
+
+public unsafe function emit_end(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix == 0) {
+        asm_buf::buf_str(ab, "END\n");
+    }
+}
+
+public unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
     if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "WriteFile") != 0) { return 1; }
@@ -683,10 +780,16 @@ public unsafe function convert_masm_to_linux(src_ab: pointer(asm_buf::AsmBuf), o
  * Darwin syscall：rax = 0x2000000 + 号，失败 CF=1 且 rax=errno）。
  * 局部标签统一 __mtm_d* 前缀（Tatum 语法不使用点号局部标签）。 */
 
-unsafe function is_darwin_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
+public unsafe function is_darwin_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
     if (is_linux_shim_sym(buf, off, len) != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "GetTickCount") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "SetEnvironmentVariableA") != 0) { return 1; }
+    return 0;
+}
+
+public unsafe function is_posix_shim_sym(buf: pointer(byte), off: i32, len: i32, linux_x64: i32, darwin_x64: i32): i32 {
+    if (darwin_x64 != 0) { return is_darwin_shim_sym(buf, off, len); }
+    if (linux_x64 != 0) { return is_linux_shim_sym(buf, off, len); }
     return 0;
 }
 

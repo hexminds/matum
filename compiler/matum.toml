@@ -66,7 +66,7 @@ sources = ["src/codegen_mono.mtm"]
 
 [[module]]
 name = "codegen_runtime"
-deps = ["asm_buf"]
+deps = ["asm_buf", "codegen_target"]
 sources = ["src/codegen_runtime.mtm"]
 
 [[module]]
@@ -81,7 +81,7 @@ sources = ["src/codegen_i128.mtm"]
 
 [[module]]
 name = "codegen_data"
-deps = ["tokens", "asm_buf", "codegen_abi", "codegen_types", "codegen_ctx"]
+deps = ["tokens", "asm_buf", "codegen_abi", "codegen_types", "codegen_ctx", "codegen_target"]
 sources = ["src/codegen_data.mtm"]
 
 [[module]]
