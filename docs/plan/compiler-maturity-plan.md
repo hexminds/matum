@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2026-12-31
@@ -28,13 +28,16 @@ source_of_truth: false
 | P1 | **CM-06** | P1-a 第 2 批：清零 `irgen.c` 一元/二元/下标/字段/结构体赋值剩余 `incomplete = 1` | CM-05 | **Done**（2026-12-31，注：`TYPE_STR .len` 暂留兜底） | [TC-0291](../../.ai/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
 | P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **In Progress**（已完成 19 处审计、`get_unchecked`/`set_unchecked`、`lower_panic` 双发射；余 10 处枚举/`match`/`?`/越界 trap/`sret` 与 1 处 `AST_ASM` 边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md)、[TC-0293](../../.ai/task-cards/TC-0293-cm07-ssa-panic.md) |
 | P1 | **CM-08** | P1-b：将 `ssa_regalloc`（`src/ir/ssa.c`）接入 `src/backend/x64_ir.c`（受控开关） | CM-05 | **Done**（2026-12-31，受控开关 `--ssa-regalloc-codegen`，含整数标量与 `f32`/`f64` 浮点 XMM） | [TC-0294](../../.ai/task-cards/TC-0294-cm08-ssa-regalloc-backend.md)、[TC-0295](../../.ai/task-cards/TC-0295-cm08-ssa-regalloc-float.md) |
-| P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08 | Pending | 遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |
+| P1 | **CM-08b** | P1-b 补强：`x64_ssa.c` 并行拷贝（parallel copy）消除与寄存器 coalesce | CM-08 | Pending | 待开卡（解决 `SESSION-20261231-11` 快照膨胀） |
+| P1 | **CM-09** | P1-c：稳定并切换默认优化档位（`-O0`/`-O1`），承载常量折叠/DCE/内联/`noalias`/边界消除 | CM-07, CM-08b | Pending | 遵循 [ADR-0029](../adr/0029-block-argument-ssa-ir.md)、[ADR-0064](../adr/0064-ssa-noalias-and-bounds-check-elim.md) |
+| P1 | **CM-09b** | P1-d：后端窥孔/强度削减与宽拷贝优化（消除小定长与 L2 `rep movsb`/`rep stosb`） | CM-09 | Pending | 待开卡 |
 | P2 | **CM-10** | P2-a：最小 DWARF `.debug_line` 协同 `tatum`（先起草 ADR） | ADR 批准 | Pending | 待起草 ADR |
 | P2 | **CM-11** | P2-b：拆分 L2 `compiler/src/codegen_x64.mtm`（单态化 pass / 内建 ABI / 汇编发射） | — | Pending | 延续 `TC-0263`（`sema_mem.mtm`） |
 | P2 | **CM-12** | P2-c：消除 L2 `--target=linux-x64` 的 `convert_masm_to_linux` 垫片 & 定案 `NP-15` 边界 | ADR 批准 | Pending | 待起草 ADR |
 | P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | Pending | 待起草 ADR |
 | P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | Pending | 待起草 ADR |
 | P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | Pending | 待起草 ADR |
+| P3 | **CM-16** | CPU 特性门控（`-march` / target feature）、现代标量指令（`cmov*`/`popcnt`/`tzcnt`/`lzcnt`）与显式 SIMD/AVX2-FMA | CM-09b、ADR 批准 | Pending | 待起草 ADR（后续再评估 SSA 自动向量化） |
 
 ---
 
@@ -65,7 +68,9 @@ source_of_truth: false
 - **CM-05 验收**：补齐 `ssa_place_value` 对 `IRV_FUNC` 的保留、允许 `ssa_emit_lea` 发射函数符号 `IR_LEA`，补齐 `IR_PTR_SUB` / `IR_PTR_DIFF` 的 SSA 双发射；新增 `tests/ir_ssa/test_ssa_ptr_sub_diff_fnptr.mtm` 并通过 `--ssa` 与 `--ssa-codegen` 端到端校验；`python tools/verify.py` 退出码 `0`。
 - **CM-06 / CM-07 验收**：逐批消除对应 `incomplete = 1` 并补充 `--ssa-codegen` 差分用例；仅允许确属不可表达的极少数边界（如原文 `asm` 块）保留回退。
 - **CM-08 验收**：在 `src/backend/x64_ir.c`（或新建 `src/backend/x64_ssa.c`）中以受控开关接入 `ssa_regalloc` 物理寄存器分配与溢出槽映射；覆盖参数传递、循环、跨调用保存与浮点运算；给出栈帧大小与指令数前后实测对比。
-- **CM-09 验收**：`-O1` 稳定开启 SSA 常量折叠、DCE、叶子内联、`noalias` 与保守边界检查消除，严格保留 `volatile` / `atomic` / `asm` 屏障；全量测试 0 回归且输出确定性逐字节一致。
+- **CM-08b 验收**：将 `x64_ssa.c` 块参数与入口参数的多趟栈槽快照改为标准并行拷贝调度（无冲突直传物理寄存器，仅环路/自覆盖使用临时槽或 `xchg`）并做基础寄存器 coalesce；以 `SESSION-20261231-11` 的 `matum_fn_flt_neg_and_cmp`（302 → 568 instrs）为回归基线，优化后指令数不得高于旧栈槽路径；全量 `ir_ssa` 与 C11 测试 0 回归。
+- **CM-09 验收**：`-O1` 稳定开启 SSA 常量折叠、DCE、叶子内联、GVN/CSE（视稳定性分批推进）、`noalias` 与保守边界检查消除，严格保留 `volatile` / `atomic` / `asm` 屏障；全量测试 0 回归且输出确定性逐字节一致。
+- **CM-09b 验收**：补齐后端局部窥孔与强度削减（乘除 2 的幂改移位、冗余 `mov`/`lea` 消除、`cmp x, 0` → `test x, x`），并将小定长结构体/数组及 L2 `codegen_x64.mtm` 中的逐字节 `rep movsb`/`rep stosb` 改为展开 `mov` 或宽拷贝（按 qword 处理尾字节）；给出优化前后指令数实测对比，改动 `compiler/src/` 时 `python tools/verify.py --bootstrap` 退出码 `0`。
 
 ### P2：最小调试信息与 L2 架构瘦身
 
@@ -78,6 +83,7 @@ source_of_truth: false
 - **CM-13**：受限 `comptime` 与增强 `static_assert`（硬件布局断言与编译期常量表）。
 - **CM-14**：硬件打包位域（`packed struct` bitfields，服务页表/GDT/PCIe 寄存器）。
 - **CM-15**：零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`，服务内核驱动抽象）。
+- **CM-16**：CPU 特性门控与现代 x86-64 指令集利用（默认保持通用 x86-64/SSE2 兼容基线；新增 `-march` / target feature 开关后分步接入 `cmov*`、`popcnt`/`tzcnt`/`lzcnt`、显式 SIMD/AVX2-FMA intrinsics；SSA 循环自动向量化列为后续独立阶段）。
 
 ---
 
