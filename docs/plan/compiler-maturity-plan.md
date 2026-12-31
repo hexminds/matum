@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.37
+version: 0.38
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -38,10 +38,12 @@ source_of_truth: false
 | P2 | **CM-18** | L2-opt-b：L2 局部窥孔与强度削减（冗余栈搬运/自拷贝、`cmp x, 0`→`test x, x`、2 的幂乘除改移位、宽拷贝） | CM-17, CM-11 | **Done**（2026-12-31，S1 + S2：`asm_peephole.mtm` 基本块窥孔 + 2 的幂乘除模强度削减 + `BUG-153` 32 位零扩展修复 + `codegen_target.mtm` `HeapReAlloc`/`FindNextFileA` 宽拷贝） | [TC-0314](../../.ai/task-cards/TC-0314-cm18-l2-asm-peephole.md)、[TC-0315](../../.ai/task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
 | P2 | **CM-19** | L2-opt-c：L2 标量寄存器缓存与热循环优化（消除 `push/pop` 与冗余 `[rbp - N]` 往返） | CM-18 | **Done**（2026-12-31，S1 + S2：基本块栈暂存/嵌套 FP 栈消除 + 纯叶子函数 `r8`～`r11`/`xmm2`～`xmm13` 按需保存恢复 + `Rule 14` 冗余 `movsd` 折叠；`benchmarks/pi` 确认热循环零栈槽访问后已受串行 `divsd`→`addsd` 延迟链限制，`l2_stage3 -O1` `959.98ms` vs `-O0` `1384.42ms`，进一步追平 C/Rust 需多累加器/展开或 `CM-16` SIMD） | [TC-0316](../../.ai/task-cards/TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md)、[TC-0317](../../.ai/task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) |
 | P2 | **CM-20** | L2-opt-d：评估 L2 是否引入独立轻量 IR / SSA 层（与 C11 `src/ir/ssa.c` 能力对齐决策） | CM-11, CM-12, ADR 批准 | **Done**（2026-12-31，`ADR-0073` Accepted：现行 Option A AST 直降 + `asm_peephole.mtm`，Option B 轻量 TAC/SSA 触发式延后；已同步 `05-high-level-design.md` §3） | [ADR-0073](../adr/0073-l2-ir-and-ssa-strategy.md) |
-| P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | In Progress（`ADR-0075` Accepted；S1 `TC-0341` Done；S2→S3 待开卡） | [ADR-0075](../adr/0075-restricted-comptime-and-static-assert.md)、[TC-0341](../../.ai/task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md) |
-| P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | Pending | 待起草 ADR |
-| P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | Pending | 待起草 ADR |
-| P3 | **CM-16** | CPU 特性门控（`-march` / target feature）、现代标量指令（`cmov*`/`popcnt`/`tzcnt`/`lzcnt`）与显式 SIMD/AVX2-FMA | CM-09b、ADR 批准 | Pending | 待起草 ADR（后续再评估 SSA 自动向量化） |
+| P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | In Progress（`ADR-0075` Accepted；S1 `TC-0341` Done；S2→S3 **Atalanta T0 提前**） | [ADR-0075](../adr/0075-restricted-comptime-and-static-assert.md)、[TC-0341](../../.ai/task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md) |
+| P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | Pending（**Atalanta T0 提前**） | 待起草 ADR |
+| P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | Pending（**Atalanta T1 提前**） | 待起草 ADR |
+| P3 | **CM-16** | CPU 特性门控（`-march` / target feature）、现代标量指令（`cmov*`/`popcnt`/`tzcnt`/`lzcnt`）与显式 SIMD/AVX2-FMA | CM-09b、ADR 批准 | Pending（**T3 远期**） | 待起草 ADR（后续再评估 SSA 自动向量化） |
+| P3 | **CM-21** | 上下文字面量类型推导（消除 `cast(u64, 8)` 等内核样板）+ `str`/`CStr` `extern` 互操作契约核查 | ADR 批准 | Pending（**Atalanta T1 提前**） | 待起草 ADR |
+| P3 | **CM-22** | 内核级裸函数/中断属性（`#[naked]`/`#[interrupt]`）与多核同步约束评估 + L2 `dereference(pointer(u8))` 写宽核查 | ADR 批准 | Pending（写宽核查 **T0**；属性评估 **T2**） | 待核查登记 / 待起草 ADR |
 
 ---
 
@@ -106,6 +108,37 @@ source_of_truth: false
 - **CM-14**：硬件打包位域（`packed struct` bitfields，服务页表/GDT/PCIe 寄存器）。
 - **CM-15**：零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`，服务内核驱动抽象）。
 - **CM-16**：CPU 特性门控与现代 x86-64 指令集利用（默认保持通用 x86-64/SSE2 兼容基线；新增 `-march` / target feature 开关后分步接入 `cmov*`、`popcnt`/`tzcnt`/`lzcnt`、显式 SIMD/AVX2-FMA intrinsics；SSA 循环自动向量化列为后续独立阶段）。
+
+---
+
+## 2.5 面向 Atalanta 内核成型的核心特性对比与重排优先级（2027-01-01）
+
+> **三仓瓶颈判断**：`tatum`（截至 `TC-513` / `f25bf03d`）已交付 ELF64、`.a` 归档、VMA/LMA 分离、链接脚本、CFI/`-g` DWARF 透传及可配置输入/行上限，**汇编链接层已不再是 `atalanta` 内核成型的核心瓶颈**。`atalanta`（截至 `TC-064` / `P31` 可写文件句柄）正从原型迈向模块化内核（VFS/块设备/IPC/多核驱动），**当前主瓶颈已上移至 `matum` 的底层表达力、双前端一致性和调试体验**。
+
+### A. 核心特性缺失盘点（对比 Rust / Zig / C3，剔除主动 Non-goals）
+
+| 能力域 | 对比 Rust / Zig / C3 的真实缺口 | 现状（截至 `241ac8f`） | 对 `atalanta` 内核成型的直接影响 |
+| --- | --- | --- | --- |
+| **硬件打包位域** | Rust（`bitfield`/crate）/ Zig（`packed struct(u64)`）/ C（bitfield） | 缺失（仅有 `#[packed]`/`#[align(N)]`） | PTE/GDT/IDT/TSS/PCIe 寄存器被迫手写位掩码与偏移 |
+| **编译期求值与布局断言** | Rust `const fn` / Zig `comptime` | 部分完成（`CM-13` S1 `TC-0341` 已落地，S2/S3 待做） | 难以编译期锁死 KEX/FAT32/页表结构布局与静态查找表 |
+| **零堆动态分发 `dyn Trait`** | Rust `dyn Trait`（胖指针 `{data, vtable}`） | 缺失（仅有静态单态化 `trait`） | VFS、块设备、控制台、IPC 与未来 AHCI/NIC 无法统一抽象接口 |
+| **上下文字面量类型推导** | Rust 整型后缀与上下文推导 / Zig `comptime_int` | 缺失（强显式导致大量 `cast(...)`） | `atalanta/kernel/heap.mtm`、`ata.mtm` 满屏 `cast(u64, 8)` / `cast(u16, 0x1F7)` / `dereference(cast(...))` |
+| **C/ABI 互操作字符串契约** | Rust `CStr` / Zig `[*:0]const u8` | 缺失统一约定 | `atalanta/BUG-011`：字面量传 `extern function(pointer(u8))` 被按 2 槽 `String {ptr, len}` 展开导致参数错位 |
+| **双前端一致性与跨单元状态** | Rust/Zig 单前端统一语义 | L2 仍存在历史差异与 10,815 行发射核心 | `atalanta/kernel/kernel.mtm` 达 **7,228 行**单文件；注释记载 L2 对 `dereference(pointer(u8))` 写 8 字节的规避写法（需核查是否仍复现） |
+| **源码级调试信息** | Rust/Zig/C DWARF `.debug_line` | `CM-10` S1/S2 已完成发射，待 GDB 实测 | `atalanta` 被迫自建串口 `dbg` 监控器与手工 `PANIC code=...` |
+| **内核裸函数 / 中断属性** | Rust `#[naked]` / C `__attribute__((interrupt))` | 缺失（依赖 `isr.ttm` 汇编胶水） | 中断入口与上下文切换仍需双语言手写对齐 |
+| **多核并发类型约束** | Rust `Send` / `Sync` | 仅有 5 档原子原语与 `NonBlockingAllocator` | 单核向 SMP 演进时缺少编译期数据竞争边界 |
+
+*注：GC、隐式 `Drop`、生命周期标注 `'a`、重型异常展开、`async` 协程及 LLVM 级自动向量化均属 Matum 定位下的主动取舍（Non-goals），不列为缺陷。*
+
+### B. 面向「尽快实现 Atalanta 内核成型」的重排优先级（T0 → T3）
+
+| 优先级 | 切片 / 事项 | 理由（对 `atalanta` 的杠杆） |
+| --- | --- | --- |
+| **T0（立即）** | 1. 核查 L2 `dereference(pointer(u8))` 写宽差异（确认修复或登记 `BUG-xxx`）<br>2. 推进 **`CM-13` S2/S3**（受限 `comptime` + `sizeof`/`offsetof`/`static_assert`）<br>3. 启动 **`CM-14`**（硬件打包位域 `packed struct` bitfields） | 直接消除内核高危静默内存错误与手算偏移/位掩码风险，复杂度低、收益立竿见影 |
+| **T1（短期）** | 4. 启动 **`CM-15`**（零堆 `dyn Trait`）<br>5. 启动 **`CM-21`**（上下文字面量类型推导 + `extern` 字符串字面量/`CStr` 契约）<br>6. 收口 **`CM-10`**（Linux/QEMU/Bochs + GDB 源码级断点实测，衔接 `tatum` DWARF 透传） | 支撑 `atalanta` 拆分 7,228 行 `kernel.mtm`、抽象驱动子系统、大幅降低编写与调试成本 |
+| **T2（中期）** | 7. **`CM-02` / `CM-03`（`NP-13`）**：Ubuntu `tcc` 复验 `tatum` `TC-503` + Linux 全量套件<br>8. **`CM-12` S2→S3**：消除 L2 `convert_masm_to_linux` 垫片<br>9. 启动 **`CM-22`**（评估 `#[naked]`/`#[interrupt]` 与轻量 SMP 并发约束） | 打通三平台稳定基线与双前端一致，为 `atalanta` 多核/更多驱动铺路 |
+| **T3（远期）** | 10. **`CM-16`**（`-march` CPU 特性门控、现代标量指令与显式 SIMD）<br>11. **`CM-20` Option B**（触发式：L2 轻量 TAC/SSA 层） | 内核功能成型后的性能进阶项 |
 
 ---
 

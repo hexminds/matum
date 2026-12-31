@@ -2196,3 +2196,20 @@
   - `l2_stage1_fix.exe` 复测 7 个原失败套件全绿：`union 10/10`、`linear 11/11`、`borrow_b1_g2 14/14`、`definite_init 13/13`、`std_sys 17/17`、`utf8_types 18/18`、`refs 23/23`；
   - `python tools/verify.py --bootstrap`：7 项门禁全 `[PASS]`，`build (release)` PASS，L2 28 模块固定点 PASS（`EEDD7748A76A08828AF4092E9E90EE7A1FF638C79458634E7E01332D07C496D9`），C11 测试 59/60 套件通过（`1126/1133`，`git` 7 条为本机 MSYS2 `0xC0000022` 环境限制，同 `SESSION-20261231-44`）。
 - **关联**：`TC-0334`、`CM-09`
+
+### BUG-159 L2 `compiler/src/codegen_x64.mtm` 对 `extern function` 返回 `pointer(u8)` 与无注解 `let p = cast(pointer(u8), ...)` 误发射 8 字节写（`mov qword ptr [rcx], rax`）
+- **状态**：Open
+- **发现时间**：2027-01-01
+- **现象**：核查 `atalanta/kernel/kernel.mtm` 注释中提到的 L2 `dereference(pointer(u8))` 8 字节误写时，用 `bootstrap/l2_stage3.exe --target=x64-freestanding -S -c` 实测确认：
+  - 普通形参/局部/全局/结构体字段 `pointer(u8)` 及 `address(...)`、`cast(pointer(u8), ...) + 1`、`g_bitmap[idx]` 均正确发射 `mov byte ptr [rcx], al`；
+  - `dereference(get_u8_ptr()) = cast(u8, 3)` 与 `dereference(get_u8_ptr() + 1) = cast(u8, 4)`（`extern function get_u8_ptr(): pointer(u8)`）**误发射 `mov qword ptr [rcx], rax`**（8 字节）；
+  - `let p_inferred = cast(pointer(u8), 0x1000); dereference(p_inferred) = cast(u8, 9)` **误发射 `mov qword ptr [rcx], rax`**（8 字节）；
+  - 副现象：多次调用 `extern function get_u8_ptr()` 时汇编顶部重复输出两条 `EXTERN get_u8_ptr:PROC`。
+- **位置**：
+  1. `compiler/src/codegen_x64.mtm:10345-10356`（`AST_EXTERN_DECL` 仅登记到 `cg.ext_decl_*`，未记录返回指针元素宽度与深度）；
+  2. `compiler/src/codegen_x64.mtm:2751-2753`（`expr_pointee_base_size` 仅查 `resolve_func_call` 即 `cg.fn_*`，未查 `ext_decl_*`，导致回退 `return 8;`）；
+  3. `compiler/src/codegen_x64.mtm:8708-8721`（无类型注解 `let` 的 `node_base_elem_size(cg, np)` 返回默认 `8`，未从初值 `np.a` 推导 `ptr_depth` / `elem_sz`）。
+- **建议修法**：
+  1. 在 `CodegenCtx` 增设 `ext_decl_ret_elem_size` / `ext_decl_ret_ptr_depth` 并在 `AST_EXTERN_DECL` 登记，在 `expr_pointee_base_size`（及 `expr_ptr_depth`）的 `AST_CALL` 分支补查 `ext_decl_*`；
+  2. 无注解 `let`（`np.type_tok < 0 && np.elem_tok < 0`）若初值 `np.a >= 0` 且 `expr_ptr_depth(cg, np.a) > 0`，同步推导 `ptr_depth` 与 `elem_sz`。
+- **关联**：`atalanta/kernel/kernel.mtm`、T0 优先级 1（`CM-22` 写宽核查）
