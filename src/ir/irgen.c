@@ -2353,6 +2353,11 @@ static SsaValue ssa_place_value(const IrOperand *place) {
     if (place->kind == IRV_LOCAL)
         return ssa_value_local(g_ssa_prog, place->type, place->name, place->is_array,
                                place->is_param, place->is_string);
+    if (place->kind == IRV_FUNC) {
+        SsaValue v = ssa_value_new(g_ssa_prog, place->type, place->name);
+        v.kind = IRV_FUNC;
+        return v;
+    }
     return ssa_value_new(g_ssa_prog, place->type, place->name);
 }
 
@@ -2360,7 +2365,7 @@ static SsaValue ssa_place_value(const IrOperand *place) {
 static void ssa_emit_lea(GenCtx *cx, IrOperand place, VarType ptr_type) {
     if (!cx->ssa_on)
         return;
-    if (!ssa_scalar_ok(ptr_type) || place.kind == IRV_FUNC) {
+    if (!ssa_scalar_ok(ptr_type)) {
         if (cx->ssa_func)
             cx->ssa_func->incomplete = 1;
         cx->ssa_last = ssa_invalid();
@@ -3410,7 +3415,9 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
                 return ir_imm(0, TYPE_I32);
             }
             IrOperand ptr = lower_expr(cx, node->left);
+            SsaValue ssa_ptr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand idx = lower_expr(cx, node->right);
+            SsaValue ssa_idx = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand dst = ir_new_temp(cx->fn, left_type);
             IrInstr *in = ir_emit(cx->fn, IR_PTR_SUB);
             in->dst = dst;
@@ -3418,7 +3425,12 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             in->b = idx;
             in->imm = scale;
             in->type = left_type;
-            if (cx->ssa_on && cx->ssa_func) {
+            if (cx->ssa_on && ssa_value_valid(ssa_ptr) && ssa_value_valid(ssa_idx)) {
+                SsaValue res = ssa_value_new(g_ssa_prog, left_type, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_PTR_SUB, "ptr_sub", left_type, res, 1, ssa_ptr,
+                                    ssa_idx, 1, scale, 0);
+                cx->ssa_last = res;
+            } else if (cx->ssa_on && cx->ssa_func) {
                 cx->ssa_func->incomplete = 1;
                 cx->ssa_last = ssa_invalid();
             }
@@ -3434,7 +3446,9 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
                 return ir_imm(0, TYPE_I32);
             }
             IrOperand a = lower_expr(cx, node->left);
+            SsaValue ssa_a = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand b = lower_expr(cx, node->right);
+            SsaValue ssa_b = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrOperand dst = ir_new_temp(cx->fn, TYPE_ISIZE);
             IrInstr *in = ir_emit(cx->fn, IR_PTR_DIFF);
             in->dst = dst;
@@ -3442,7 +3456,12 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             in->b = b;
             in->imm = scale;
             in->type = TYPE_ISIZE;
-            if (cx->ssa_on && cx->ssa_func) {
+            if (cx->ssa_on && ssa_value_valid(ssa_a) && ssa_value_valid(ssa_b)) {
+                SsaValue res = ssa_value_new(g_ssa_prog, TYPE_ISIZE, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_PTR_DIFF, "ptr_diff", TYPE_ISIZE, res, 1, ssa_a,
+                                    ssa_b, 1, scale, 0);
+                cx->ssa_last = res;
+            } else if (cx->ssa_on && cx->ssa_func) {
                 cx->ssa_func->incomplete = 1;
                 cx->ssa_last = ssa_invalid();
             }

@@ -943,6 +943,20 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                                     : IR_ARG_GP;
                         }
                     }
+                } else if (si->op == IR_LEA && si->lhs.kind == IRV_FUNC) {
+                    in->a = ssa_val_to_ir(si->lhs);
+                    in->sym_name = si->lhs.name ? safe_strdup(si->lhs.name) : NULL;
+                    const IrFunc *callee_mf =
+                        ssa_find_meta_func(meta, si->lhs.name, si->sym_overload_index);
+                    if (callee_mf) {
+                        in->sym_overload_index = callee_mf->sym_overload_index;
+                        in->sym_overloaded = callee_mf->sym_overloaded;
+                        in->sym_is_user = callee_mf->sym_is_user;
+                        in->sym_plain_extern = callee_mf->sym_plain_extern;
+                        in->sym_export_name =
+                            callee_mf->export_name ? safe_strdup(callee_mf->export_name) : NULL;
+                        in->call_abi = callee_mf->call_abi;
+                    }
                 } else {
                     in->a = ssa_val_to_ir(si->lhs);
                     if (si->has_rhs)

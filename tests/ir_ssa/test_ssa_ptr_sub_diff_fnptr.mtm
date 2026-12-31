@@ -1,0 +1,25 @@
+// test_ssa_ptr_sub_diff_fnptr.mtm — CM-05 / TC-0290:
+// Verify SSA dual-emit for IR_PTR_SUB (ptr - int), IR_PTR_DIFF (ptr - ptr),
+// and IR_LEA of IRV_FUNC (address(fn)) without setting incomplete = 1.
+function add_ten(x: i32): i32 {
+    return x + 10;
+}
+
+unsafe function main(): i32 {
+    let arr: i32[4];
+    arr[0] = 10;
+    arr[1] = 20;
+    arr[2] = 30;
+    arr[3] = 40;
+    let p0: pointer(i32) = address(arr[0]);
+    let p3: pointer(i32) = p0 + 3;
+    let p2: pointer(i32) = p3 - 1;
+    let diff: isize = p3 - p0;
+    let v: i32 = dereference(p2);
+    let fp: function(i32): i32 = address(add_ten);
+    let bonus: i32 = 0;
+    if (fp != null) {
+        bonus = 9;
+    }
+    return v + cast(i32, diff) + bonus;
+}
