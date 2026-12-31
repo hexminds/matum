@@ -1,0 +1,36 @@
+// Midpoint Riemann sum: pi = integral from 0 to 1 of 4 / (1 + x^2) dx
+// Same algorithm as pi.c for fair release-mode performance comparison.
+
+function compute_pi(n: i64): f64 {
+    let one: f64 = 1.0;
+    let half: f64 = 0.5;
+    let four: f64 = 4.0;
+    let fn_val: f64 = n;
+    let step: f64 = one / fn_val;
+    let sum: f64 = 0.0;
+    let i: i64 = 0;
+    while (i < n) {
+        let fi: f64 = i;
+        let x: f64 = (fi + half) * step;
+        sum = sum + four / (one + x * x);
+        i = i + 1;
+    }
+    return step * sum;
+}
+
+function print_pi_12(val: f64): void {
+    // Print integer part and 12 fractional digits to verify accuracy
+    let int_part: i64 = to_i64(val);
+    let frac: f64 = val - int_part;
+    let scale: f64 = 1000000000000.0;
+    let frac_int: i64 = to_i64(frac * scale + 0.5);
+    print(int_part);
+    print(frac_int);
+}
+
+function main(): int {
+    let n: i64 = 100000000;
+    let pi: f64 = compute_pi(n);
+    print_pi_12(pi);
+    return 0;
+}
