@@ -2226,11 +2226,12 @@
 
 
 ### BUG-161 C11 `parse_struct` 在调用方写入 `struct_layout` 前提前调用 `struct_registry_register`，导致 `#[packed]` 位域结构体误报 `bitfield requires a #[packed] struct`
-- **状态**：Open
+- **状态**：Fixed（工作区已修，待授权提交；2027-01-01T01:44:00+08:00）
 - **发现时间**：2027-01-01T01:30:00+08:00
 - **位置**：`src/parser.c:719`（`struct_registry_register(decl, p->path)`）；调用方写入 `decl->struct_layout = pending_layout;` 位于 `src/parser.c:3805`、`3853`、`3947`、`4010`。
 - **现象**：运行 `.\build\release\matumc.exe tests\layout\bitfield_layout_ok.mtm -o ...` 时，stderr 重复输出两遍：
   `tests\layout\bitfield_layout_ok.mtm:2: error: bitfield requires a #[packed] struct`（对应 4 个 `#[packed]` 位域结构体各打两遍），但 `diag_error` 未置 `p->had_error`，随后二次注册覆写了 `LAYOUT_PACKED`，导致 `layout/bitfield_layout_ok` 与 `layout/bitfield_rw_ok` 仍可通过。
-- **判定**：代码缺陷（S1 `TC-0345` 遗留，非本次 S2 改动引入）。
-- **建议修法**：将 `pending_layout` 传入 `parse_struct` 并在首次 `struct_registry_register` 前赋值给 `decl->struct_layout`（或延迟到 `struct_layout` 赋值后再注册），并补 `compile_ok` 断言无误报 stderr。
+- **判定**：代码缺陷（S1 `TC-0345` 遗留，非 S2 改动引入）。
+- **修法**：移除 `parse_struct_decl` 内的提前 `struct_registry_register(decl, p->path)`，改为在 4 处调用方应用完 `is_linear`、`struct_layout`、`explicit_align`、`is_must_use` 后统一注册；在 `tests/scripts/test_runner.py` 增加可选 `ForbidCompileOutput` 校验，并在 `tests/layout/test.py` 的 `layout/bitfield_layout_ok` 与 `layout/bitfield_rw_ok` 上断言 `'ForbidCompileOutput': 'error:'`。
+- **验证**：`.\build\release\matumc.exe tests\layout\bitfield_layout_ok.mtm -o build\tmp_bf_repro.asm` 无 stderr 误报（退出码 0）；`python tools/test.py -c layout` → `40/40 PASS`；`python tools/verify.py` → 7 项门禁全 `[PASS]`、debug 构建 `[PASS]`、`58/59` 套件通过（`1114/1121 passed | 7 failed`，唯一失败为既有 MSYS2 环境限制 `git 1/8`）。
 - **关联**：`ADR-0076`、`TC-0345`、`TC-0346`

@@ -716,7 +716,8 @@ static ASTNode *parse_struct_decl(Parser *p) {
     }
 
     parse_struct_body(p, decl, name->literal);
-    struct_registry_register(decl, p->path);
+    /* 延迟到调用方应用 pending #[layout]/#[packed]/#[align]/#[must_use] 与 linear
+     * 后再注册（BUG-161）。 */
     return decl;
 }
 
@@ -3815,6 +3816,7 @@ ASTNode *parser_parse_program(Parser *p) {
                             decl->is_must_use = 1;
                             has_pending_must_use = 0;
                         }
+                        struct_registry_register(decl, p->path);
                         ast_add_stmt(program, decl);
                     }
                     continue;
@@ -3863,6 +3865,8 @@ ASTNode *parser_parse_program(Parser *p) {
                         decl->is_must_use = 1;
                         has_pending_must_use = 0;
                     }
+                    if (nt != TOK_ENUM)
+                        struct_registry_register(decl, p->path);
                     ast_add_stmt(program, decl);
                 }
                 continue;
@@ -3957,6 +3961,7 @@ ASTNode *parser_parse_program(Parser *p) {
                         decl->is_must_use = 1;
                         has_pending_must_use = 0;
                     }
+                    struct_registry_register(decl, p->path);
                     ast_add_stmt(program, decl);
                 }
             } else if (lt == TOK_TYPE) {
@@ -4020,6 +4025,7 @@ ASTNode *parser_parse_program(Parser *p) {
                         decl->is_must_use = 1;
                         has_pending_must_use = 0;
                     }
+                    struct_registry_register(decl, p->path);
                     ast_add_stmt(program, decl);
                 }
             }

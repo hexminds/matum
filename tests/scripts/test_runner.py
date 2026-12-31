@@ -473,6 +473,10 @@ def invoke_test_cases(
         else:  # run
             compile_cmd = " ".join([comp, *compile_args])
             rc, out, _, _ = run_cmd([comp, *compile_args], env=case_env, timeout=case_timeout)
+            forbid_compile = t.get("ForbidCompileOutput")
+            compile_out_clean = True
+            if forbid_compile and str(forbid_compile).lower() in out.lower():
+                compile_out_clean = False
             if rc == 0:
                 run_cmd_str = str(exe.resolve())
                 r_rc, r_out, r_err, timed_out = run_cmd(
@@ -494,7 +498,9 @@ def invoke_test_cases(
                 compile_output = actual_output
             expect_out = _norm_nl(str(t.get("ExpectOutput", "")))
             expected_exit = int(t["ExpectExit"]) if "ExpectExit" in t else 0
-            if actual_exit == expected_exit and actual_output.strip() == expect_out.strip():
+            if not compile_out_clean:
+                compile_output = _norm_nl(out)
+            elif actual_exit == expected_exit and actual_output.strip() == expect_out.strip():
                 status = "PASS"
 
         dur_ms = int((time.perf_counter() - t0) * 1000)
