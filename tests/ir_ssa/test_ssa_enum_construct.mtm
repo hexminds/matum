@@ -1,0 +1,21 @@
+// test_ssa_enum_construct.mtm — CM-07 / TC-0329:
+// 验证带负载枚举构造与聚合/标量负载写入的 SSA 双发射（zero_mem / add_imm / struct_copy / store_ind）。
+
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+enum Msg {
+    Num(i32),
+    Data(Pair)
+}
+
+function main(): i32 {
+    let p: Pair;
+    p.a = 10;
+    p.b = 32;
+    let m1: Msg = Msg::Num(7);
+    let m2: Msg = Msg::Data(p);
+    return 0;
+}

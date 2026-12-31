@@ -2542,20 +2542,26 @@ static EnumDef *resolve_payload_enum_variant(GenCtx *cx, ASTNode *node, const ch
 }
 
 /* 在指针地址 addr 处清零整个枚举（判别位 + 负载区）；addr 已指向枚举基址。 */
-static void emit_enum_zero_at(GenCtx *cx, IrOperand addr, const EnumDef *def) {
+static void emit_enum_zero_at(GenCtx *cx, IrOperand addr, SsaValue ssa_addr, const EnumDef *def) {
     if (!def || def->total_size <= 4)
         return;
     IrInstr *z = ir_emit(cx->fn, IR_ZERO_MEM);
     z->a = addr;
     z->imm = def->total_size;
     z->type = TYPE_ENUM;
+    if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_addr)) {
+        ssa_block_add_instr(cx->ssa_cur, IR_ZERO_MEM, "zero_mem", TYPE_ENUM, ssa_invalid(), 0,
+                            ssa_addr, ssa_invalid(), 0, def->total_size, 0);
+    }
 }
 
 static void emit_enum_zero(GenCtx *cx, IrOperand place, const EnumDef *def) {
     if (!def || def->total_size <= 4)
         return;
     IrOperand addr = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
-    emit_enum_zero_at(cx, addr, def);
+    ssa_emit_lea(cx, place, type_make_pointer(TYPE_ENUM));
+    SsaValue ssa_addr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+    emit_enum_zero_at(cx, addr, ssa_addr, def);
 }
 
 /* 负载类型是否按内存块（取源地址整块复制）：结构体与带负载枚举是；
@@ -2571,8 +2577,8 @@ static int payload_type_is_block(VarType pt, const char *ps) {
 }
 
 /* 按布局把构造实参逐个写入 addr 指向的负载区；addr 已指向枚举基址。 */
-static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDef *def, int vidx,
-                                        ASTNode *node) {
+static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, SsaValue ssa_addr,
+                                        const EnumDef *def, int vidx, ASTNode *node) {
     if (!def->payload_size || !node->args || node->arg_count <= 0)
         return;
     int off = def->payload_offset;
@@ -2583,6 +2589,7 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
         enum_payload_layout(pt, &sz, &al);
         off = (off + al - 1) & ~(al - 1);
         IrOperand dst = addr;
+        SsaValue ssa_dst = ssa_addr;
         if (off > 0) {
             dst = ir_new_temp(cx->fn, type_make_pointer(type_make_enum(def->name)));
             IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
@@ -2590,6 +2597,13 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
             add->a = addr;
             add->imm = off;
             add->type = dst.type;
+            if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_addr)) {
+                ssa_dst = ssa_value_new(g_ssa_prog, dst.type, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", dst.type, ssa_dst, 1,
+                                    ssa_addr, ssa_invalid(), 0, off, 0);
+            } else {
+                ssa_dst = ssa_invalid();
+            }
         }
         if (pt == TYPE_UNIT) {
             (void)lower_expr(cx, node->args[j]);
@@ -2598,20 +2612,32 @@ static void emit_enum_payload_writes_at(GenCtx *cx, IrOperand addr, const EnumDe
         if (payload_type_is_block(pt, ps)) {
             /* ADR-0048：聚合负载按布局尺寸整块复制（不新增 IR/运行时 helper） */
             IrOperand src = lower_struct_base_ex(cx, node->args[j], ps);
+            SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
             cp->a = src;
             cp->b = dst;
             cp->imm = sz;
             cp->type = pt;
-            if (cx->ssa_on && cx->ssa_func)
+            if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
+                ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", pt, ssa_invalid(),
+                                    0, ssa_src, ssa_dst, 1, sz, 0);
+            } else if (cx->ssa_on && cx->ssa_func) {
                 cx->ssa_func->incomplete = 1;
+            }
         } else {
             IrOperand val = lower_expr(cx, node->args[j]);
             val = convert_to(cx, val, expr_type_cx(cx, node->args[j]), pt);
+            SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
             IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
             st->dst = dst;
             st->a = val;
             st->type = pt;
+            if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_dst) && ssa_value_valid(ssa_val)) {
+                ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", pt, ssa_invalid(), 0,
+                                    ssa_dst, ssa_val, 1, 0, 0);
+            } else if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+            }
         }
         off += sz;
     }
@@ -2623,7 +2649,9 @@ static void emit_enum_payload_writes(GenCtx *cx, IrOperand place, const EnumDef 
     if (!def->payload_size || !node->args || node->arg_count <= 0)
         return;
     IrOperand base = emit_lea(cx, place, type_make_pointer(TYPE_ENUM), def->name);
-    emit_enum_payload_writes_at(cx, base, def, vidx, node);
+    ssa_emit_lea(cx, place, type_make_pointer(TYPE_ENUM));
+    SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+    emit_enum_payload_writes_at(cx, base, ssa_base, def, vidx, node);
 }
 
 /* 判断命名类型是否为「带负载枚举」：需 sret 按值传递（判别位 + 负载整体复制）。
@@ -2642,8 +2670,6 @@ static EnumDef *payload_enum_lookup(VarType type, const char *name) {
  * 临时值槽位会被后定义的同尺寸临时值接管，导致「取地址后槽位被覆盖」的
  * 别名破坏（判别位/负载整体丢失）。 */
 static IrOperand emit_enum_variant_construct(GenCtx *cx, ASTNode *node, const EnumDef *def) {
-    if (cx->ssa_on && cx->ssa_func)
-        cx->ssa_func->incomplete = 1;
     EnumDef *vdef = resolve_payload_enum_variant(cx, node, def->name);
     int vidx = vdef ? enum_variant_index(vdef, node->value) : -1;
     int tag = (vdef && vidx >= 0) ? vdef->variant_values[vidx]
@@ -2654,13 +2680,24 @@ static IrOperand emit_enum_variant_construct(GenCtx *cx, ASTNode *node, const En
     gen_add_local_ex(cx, name, def_type, def->name, 0, 0, 0, 0, 1);
     IrOperand place = ir_local_op(name, def_type, 0, 0, 0);
     IrOperand addr = emit_lea(cx, place, type_make_pointer(def_type), def->name);
-    emit_enum_zero_at(cx, addr, def);
+    ssa_emit_lea(cx, place, type_make_pointer(def_type));
+    SsaValue ssa_addr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+    emit_enum_zero_at(cx, addr, ssa_addr, def);
     IrInstr *st = ir_emit(cx->fn, IR_STORE);
     st->dst = place;
     st->a = ir_imm(tag, TYPE_ENUM);
     st->type = TYPE_ENUM;
+    if (cx->ssa_on && cx->ssa_cur && ssa_value_valid(ssa_addr)) {
+        SsaValue ssa_tag = ssa_value_imm(g_ssa_prog, TYPE_ENUM, tag, node->value);
+        ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", TYPE_ENUM, ssa_invalid(), 0,
+                            ssa_addr, ssa_tag, 1, 0, 0);
+    } else if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
+    }
     if (vdef && vidx >= 0)
-        emit_enum_payload_writes_at(cx, addr, vdef, vidx, node);
+        emit_enum_payload_writes_at(cx, addr, ssa_addr, vdef, vidx, node);
+    if (cx->ssa_on)
+        cx->ssa_last = ssa_addr;
     return addr;
 }
 
@@ -5525,7 +5562,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     gen_add_local_ex(cx, etname, fn_type, fn_def->name, 0, 0, 0, 0, 1);
     IrOperand etplace = ir_local_op(etname, fn_type, 0, 0, 0);
     IrOperand etaddr = emit_lea(cx, etplace, type_make_pointer(fn_type), fn_def->name);
-    emit_enum_zero_at(cx, etaddr, fn_def);
+    emit_enum_zero_at(cx, etaddr, ssa_invalid(), fn_def);
     IrInstr *sttag = ir_emit(cx->fn, IR_STORE);
     sttag->dst = etplace;
     sttag->a = ir_imm(fn_def->variant_values[fn_err], TYPE_ENUM);
