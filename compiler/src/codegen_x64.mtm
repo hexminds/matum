@@ -1143,6 +1143,26 @@ unsafe function resolve_import_alias(cg: pointer(CodegenCtx), off: i32, len: i32
         }
         i = i + 1;
     }
+    /* BUG-152 / TC-0313: 回退查文件级 `use ns::mod as alias;` 绑定，
+     * 将别名还原为目标模块名后再查 sr.imp_*，保持 use 严格文件级作用域。 */
+    let ui: i32 = 0;
+    while (ui < cg.use_count) {
+        if (span_eq(cg.src, dereference(cg.use_alias_offs + ui), dereference(cg.use_alias_lens + ui), off, len) != 0) {
+            let toff: i32 = dereference(cg.use_target_offs + ui);
+            let tlen: i32 = dereference(cg.use_target_lens + ui);
+            if (tlen > 0 && span_eq(cg.src, toff, tlen, off, len) == 0) {
+                let j: i32 = 0;
+                while (j < cg.sr.imp_count) {
+                    if (dereference(cg.sr.imp_src_mmod + j) == cg.cur_mod_idx &&
+                        sr_eq(cg.sr, dereference(cg.sr.imp_offs + j), dereference(cg.sr.imp_lens + j), cg.src, toff, tlen)) {
+                        return dereference(cg.sr.imp_dst_mmod + j);
+                    }
+                    j = j + 1;
+                }
+            }
+        }
+        ui = ui + 1;
+    }
     return ALIAS_NONE();
 }
 

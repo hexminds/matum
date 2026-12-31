@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 244 份：当前 244 份，归档 0 份。
+> 收录 245 份：当前 245 份，归档 0 份。
 
-### 2026-12（224 份）
+### 2026-12（225 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-23` | 修复 BUG-152（L2 清单模式 `use ns::mod as alias;` 模块别名解析） | [SESSION-20261231-23.md](SESSION-20261231-23.md) |
 | 2026-12-31 | `SESSION-20261231-22` | BUG-151 / TC-0312 修复 L2 清单模式同名限定调用栈溢出 | [SESSION-20261231-22.md](SESSION-20261231-22.md) |
 | 2026-12-31 | `SESSION-20261231-21` | CM-11 / TC-0311 抽离 `asm_buf.mtm` 与 `codegen_target.mtm` | [SESSION-20261231-21.md](SESSION-20261231-21.md) |
 | 2026-12-31 | `SESSION-20261231-20` | TC-0309 统一 L2 驱动文件名为 `compiler/src/driver.mtm` | [SESSION-20261231-20.md](SESSION-20261231-20.md) |

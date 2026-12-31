@@ -2122,5 +2122,8 @@
 - **判定**：**代码缺陷**（已入库 L2 自举编译器缺陷，C11 与 L2 行为不一致）。`TC-0312` 为 `[[module]].deps` 注册了模块原名别名（`libmod`），但未解析/登记源文件里的 `use ... as lm;` 重命名别名，导致 `resolve_import_alias(cg, "lm")` 返回 `ALIAS_NONE()`，`emit_call` 传 `mod_idx = -1` 给 `add_extern_unique_mod` 命中本地同名函数守卫而漏发 `EXTERN`。
 - **影响**：**中**。清单模式下使用 `use ns::mod as alias;` 且调用与本模块同名的函数时 L2 会汇编/链接失败（不会再静默自递归崩溃）。
 - **建议修法**：在 `driver.mtm` 清单模式收集模块时解析各单元 `AST_USE` 中的 `alias_tok`，将 `alias → dst_mmod` 登记进 `sr.imp_*`；并补充 `compiler_pkg` 回归用例。
-- **状态**：`Open`
-- **关联**：`BUG-151`、`TC-0312`、`488a7be`
+- **状态**：`Fixed`（2026-12-31T18:02:00+08:00，`TC-0313`）
+  - `compiler/src/codegen_x64.mtm`：`resolve_import_alias` 在 `cg.sr.imp_*` 直接未命中时，回退查询当前文件 `cg.use_alias_*` / `cg.use_target_*` 表，将别名还原为目标模块名后再查 `cg.sr.imp_*`（限定 `imp_src_mmod == cg.cur_mod_idx`），严格保持 `use` 文件级作用域；
+  - 回归用例：`tests/compiler_pkg/test.py::compiler_pkg/bug152_use_as_same_name`（红灯复现 `36/37` 失败，绿灯通过退出码 `42`）；
+  - 复验：`python tools/verify.py --bootstrap` 全绿（L2 15 模块固定点 `F51B7F0D8B8364A712C3A5C0BAA5915F5F62EB8F677AC94D980BE0DA35F8E994`、C11 `1123/1123`、L2 `863/863`）。
+- **关联**：`BUG-151`、`TC-0312`、`TC-0313`、`488a7be`

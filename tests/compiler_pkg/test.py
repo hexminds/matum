@@ -1191,6 +1191,37 @@ def main() -> int:
                 add_check("compiler_pkg/bug151_qualified_same_name", "run", "exit=42", f"exit={rc_r}", rc_r == 42, str(b151_dir))
         finally:
             tr.remove_path_safe(b151_dir)
+
+        # 22. BUG-152 / TC-0313: 清单模式下 use ns::mod as alias; 与本模块同名函数并存时正常发射 EXTERN 并调用目标模块
+        b152_dir = root / "build" / "_cp_bug152"
+        b152_exe = b152_dir / f"repro{exe_ext}"
+        try:
+            tr.remove_path_safe(b152_dir)
+            b152_dir.mkdir(parents=True, exist_ok=True)
+            (b152_dir / "matum.toml").write_text(
+                '[package]\nname = "repro"\nid = "test.repro"\nversion = "0.1.0"\n\n'
+                '[[module]]\nname = "libmod"\nsources = ["libmod.mtm"]\n\n'
+                '[[module]]\nname = "mainmod"\ndeps = ["libmod"]\nsources = ["mainmod.mtm"]\n',
+                encoding="utf-8",
+            )
+            (b152_dir / "libmod.mtm").write_text(
+                'namespace repro::libmod;\npublic function foo(x: i32): i32 { return x + 1; }\n',
+                encoding="utf-8",
+            )
+            (b152_dir / "mainmod.mtm").write_text(
+                'namespace repro::mainmod;\nuse repro::libmod as lm;\n'
+                'function foo(x: i32): i32 { return lm::foo(x); }\n'
+                'public function main(): i32 { return foo(41); }\n',
+                encoding="utf-8",
+            )
+            rc_c, out_c = run_s([str(out_exe), "--manifest", str(b152_dir / "matum.toml"), "-o", str(b152_exe)])
+            if rc_c != 0:
+                add_check("compiler_pkg/bug152_use_as_same_name", "run", "exit=42", f"compile rc={rc_c} {out_c.strip()}", False, str(b152_dir))
+            else:
+                rc_r, out_r = run_s([str(b152_exe)])
+                add_check("compiler_pkg/bug152_use_as_same_name", "run", "exit=42", f"exit={rc_r}", rc_r == 42, str(b152_dir))
+        finally:
+            tr.remove_path_safe(b152_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1219,6 +1250,7 @@ def main() -> int:
             ("compiler_pkg/self_syscall6_reject_freestanding", "compile_error", "intrinsic '__syscall6'"),
             ("compiler_pkg/self_syscall6_reject_8086", "compile_error", "intrinsic '__syscall6'"),
             ("compiler_pkg/bug151_qualified_same_name", "run", "exit=42"),
+            ("compiler_pkg/bug152_use_as_same_name", "run", "exit=42"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 
