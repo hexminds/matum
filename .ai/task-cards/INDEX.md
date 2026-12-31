@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 301 张：Confirmed 18、Done 254、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 304 张：Confirmed 18、Done 254、Completed 2、Abandoned 1、Approved 1、Ready 4、Unknown 24。
 
 ## By Status
 
@@ -307,11 +307,14 @@
 | --- | --- | --- | --- | --- |
 | TC-0164 | TC-0164 i128/u128 整数类型支持（ADR-0050 Proposed） | - | - | [TC-0164-i128-u128.md](TC-0164-i128-u128.md) |
 
-### Ready（1）
+### Ready（4）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
 | TC-0087 | M6 长期开发计划：Matum + Tatum x64 裸机引导与命令行操作系统（Bochs 验证） | L2 | 2026-12-16 | [TC-0087-x64-freestanding-os-plan.md](TC-0087-x64-freestanding-os-plan.md) |
+| TC-0302 | 补登历史提交中漏登的真实缺陷至 .ai/bug-log.md | L0 | 2026-12-31T10:45:00+08:00 | [TC-0302-backfill-unlogged-bugs.md](TC-0302-backfill-unlogged-bugs.md) |
+| TC-0303 | 排查并修复 -O1 下 L2 driver / parser 的 0xC0000005 AV 崩溃及 SSA 校验补强 | L2 | 2026-12-31T10:45:00+08:00 | [TC-0303-fix-o1-l2-driver-parser-av.md](TC-0303-fix-o1-l2-driver-parser-av.md) |
+| TC-0304 | 剖析并收敛 -O1 下 L2 模块汇编体积与编译耗时膨胀热点 | L2 | 2026-12-31T10:45:00+08:00 | [TC-0304-analyze-o1-l2-size-and-time.md](TC-0304-analyze-o1-l2-size-and-time.md) |
 
 ### Unknown（24）
 
