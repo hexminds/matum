@@ -1785,7 +1785,7 @@
 | 状态 | 编号 |
 | --- | --- |
 | `Open` | （无） |
-| `Fixed` | BUG-124、BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
+| `Fixed` | BUG-148、BUG-147、BUG-146、BUG-145、BUG-144、BUG-143、BUG-142、BUG-141、BUG-140、BUG-139、BUG-138、BUG-137、BUG-136、BUG-135、BUG-134、BUG-133、BUG-132、BUG-131、BUG-130、BUG-129、BUG-128、BUG-127、BUG-126、BUG-125、BUG-124、BUG-123、BUG-122、BUG-120、BUG-119、BUG-118、BUG-117、BUG-115、BUG-116、BUG-093、BUG-099、BUG-106、BUG-102、BUG-097、BUG-088、BUG-087、BUG-114、BUG-108、BUG-107、BUG-113、BUG-112、BUG-109、BUG-111、BUG-110、BUG-105、BUG-104、BUG-103、BUG-100、BUG-101、BUG-098、BUG-096、BUG-095、BUG-094、BUG-090、BUG-092、BUG-091、BUG-077、BUG-089、BUG-086、BUG-084、BUG-085、BUG-080、BUG-001、BUG-002、BUG-005、BUG-006、BUG-007、BUG-008、BUG-009、BUG-010、BUG-011、BUG-012、BUG-013、BUG-014、BUG-016、BUG-017、BUG-018、BUG-019、BUG-020、BUG-021、BUG-022、BUG-023、BUG-024、BUG-025、BUG-026、BUG-027、BUG-028、BUG-029、BUG-030、BUG-031、BUG-032、BUG-033、BUG-034、BUG-035、BUG-036、BUG-037、BUG-038、BUG-039、BUG-040、BUG-041、BUG-042、BUG-043、BUG-044、BUG-045、BUG-046、BUG-047、BUG-048、BUG-049、BUG-050、BUG-051、BUG-052、BUG-053、BUG-054、BUG-055、BUG-056、BUG-057、BUG-058、BUG-059、BUG-060、BUG-061、BUG-062、BUG-063、BUG-064、BUG-065、BUG-066、BUG-067、BUG-068、BUG-069、BUG-070、BUG-071、BUG-072、BUG-073、BUG-074、BUG-075、BUG-076、BUG-078、BUG-079、BUG-081、BUG-082、BUG-083 |
 | `Degraded` | BUG-003、BUG-004、BUG-015 |
 | `Won't fix` | （无） |
 
@@ -1874,3 +1874,192 @@
   - 验证：`only lexer = O1_fixed` 从 `rc=1`（小写字母全拆成 `SYMBOL`）恢复为 **`rc=0, len=290`**；`alpha_o1` 返回 `1110` 且 `--ssa` 无孤儿块。
   - 剩余独立问题：`only driver = O1_fixed` 与 `only parser = O1_fixed` 仍触发 `0xC0000005`（`rc=3221225477`）AV 崩溃，待下一卡 `TC-0302` 排查。
 - **关联**：`TC-0301`、`ADR-0029`
+
+### BUG-128 C11 SSA 双发射未将 `AST_ASM` 标为 `incomplete` 且优化/内联未跳过 `incomplete` 函数
+
+- **发现时间**：2026-12-30T05:07:36+08:00（补登自提交 `5d904cb`）
+- **位置**：`src/ir/irgen.c`、`src/ir/ssa.c`
+- **现象**：含内联汇编 `AST_ASM` 的函数在 SSA 降级中丢失汇编块（导致 `asm` 11/13 与 `freestanding/atalanta_reject_asm` 失败）；SSA 优化与叶函数内联未跳过 `incomplete` 函数（导致 `std_sys/sys_time` 与 `std_sys/sys_timeout` 失败）。
+- **判定**：代码缺陷（SSA 完整性守卫缺失）。
+- **状态**：`Fixed`（2026-12-30T05:07:36+08:00，提交 `5d904cb`，`TC-0259`）
+- **关联**：`TC-0259`、`TC-0302`
+
+### BUG-129 C11 SSA 未拦截 `panic`/非默认 ABI/`plain extern` 调用且降级未拷贝符号名指针
+
+- **发现时间**：2026-12-30T04:46:05+08:00（补登自提交 `32272fe`）
+- **位置**：`src/ir/irgen.c`、`src/ir/ssa.c`
+- **现象**：`lower_panic()` 以及非默认 ABI / `plain extern` / `export_name` 调用未被标为 `incomplete`；`ssa_validate_program()` 未跳过 `incomplete` 函数；`ssa_lower_to_ir_with_meta()` 未拷贝 `sym_name` / `sym_export_name` 存在悬垂指针风险。
+- **判定**：代码缺陷（SSA 对齐与内存安全缺陷）。
+- **状态**：`Fixed`（2026-12-30T04:46:05+08:00，提交 `32272fe`，`TC-0258`）
+- **关联**：`TC-0258`、`TC-0302`
+
+### BUG-130 x64 负 64 位立即数加载误零扩展、SSA 窄整数常量折叠未截断及 `i128`/结构体/枚举守卫缺失
+
+- **发现时间**：2026-12-30T04:36:08+08:00（补登自提交 `23712e7`）
+- **位置**：`src/backend/x64_ir.c`、`src/ir/irgen.c`、`src/ir/ssa.c`
+- **现象**：`emit_load_scalar` 加载负 64 位立即数发生零扩展错误；SSA `IR_MOVE` / `IR_CAST` 常量折叠未对 `i32`/`u32`/窄整数截断；`i128`/`u128`、sret、非标量参数、枚举构造、`match`、`?` 等未加守卫；5 处 SSA 绑定/存储/返回发射位于 `convert_to()` 之前。
+- **判定**：代码缺陷（后端与 SSA 类型/语义守卫缺陷）。
+- **状态**：`Fixed`（2026-12-30T04:36:08+08:00，提交 `23712e7`，`TC-0257`）
+- **关联**：`TC-0257`、`TC-0302`
+
+### BUG-131 SSA 降级 `IR_STORE_IND`/`IR_ELEM_ADDR` 操作数映射错误且常量传播/DCE 未避开别名与全局变量
+
+- **发现时间**：2026-12-30T04:21:17+08:00（补登自提交 `23f0118`）
+- **位置**：`src/ir/irgen.c`、`src/ir/ssa.c`
+- **现象**：`ssa_lower_to_ir_with_meta` 中 `IR_STORE_IND`/`IR_ELEM_ADDR` 操作数映射错误；常量传播与 DCE 未跳过别名/全局变量，叶内联未排除数组操作；`IRV_LOCAL`/`IRV_GLOBAL` 元信息丢失。
+- **判定**：代码缺陷（SSA 降级与优化正确性缺陷）。
+- **状态**：`Fixed`（2026-12-30T04:21:17+08:00，提交 `23f0118`，`TC-0256`）
+- **关联**：`TC-0256`、`TC-0302`
+
+### BUG-132 C11 `--ssa-codegen` 缺少 `incomplete` 守卫、字符串实参双发射与数组操作数降级缺陷
+
+- **发现时间**：2026-12-30T03:15:53+08:00（补登自提交 `ad5a7a6`）
+- **位置**：`src/codegen.c`、`src/ir/irgen.c`、`src/ir/ssa.c`、`src/ir/ssa.h`
+- **现象**：`codegen_splice_ssa_funcs` 未跳过 `incomplete` 函数；`build_call_args` 未双发射字符串实参；`ssa_lower_to_ir_with_meta` 未拷贝 `IR_LOCAL_DECL`；叶内联 `ssa_find_func` 未匹配 `sym_overload_index`；`IR_LOAD_ARR`/`IR_STORE_ARR` 操作数降级有误。
+- **判定**：代码缺陷（SSA 双发射与降级缺陷）。
+- **状态**：`Fixed`（2026-12-30T03:15:53+08:00，提交 `ad5a7a6`，`TC-0253`）
+- **关联**：`TC-0253`、`TC-0302`
+
+### BUG-133 模块可见性仅凭布尔 `in_same_package` 判定，未按 `[package].id` 隔离跨包访问
+
+- **发现时间**：2026-12-30T04:07:18+08:00（补登自提交 `e4793e4`）
+- **位置**：`src/module.c`
+- **现象**：`Module.in_same_package` 布尔标志无法区分不同包，导致 `module_can_use_target()` 与 `symbol_accessible()` 缺少基于 `[package].id` 的精确隔离。
+- **判定**：代码缺陷（包可见性边界不严）。
+- **状态**：`Fixed`（2026-12-30T04:07:18+08:00，提交 `e4793e4`，`TC-0255`）
+- **关联**：`TC-0255`、`TC-0302`
+
+### BUG-134 L2 Darwin 后端未初始化运行时全局变量未发射进 `.bss` 段
+
+- **发现时间**：2026-12-29T22:53:50+08:00（补登自提交 `a82cd32`）
+- **位置**：`compiler/src/codegen_x64.mtm`
+- **现象**：L2 Darwin 运行时未初始化全局变量（`__mtm_argc`..`__mtm_cmdline`）未切入 `section .bss` 且在 `times` 初始化缓冲前未切回 `section .data`。
+- **判定**：代码缺陷（Darwin 段属性与双前端一致性问题）。
+- **状态**：`Fixed`（2026-12-29T22:53:50+08:00，提交 `a82cd32`，`TC-0238`）
+- **关联**：`TC-0238`、`TC-0302`
+
+### BUG-135 C11 Darwin 后端仍沿用旧绕过方案，未在 `darwin_file_trailer` 恢复 zerofill `.bss` 段
+
+- **发现时间**：2026-12-29T22:17:44+08:00（补登自提交 `09e0582`）
+- **位置**：`src/backend/backend_gas.c`
+- **现象**：`tatum TC-469` 修复后，C11 Darwin 后端仍保留 `darwin_bss_section()` 绕过方案，未在 `darwin_file_trailer()` 恢复 `section .bss`（Mach-O `__DATA.__bss` `S_ZEROFILL`）。
+- **判定**：代码缺陷（遗留绕过未清理导致段类型不符）。
+- **状态**：`Fixed`（2026-12-29T22:17:44+08:00，提交 `09e0582`，`TC-0237`）
+- **关联**：`TC-0237`、`RISK-28`、`TC-0302`
+
+### BUG-136 `semver_range_matches` 预发布版本匹配范围过宽，未限定同子句与同 `(M,m,p)` 元组
+
+- **发现时间**：2026-12-29T21:41:40+08:00（补登自提交 `0d6dadf`）
+- **位置**：`src/semver.c`、`src/semver.h`
+- **现象**：`semver_range_matches` 未要求预发布版本必须命中同子句同 `(M,m,p)` 元组的预发布比较器锚点，违背 ADR-0042 D2.1 / SL-08。
+- **判定**：代码缺陷（依赖解析语义过宽）。
+- **状态**：`Fixed`（2026-12-29T21:41:40+08:00，提交 `0d6dadf`，`TC-0235`）
+- **关联**：`TC-0235`、`ADR-0042`、`TC-0302`
+
+### BUG-137 `tools/check_docs.py` 链接扫描未忽略行内反引号代码片段
+
+- **发现时间**：2026-12-27T21:58:12+08:00（补登自提交 `7a0e8a7`）
+- **位置**：`tools/check_docs.py`
+- **现象**：`check_links`、`check_index_coverage` 与 `check_zh_mirrors` 未屏蔽反引号代码片段，导致 `fn f[T](...)` 等泛型语法示例被误判为 Markdown 链接。
+- **判定**：工具缺陷（静态门禁误报）。
+- **状态**：`Fixed`（2026-12-27T21:58:12+08:00，提交 `7a0e8a7`）
+- **关联**：`TC-0302`
+
+### BUG-138 `CMakeLists.txt` 非 MSVC 严格 C11 分支未定义 `_XOPEN_SOURCE=700`
+
+- **发现时间**：2026-12-23T11:35:23+08:00（补登自提交 `0c8ef7e`）
+- **位置**：`CMakeLists.txt`
+- **现象**：在 `CMAKE_C_EXTENSIONS OFF` 的严格 C11 下，非 MSVC 平台 glibc 默认不暴露 POSIX `strdup` 声明，导致编译失败或隐式声明告警。
+- **判定**：构建缺陷（跨平台特性宏缺失）。
+- **状态**：`Fixed`（2026-12-23T11:35:23+08:00，提交 `0c8ef7e`）
+- **关联**：`TC-0302`
+
+### BUG-139 L2 `codegen_x64.mtm` 全局指针解引用误用 `glob_sizes` 按 8 字节发射宽度
+
+- **发现时间**：2026-12-17T17:14:08+08:00（补登自提交 `2b6f913`）
+- **位置**：`compiler/src/codegen_x64.mtm`
+- **现象**：`expr_pointee_base_size` 误用 `glob_sizes` 而非 `glob_elem_sizes`；`emit_lvalue_addr` 受限于 `glob_is_arr` 分支；`emit_unit_mod` 未用 `node_elem_size` 填充全局元素宽度，导致全局指针解引用按 8 字节错误发射。
+- **判定**：代码缺陷（L2 访存宽度计算错误）。
+- **状态**：`Fixed`（2026-12-17T17:14:08+08:00，提交 `2b6f913`；回归用例 `tests/arrays/test_global_ptr.mtm`）
+- **关联**：`TC-0302`
+
+### BUG-140 `backend_masm.c` 为本地运行时符号 `read_file_arg` 误发射 `EXTERN`
+
+- **发现时间**：2026-12-15T09:27:20+08:00（补登自提交 `90b6bbd`）
+- **位置**：`src/backend/backend_masm.c`
+- **现象**：`is_masm_local_runtime` 漏列 `read_file_arg`，导致对其误发射 `EXTERN` 并破坏 tatum 与 MSVC 双路径的 stage1/stage2 自举固定点。
+- **判定**：代码缺陷（MASM 后端外部符号判定遗漏）。
+- **状态**：`Fixed`（2026-12-15T09:27:20+08:00，提交 `90b6bbd`）
+- **关联**：`TC-0302`
+
+### BUG-141 模块阶段诊断缺少行号且循环导入报告文件归属错误
+
+- **发现时间**：2026-11-18T01:10:16+08:00（补登自提交 `49e8daa`）
+- **位置**：`src/ast.h`、`src/parser.c`、`src/main.c`、`src/module.c`
+- **现象**：模块层 14 处诊断全部传 `line = 0`（`AST_IMPORT` 未填行号、`AST_PROGRAM` 缺 `module_line`）；循环导入 `cycle_a -> cycle_b -> cycle_a` 错误挂在被重入文件而非发起导入侧。
+- **判定**：代码缺陷（诊断契约缺失）。
+- **状态**：`Fixed`（2026-11-18T01:10:16+08:00，提交 `49e8daa`，`TC-0017`）
+- **关联**：`TC-0017`、`TC-0302`
+
+### BUG-142 C11 浮点 `==`/`!=` 仅查 `ZF` 未并入 `PF`，违反 IEEE 754 NaN 比较语义
+
+- **发现时间**：2026-10-29T09:32:01+08:00（补登自提交 `371e750`）
+- **位置**：`src/codegen.c`
+- **现象**：`ucomisd` 遇到 unordered 时 `ZF=1, PF=1`，原实现只用 `sete`/`setne`，导致 `NaN == NaN` 返回 `1`、`NaN != NaN` 返回 `0`。
+- **判定**：代码缺陷（违反 IEEE 754 NaN 语义）。
+- **状态**：`Fixed`（2026-10-29T09:32:01+08:00，提交 `371e750`；回归用例 `tests/datatypes/float/test_float_nan_compare.mtm`）
+- **关联**：`TC-0302`
+
+### BUG-143 C11 浮点隐式转换与整数操作数宽度感知缺失，导致静默误编译
+
+- **发现时间**：2026-10-29T01:53:01+08:00（补登自提交 `3893fbf`）
+- **位置**：`src/codegen.c`
+- **现象**：变量初始化、赋值、结构体字段、数组元素、return 五条路径跳过或缺失 `f32`/`f64` 与整数间的转换；二元运算整数操作数未按宽度感知（`i64` 经 `eax` 截断、`u32` 被当有符号）；`expr_type` 对浮点比较与逻辑运算结果判错。
+- **判定**：代码缺陷（浮点/整数混合表达式静默误编译）。
+- **状态**：`Fixed`（2026-10-29T01:53:01+08:00，提交 `3893fbf`；回归用例 `tests/datatypes/float/test_float_conversion.mtm`）
+- **关联**：`TC-0302`
+
+### BUG-144 C11 64 位整数运算、条件测试及溢出助手按 32 位寄存器执行，超 `2^31` 静默算错
+
+- **发现时间**：2026-10-28T22:12:18+08:00（补登自提交 `50cf8e2`）
+- **位置**：`src/codegen.c`、`src/lib/memory.mtm`、`src/lib/stdio.mtm`
+- **现象**：整数二元/一元运算与条件测试全部走 32 位寄存器，`i64`/`u64`/`usize`/`isize` 超 `2^31` 时静默算错；缺乏 `print_i64` / `print(i64)` 重载；`memory` 溢出助手未按 `2^64` 回绕判定。
+- **判定**：代码缺陷（64 位整数宽度截断）。
+- **状态**：`Fixed`（2026-10-28T22:12:18+08:00，提交 `50cf8e2`；回归用例 `tests/datatypes/integer/test_i64_wide.mtm`）
+- **关联**：`TC-0302`
+
+### BUG-145 `x64_ssa.c` 寄存器分配入口参数传递未分两阶段暂存，导致参数互相覆盖
+
+- **发现时间**：2026-12-31T09:21:22+08:00（补登自提交 `c7ee2f7`）
+- **位置**：`src/backend/x64_ssa.c`
+- **现象**：函数入口参数寄存器分配搬运未通过 `edge_tmp_base` 分两阶段暂存，发生寄存器参数互相覆盖（param clobber）。
+- **判定**：代码缺陷（SSA 寄存器分配并发赋值冲突）。
+- **状态**：`Fixed`（2026-12-31T09:21:22+08:00，提交 `c7ee2f7`，`TC-0295`）
+- **关联**：`TC-0295`、`TC-0302`
+
+### BUG-146 `x64_ir.c` 带初值全局变量误发射进只读段，缺少 `emit_data_section`
+
+- **发现时间**：2026-12-24T11:59:47+08:00（补登自提交 `278d2cb`）
+- **位置**：`src/backend/backend.h`、`src/backend/backend_gas.c`、`src/backend/backend_masm.c`、`src/backend/x64_ir.c`
+- **现象**：`x64_emit_program` 发射带初值的可写全局变量时调用了 `emit_rodata_section`（MASM 下为 `.const`），导致全局变量落入只读数据段。
+- **判定**：代码缺陷（后端数据段属性错误）。
+- **状态**：`Fixed`（2026-12-24T11:59:47+08:00，提交 `278d2cb`，`TC-0131`）
+- **关联**：`TC-0131`、`TC-0302`
+
+### BUG-147 L2 编译器 `String` 返回值跟踪、`print`/`println` 换行语义及无符号局部变量零扩展缺陷
+
+- **发现时间**：2026-12-15T11:13:54+08:00（补登自提交 `b54d586`）
+- **位置**：`compiler/src/codegen_x64.mtm`、`compiler/src/lexer.mtm`、`compiler/src/parser.mtm`
+- **现象**：L2 `StructReg`/`CodegenCtx` 未跟踪返回 `String` 的函数/变量/字段，`print`/`println` 换行语义错误，无符号局部变量加载缺少零扩展。
+- **判定**：代码缺陷（L2 基础语义与代码生成缺陷）。
+- **状态**：`Fixed`（2026-12-15T11:13:54+08:00，提交 `b54d586`，`TC-0061`）
+- **关联**：`TC-0061`、`TC-0302`
+
+### BUG-148 C11 浮点表达式赋给整数目标时未按目标宽度向零截断
+
+- **发现时间**：2026-10-29T09:17:38+08:00（补登自提交 `d86f628`）
+- **位置**：`src/codegen.c`
+- **现象**：浮点表达式赋给整数目标时未执行按目标宽度的向零截断（`cvtt*`），导致静默误编译。
+- **判定**：代码缺陷（类型转换代码生成错误）。
+- **状态**：`Fixed`（2026-10-29T09:17:38+08:00，提交 `d86f628`；回归用例 `tests/datatypes/float/test_float_int_assign.mtm`）
+- **关联**：`TC-0302`
