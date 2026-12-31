@@ -3628,6 +3628,10 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
             ssa_block_add_instr(cx->ssa_cur, IR_BINOP, op, dst_type, res, 1, ssa_a, ssa_b, 1, 0,
                                 in->flags);
             cx->ssa_last = res;
+        } else if (cx->ssa_on) {
+            cx->ssa_last = ssa_invalid();
+            if (cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
         }
         return dst;
     }
@@ -3665,6 +3669,10 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
         SsaValue res = ssa_value_new(g_ssa_prog, ft, ssa_temp_name(g_ssa_prog));
         ssa_block_add_instr(cx->ssa_cur, IR_BINOP, op, ft, res, 1, ssa_a, ssa_b, 1, 0, in->flags);
         cx->ssa_last = res;
+    } else if (cx->ssa_on) {
+        cx->ssa_last = ssa_invalid();
+        if (cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
     }
     return dst;
 }
@@ -6227,6 +6235,14 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         st->type = TYPE_ENUM;
         if (vdef && vidx >= 0)
             emit_enum_payload_writes(cx, place, vdef, vidx, node->var_init);
+        if (cx->ssa_on) {
+            if ((!vdef || vdef->payload_size == 0) && ssa_scalar_ok(node->var_type)) {
+                SsaValue sv = ssa_value_imm(g_ssa_prog, node->var_type, tag, node->var_init->value);
+                ssa_bind_local(cx, node->var_name, sv);
+            } else if (cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+            }
+        }
         return;
     }
 

@@ -512,4 +512,30 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": oinv_name, "Status": "FAIL", "Detail": oinv_err})
+    # CM-09 S2 / TC-0299: tagless enum SSA binding & lower_binop stale ssa_last guard
+    o1e_name = "ir_ssa/test_opt_o1_enum"
+    o1e_src = ROOT / "tests/datatypes/test_enum2.mtm"
+    o1e_ok = False
+    o1e_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / o1e_src.name
+        tmp_src.write_bytes(o1e_src.read_bytes())
+        exe = Path(tmpdir) / ("enum2_o1.exe" if os.name == "nt" else "enum2_o1")
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_exe.returncode != 0:
+            o1e_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
+        else:
+            r = subprocess.run([str(exe)], capture_output=True, text=True)
+            if r.returncode != 1113:
+                o1e_err = f"run rc={r.returncode} (expected 1113)"
+            else:
+                o1e_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if o1e_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1e_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": o1e_name, "Status": "FAIL", "Detail": o1e_err})
     tr.emit_suite_result(res)

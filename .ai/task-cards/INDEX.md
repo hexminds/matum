@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 298 张：Confirmed 18、Done 251、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 299 张：Confirmed 18、Done 252、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（251）
+### Done（252）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -284,6 +284,7 @@
 | TC-0295 | CM-08 补完：为 x64_ssa.c 补齐浮点运算（XMM 寄存器分配、算术/比较/转换/跨调用保存） | L2 | 2026-12-31T09:16:00+08:00 | [TC-0295-cm08-ssa-regalloc-float.md](TC-0295-cm08-ssa-regalloc-float.md) |
 | TC-0296 | CM-08b：x64_ssa.c 并行拷贝（parallel copy）调度消除与同类型 cast 直传 | L2 | 2026-12-31T09:28:00+08:00 | [TC-0296-cm08b-parallel-copy.md](TC-0296-cm08b-parallel-copy.md) |
 | TC-0298 | CM-09 S1：新增 -O0 / -O1 优化档位开关（默认 -O0，-O1 承载 SSA 优化与线性扫描寄存器分配发射） | L2 | 2026-12-31T09:42:00+08:00 | [TC-0298-cm09-opt-level-o0-o1.md](TC-0298-cm09-opt-level-o0-o1.md) |
+| TC-0299 | CM-09 S2：修复无负载枚举局部变量未绑定 SSA 及 lower_binop 未双发射时残留 ssa_last 缺陷 | L2 | 2026-12-31T09:53:00+08:00 | [TC-0299-fix-ssa-enum-bind-and-binop-stale.md](TC-0299-fix-ssa-enum-bind-and-binop-stale.md) |
 
 ### Completed（2）
 
