@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 321 (Confirmed 18, Done 274, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 253 (latest: [SESSION-20261231-31](sessions/SESSION-20261231-31.md))
+- **Task cards**: 322 (Confirmed 18, Done 275, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 254 (latest: [SESSION-20261231-32](sessions/SESSION-20261231-32.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0322](task-cards/TC-0322-cm11-extract-codegen-inline-asm.md) | Done | L2 | 2026-12-31T20:28:00+08:00 | CM-11 第六切片：从 codegen_x64.mtm 无环抽离 codegen_inline_asm.mtm（内联汇编校验与发射） |
 | [TC-0321](task-cards/TC-0321-cm11-extract-codegen-runtime.md) | Done | L2 | 2026-12-31T20:22:00+08:00 | CM-11 第五切片：从 codegen_x64.mtm 无环抽离 codegen_runtime.mtm（运行时 helper 发射） |
 | [TC-0320](task-cards/TC-0320-cm11-extract-codegen-mono.md) | Done | L2 | 2026-12-31T20:05:00+08:00 | CM-11 第四切片：从 codegen_x64.mtm 无环抽离 codegen_mono.mtm（泛型单态化 pass） |
 | [TC-0319](task-cards/TC-0319-cm11-extract-codegen-ctx.md) | Done | L2 | 2026-12-31T19:55:00+08:00 | CM-11 第三切片：从 codegen_x64.mtm 抽离 codegen_ctx.mtm（StructReg 与 CodegenCtx 底座） |
 | [TC-0318](task-cards/TC-0318-cm11-extract-codegen-abi-and-types.md) | Done | L2 | 2026-12-31T19:35:00+08:00 | CM-11 第二切片：从 codegen_x64.mtm 抽离 codegen_abi.mtm 与 codegen_types.mtm |
-| [TC-0317](task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) | Done | L2 | 2026-12-31T18:55:00+08:00 | CM-19 第二切片：L2 -O1 纯叶子函数 callee-saved XMM 寄存器池扩展（xmm6..xmm13）与冗余 movsd 折叠 |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-32](sessions/SESSION-20261231-32.md) | CM-11 S6 / TC-0322 无环抽离 `codegen_inline_asm.mtm`（内联汇编校验与发射） |
 | 2026-12-31 | [SESSION-20261231-31](sessions/SESSION-20261231-31.md) | CM-11 S5 / TC-0321 无环抽离 `codegen_runtime.mtm`（运行时 helper 发射） |
 | 2026-12-31 | [SESSION-20261231-30](sessions/SESSION-20261231-30.md) | CM-11 S4 / TC-0320 无环抽离 `codegen_mono.mtm`（泛型单态化 pass） |
 | 2026-12-31 | [SESSION-20261231-29](sessions/SESSION-20261231-29.md) | CM-11 S3 / TC-0319 抽离 `codegen_ctx.mtm`（`StructReg` 与 `CodegenCtx` 底座） |
 | 2026-12-31 | [SESSION-20261231-28](sessions/SESSION-20261231-28.md) | CM-11 S2 / TC-0318 抽离 `codegen_abi.mtm` 与 `codegen_types.mtm` 并修复 `BUG-154` |
-| 2026-12-31 | [SESSION-20261231-27](sessions/SESSION-20261231-27.md) | CM-19 S2 / TC-0317 L2 `-O1` 纯叶子函数 `xmm6..xmm13` 按需保存恢复与 `Rule 14` 冗余 `movsd` 折叠 |
