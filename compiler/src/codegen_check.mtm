@@ -1,0 +1,200 @@
+namespace compiler::codegen_check;
+
+use compiler::diag;
+use compiler::tokens;
+use compiler::lexer;
+use compiler::ast;
+use compiler::asm_buf;
+use compiler::codegen_ctx;
+use compiler::codegen_sr;
+
+extern function malloc(size: usize): pointer(byte);
+extern function free(p: pointer(byte)): void;
+
+/* CM-11 / TC-0327: Unit-level panic_handler, export/section, and 8086-rom target checks. */
+
+unsafe function cck_span_eq(buf: pointer(byte), off1: i32, len1: i32, off2: i32, len2: i32): i32 {
+    if (len1 != len2) { return 0; }
+    let i: i32 = 0;
+    while (i < len1) {
+        if (dereference(buf + (off1 + i)) != dereference(buf + (off2 + i))) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+/* ADR-0051 / TC-0172：登记 #[panic_handler] 并做全程序唯一性判定。
+ * 本单元定义与 mtmi 回读声明统一经过本函数；第二个处理器报 duplicate 诊断。 */
+export unsafe function cck_register_panic_handler_flag(cg: pointer(codegen_ctx::CodegenCtx), is_ph: i32, line: i32): void {
+    if (is_ph == 0) { return; }
+    if (cg.panic_handler_count > 0) {
+        diag::diag_error(line, 0, "duplicate #[panic_handler] function");
+        return;
+    }
+    cg.panic_handler_count = 1;
+}
+
+/* use_sr 的模块级函数条目是否就是本单元已登记的处理器定义（同模块、同名的本地定义）。
+ * 模块归属用 m_ph_mod（collect 时的精确 mod_idx）判定，不用有歧义的 m_sidx。 */
+export unsafe function cck_panic_entry_is_own(cg: pointer(codegen_ctx::CodegenCtx), sr: pointer(codegen_ctx::StructReg),
+                                              m_mod: i32, m_off: i32, m_len: i32): i32 {
+    if (m_mod != cg.cur_mod_idx) { return 0; }
+    let j: i32 = 0;
+    while (j < cg.fn_local_count) {
+        if (dereference(cg.fn_is_panic_handler + j) != 0 && dereference(cg.fn_nodes + j) >= 0 &&
+            codegen_ctx::ctx_sr_eq(sr, m_off, m_len, cg.src, dereference(cg.fn_offs + j), dereference(cg.fn_lens + j)) != 0) {
+            return 1;
+        }
+        j = j + 1;
+    }
+    return 0;
+}
+
+/* ADR-0053 / TC-0177：单文件模式检查重复导出符号；所有模式检查同一自定义节用途一致性。 */
+export unsafe function cck_check_unit_exports_and_sections(cg: pointer(codegen_ctx::CodegenCtx),
+                                                           is_local_sr: i32,
+                                                           glob_is_extern: pointer(i32)): void {
+    if (is_local_sr != 0) {
+        let fi: i32 = 0;
+        while (fi < cg.fn_local_count) {
+            let el: i32 = dereference(cg.fn_exp_len + fi);
+            if (el > 0) {
+                let ln: i32 = 0;
+                let fn_idx: i32 = dereference(cg.fn_nodes + fi);
+                if (fn_idx >= 0) {
+                    let fp: pointer(ast::AstNode) = ast::ast_get(cg.pool, fn_idx);
+                    if (fp != null) { ln = fp.line; }
+                }
+                codegen_sr::csr_register_export_sym(cg.sr, cg.src, dereference(cg.fn_exp_off + fi), el, ln);
+            }
+            fi = fi + 1;
+        }
+        let gi: i32 = 0;
+        while (gi < cg.glob_count) {
+            let el: i32 = dereference(cg.glob_exp_len + gi);
+            if (el > 0 && dereference(glob_is_extern + gi) == 0) {
+                codegen_sr::csr_register_export_sym(cg.sr, cg.src, dereference(cg.glob_exp_off + gi), el, 0);
+            }
+            gi = gi + 1;
+        }
+    }
+
+    let sec_offs: pointer(i32) = cast(pointer(i32), malloc(256 * 4));
+    let sec_lens: pointer(i32) = cast(pointer(i32), malloc(256 * 4));
+    let sec_kinds: pointer(i32) = cast(pointer(i32), malloc(256 * 4));
+    defer free(cast(pointer(byte), sec_offs));
+    defer free(cast(pointer(byte), sec_lens));
+    defer free(cast(pointer(byte), sec_kinds));
+    let scount: i32 = 0;
+
+    let fi2: i32 = 0;
+    while (fi2 < cg.fn_local_count) {
+        let sl: i32 = dereference(cg.fn_sec_len + fi2);
+        if (sl > 0) {
+            let so: i32 = dereference(cg.fn_sec_off + fi2);
+            let found: i32 = 0;
+            let k: i32 = 0;
+            while (k < scount) {
+                if (cck_span_eq(cg.src, dereference(sec_offs + k), dereference(sec_lens + k), so, sl) != 0) {
+                    found = 1;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (found == 0 && scount < 256) {
+                dereference(sec_offs + scount) = so;
+                dereference(sec_lens + scount) = sl;
+                dereference(sec_kinds + scount) = 0;
+                scount = scount + 1;
+            }
+        }
+        fi2 = fi2 + 1;
+    }
+
+    let gi2: i32 = 0;
+    while (gi2 < cg.glob_count) {
+        let sl: i32 = dereference(cg.glob_sec_len + gi2);
+        if (sl > 0 && dereference(glob_is_extern + gi2) == 0) {
+            let so: i32 = dereference(cg.glob_sec_off + gi2);
+            let kind: i32 = 2;
+            if (dereference(cg.glob_has_init + gi2) != 0) { kind = 1; }
+            let found: i32 = 0;
+            let k: i32 = 0;
+            while (k < scount) {
+                if (cck_span_eq(cg.src, dereference(sec_offs + k), dereference(sec_lens + k), so, sl) != 0) {
+                    found = 1;
+                    if (dereference(sec_kinds + k) != kind) {
+                        let eb: asm_buf::AsmBuf;
+                        asm_buf::asm_buf_init(address(eb));
+                        asm_buf::buf_str(address(eb), "section '");
+                        asm_buf::buf_span(address(eb), cg.src, so, sl);
+                        asm_buf::buf_str(address(eb), "' cannot mix code, initialized data, and uninitialized data");
+                        diag::diag_error_raw(0, 0, eb.data, eb.len);
+                        asm_buf::asm_buf_free(address(eb));
+                    }
+                    break;
+                }
+                k = k + 1;
+            }
+            if (found == 0 && scount < 256) {
+                dereference(sec_offs + scount) = so;
+                dereference(sec_lens + scount) = sl;
+                dereference(sec_kinds + scount) = kind;
+                scount = scount + 1;
+            }
+        }
+        gi2 = gi2 + 1;
+    }
+}
+
+/* ADR-0051 决策 5 / ADR-0053 决策 1.4：8086-rom 显式拒绝 panic、#[panic_handler]、
+ * #[section] 与 #[export_name]。 */
+export unsafe function cck_target8086_check_panic(src: pointer(byte), tl: pointer(lexer::TokenList),
+                                                  pool: pointer(ast::AstPool)): i32 {
+    let i: i32 = 0;
+    while (i < pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(pool, i);
+        if (np.call_abi != ast::CALL_ABI_DEFAULT()) {
+            diag::diag_error(np.line, np.col,
+                "'extern \"<abi>\"' is not supported on the 8086-rom target");
+            return -1;
+        }
+        if (np.sec_len > 0) {
+            diag::diag_error(np.line, np.col,
+                "'#[section]' is not supported on the 8086-rom target");
+            return -1;
+        }
+        if (np.exp_len > 0) {
+            diag::diag_error(np.line, np.col,
+                "'#[export_name]' is not supported on the 8086-rom target");
+            return -1;
+        }
+        if (np.kind == ast::AST_FUNC_DEF() && np.is_panic_handler != 0) {
+            diag::diag_error(np.line, np.col,
+                "'#[panic_handler]' is not supported on the 8086-rom target");
+            return -1;
+        }
+        if (np.kind == ast::AST_CALL() && np.a >= 0) {
+            let callee: pointer(ast::AstNode) = ast::ast_get(pool, np.a);
+            let c_off: i32 = -1;
+            let c_len: i32 = 0;
+            if (callee != null && callee.kind == ast::AST_IDENT()) {
+                c_off = callee.text_off;
+                c_len = callee.text_len;
+            } elseif (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0) {
+                c_off = dereference(tl.offs + callee.tok_idx);
+                c_len = dereference(tl.lens + callee.tok_idx);
+            }
+            if (c_off >= 0 && tokens::buf_eq_lit(src, c_off, c_len, "panic") != 0) {
+                diag::diag_error(np.line, np.col, "panic is not supported on the 8086-rom target");
+                return -1;
+            }
+            if (c_off >= 0 && tokens::buf_eq_lit(src, c_off, c_len, "__syscall6") != 0) {
+                diag::diag_error(np.line, np.col, "intrinsic '__syscall6' is only supported on POSIX hosted targets");
+                return -1;
+            }
+        }
+        i = i + 1;
+    }
+    return 0;
+}

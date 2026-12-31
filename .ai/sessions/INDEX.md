@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 258 份：当前 258 份，归档 0 份。
+> 收录 259 份：当前 259 份，归档 0 份。
 
-### 2026-12（238 份）
+### 2026-12（239 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2026-12-31 | `SESSION-20261231-37` | CM-11 S11 / TC-0327 无环抽离 `codegen_check.mtm` | [SESSION-20261231-37.md](SESSION-20261231-37.md) |
 | 2026-12-31 | `SESSION-20261231-36` | CM-11 S10 / TC-0326 无环抽离 `codegen_lit.mtm` | [SESSION-20261231-36.md](SESSION-20261231-36.md) |
 | 2026-12-31 | `SESSION-20261231-35` | CM-11 S9 / TC-0325 无环抽离 `codegen_sr.mtm` | [SESSION-20261231-35.md](SESSION-20261231-35.md) |
 | 2026-12-31 | `SESSION-20261231-34` | CM-11 S8 / TC-0324 无环抽离 `codegen_data.mtm` | [SESSION-20261231-34.md](SESSION-20261231-34.md) |

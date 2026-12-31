@@ -94,8 +94,13 @@ name = "codegen_lit"
 sources = ["src/codegen_lit.mtm"]
 
 [[module]]
+name = "codegen_check"
+deps = ["diag", "tokens", "lexer", "ast", "asm_buf", "codegen_ctx", "codegen_sr"]
+sources = ["src/codegen_check.mtm"]
+
+[[module]]
 name = "codegen_x64"
-deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx", "codegen_mono", "codegen_runtime", "codegen_inline_asm", "codegen_i128", "codegen_data", "codegen_sr", "codegen_lit"]
+deps = ["diag", "tokens", "lexer", "ast", "parser", "sema_mem", "asm_buf", "codegen_abi", "codegen_types", "asm_peephole", "codegen_target", "codegen_ctx", "codegen_mono", "codegen_runtime", "codegen_inline_asm", "codegen_i128", "codegen_data", "codegen_sr", "codegen_lit", "codegen_check"]
 sources = ["src/codegen_x64.mtm"]
 
 [[module]]
