@@ -684,6 +684,42 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
             }
         }
 
+    /* Rules 12/13: mov rcx, <imm|op>; add|sub rax, rcx  or  cmp rax, rcx */
+        if (b0 == 0 && i + 1 < count &&
+            ph_parse_binop(buf, o0, l0, "mov ", address(d1o), address(d1l), address(s1o), address(s1l)) != 0 &&
+            tokens::buf_eq_lit(buf, d1o, d1l, "rcx") != 0) {
+            let o1: i32 = dereference(t_offs + (i + 1)); let l1: i32 = dereference(t_lens + (i + 1));
+            /* Rule 12: mov rcx, <small_imm>; add|sub rax, rcx -> add|sub rax, <small_imm> */
+            if ((tokens::buf_eq_lit(buf, o1, l1, "add rax, rcx") != 0 ||
+                 tokens::buf_eq_lit(buf, o1, l1, "sub rax, rcx") != 0) &&
+                ph_is_small_dec_imm(buf, s1o, s1l) != 0 &&
+                i + 2 < count &&
+                ph_rcx_dead_after(buf, dereference(t_offs + (i + 2)), dereference(t_lens + (i + 2))) != 0) {
+                if (tokens::buf_eq_lit(buf, o1, l1, "add rax, rcx") != 0) {
+                    asm_buf::buf_str(dst, "    add rax, ");
+                } else {
+                    asm_buf::buf_str(dst, "    sub rax, ");
+                }
+                asm_buf::buf_span(dst, buf, s1o, s1l);
+                asm_buf::buf_ch(dst, 10);
+                changed = 1;
+                i = i + 2;
+                continue;
+            }
+            /* Rule 13: mov rcx, <op>; cmp rax, rcx -> cmp rax, <op> */
+            if (tokens::buf_eq_lit(buf, o1, l1, "cmp rax, rcx") != 0 &&
+                ph_is_cmp_rhs_safe(buf, s1o, s1l) != 0 &&
+                i + 2 < count &&
+                ph_starts_lit(buf, dereference(t_offs + (i + 2)), dereference(t_lens + (i + 2)), "j") != 0) {
+                asm_buf::buf_str(dst, "    cmp rax, ");
+                asm_buf::buf_span(dst, buf, s1o, s1l);
+                asm_buf::buf_ch(dst, 10);
+                changed = 1;
+                i = i + 2;
+                continue;
+            }
+        }
+
         ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
         i = i + 1;
     }
@@ -695,12 +731,761 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
     return changed;
 }
 
-/* Optimize canonical MASM .code buffer into dst (up to 4 fixed-point passes). */
+/* Return 1 if [off, off+len) is a small signed decimal immediate fitting in imm32. */
+unsafe function ph_is_small_dec_imm(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0 || len > 10) { return 0; }
+    let i: i32 = 0;
+    if (cast(i32, dereference(buf + off)) == 45) {
+        if (len == 1) { return 0; }
+        i = 1;
+    }
+    if (len - i > 9) { return 0; }
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + (off + i)));
+        if (c < 48 || c > 57) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+/* Return 1 if line does not read rcx/ecx/cx/cl before overwriting it (conservative). */
+unsafe function ph_rcx_dead_after(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (ph_starts_lit(buf, off, len, "mov qword ptr [rbp - ") != 0 &&
+        ph_contains_lit(buf, off, len, ", rax") != 0) {
+        return 1;
+    }
+    if (ph_starts_lit(buf, off, len, "mov rcx, ") != 0) { return 1; }
+    if (ph_starts_lit(buf, off, len, "xor ecx, ecx") != 0) { return 1; }
+    return 0;
+}
+
+/* Return 1 if operand is safe as RHS of `cmp rax, <op>`. */
+unsafe function ph_is_cmp_rhs_safe(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (ph_is_gp_reg(buf, off, len) != 0) { return 1; }
+    if (ph_is_small_dec_imm(buf, off, len) != 0) { return 1; }
+    if (ph_starts_lit(buf, off, len, "qword ptr [rbp - ") != 0 &&
+        cast(i32, dereference(buf + (off + len - 1))) == 93) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Build line index arrays for buf[0..total). Caller frees all 4 arrays. */
+unsafe function ph_index_lines(buf: pointer(byte), total: i32,
+                               out_ro: pointer(pointer(i32)), out_rl: pointer(pointer(i32)),
+                               out_to: pointer(pointer(i32)), out_tl: pointer(pointer(i32))): i32 {
+    let nlines: i32 = 0;
+    let p: i32 = 0;
+    while (p < total) {
+        if (cast(i32, dereference(buf + p)) == 10) { nlines = nlines + 1; }
+        p = p + 1;
+    }
+    if (total > 0 && cast(i32, dereference(buf + (total - 1))) != 10) {
+        nlines = nlines + 1;
+    }
+    if (nlines <= 0) { return 0; }
+
+    let r_offs: pointer(i32) = cast(pointer(i32), malloc(cast(usize, nlines * 4)));
+    let r_lens: pointer(i32) = cast(pointer(i32), malloc(cast(usize, nlines * 4)));
+    let t_offs: pointer(i32) = cast(pointer(i32), malloc(cast(usize, nlines * 4)));
+    let t_lens: pointer(i32) = cast(pointer(i32), malloc(cast(usize, nlines * 4)));
+
+    let li: i32 = 0;
+    let start: i32 = 0;
+    p = 0;
+    while (p < total) {
+        if (cast(i32, dereference(buf + p)) == 10) {
+            let rl: i32 = p - start;
+            if (rl > 0 && cast(i32, dereference(buf + (p - 1))) == 13) { rl = rl - 1; }
+            let to: i32 = ph_trim_start(buf, start, rl);
+            let tl: i32 = ph_trim_len(buf, to, start + rl);
+            dereference(r_offs + li) = start;
+            dereference(r_lens + li) = rl;
+            dereference(t_offs + li) = to;
+            dereference(t_lens + li) = tl;
+            li = li + 1;
+            start = p + 1;
+        }
+        p = p + 1;
+    }
+    if (start < total && li < nlines) {
+        let rl2: i32 = total - start;
+        if (rl2 > 0 && cast(i32, dereference(buf + (total - 1))) == 13) { rl2 = rl2 - 1; }
+        let to2: i32 = ph_trim_start(buf, start, rl2);
+        let tl2: i32 = ph_trim_len(buf, to2, start + rl2);
+        dereference(r_offs + li) = start;
+        dereference(r_lens + li) = rl2;
+        dereference(t_offs + li) = to2;
+        dereference(t_lens + li) = tl2;
+        li = li + 1;
+    }
+    dereference(out_ro) = r_offs;
+    dereference(out_rl) = r_lens;
+    dereference(out_to) = t_offs;
+    dereference(out_tl) = t_lens;
+    return li;
+}
+
+/* Parse positive decimal integer N in "[rbp - N]". Return N (> 0, 8-byte aligned) or -1. */
+unsafe function ph_parse_rbp_off(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (ph_starts_lit(buf, off, len, "[rbp - ") == 0) { return -1; }
+    if (len < 9 || cast(i32, dereference(buf + (off + len - 1))) != 93) { return -1; }
+    let i: i32 = 7;
+    let end: i32 = len - 1;
+    let v: i32 = 0;
+    while (i < end) {
+        let c: i32 = cast(i32, dereference(buf + (off + i)));
+        if (c < 48 || c > 57) { return -1; }
+        if (v > 100000) { return -1; }
+        v = v * 10 + (c - 48);
+        i = i + 1;
+    }
+    if (v <= 0 || (v % 8) != 0) { return -1; }
+    return v;
+}
+
+/* Return 1 if line writes to "[rbp - target_off]" or takes its address via lea. */
+unsafe function ph_line_writes_rbp_off(buf: pointer(byte), off: i32, len: i32, target_off: i32): i32 {
+    let d_o: i32 = 0; let d_l: i32 = 0; let s_o: i32 = 0; let s_l: i32 = 0;
+    if (ph_starts_lit(buf, off, len, "lea ") != 0 &&
+        ph_contains_lit(buf, off, len, "[rbp - ") != 0) {
+        return 1;
+    }
+    if (ph_parse_binop(buf, off, len, "mov ", address(d_o), address(d_l), address(s_o), address(s_l)) != 0 ||
+        ph_parse_binop(buf, off, len, "movsd ", address(d_o), address(d_l), address(s_o), address(s_l)) != 0 ||
+        ph_parse_binop(buf, off, len, "add ", address(d_o), address(d_l), address(s_o), address(s_l)) != 0 ||
+        ph_parse_binop(buf, off, len, "sub ", address(d_o), address(d_l), address(s_o), address(s_l)) != 0) {
+        if (ph_contains_lit(buf, d_o, d_l, "[rbp - ") != 0) {
+            if (ph_contains_lit(buf, d_o, d_l, "qword ptr [rbp - ") != 0) {
+                let p_off: i32 = d_o + 10;
+                let p_len: i32 = d_l - 10;
+                if (ph_parse_rbp_off(buf, p_off, p_len) == target_off) { return 1; }
+            } else {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Return 1 if [buf[o..o+l]) contains token reg as a standalone word (not part of e.g. xmm20). */
+unsafe function ph_has_reg_word(buf: pointer(byte), off: i32, len: i32, reg: String): i32 {
+    let n: i32 = stdio::str_len(reg);
+    if (n <= 0 || len < n) { return 0; }
+    let i: i32 = 0;
+    let lim: i32 = len - n;
+    while (i <= lim) {
+        if (tokens::buf_eq_lit(buf, off + i, n, reg) != 0) {
+            let ok_before: i32 = 1;
+            let ok_after: i32 = 1;
+            if (i > 0) {
+                let cb: i32 = cast(i32, dereference(buf + (off + i - 1)));
+                if ((cb >= 48 && cb <= 57) || (cb >= 65 && cb <= 90) || (cb >= 97 && cb <= 122) || cb == 95) {
+                    ok_before = 0;
+                }
+            }
+            if (i + n < len) {
+                let ca: i32 = cast(i32, dereference(buf + (off + i + n)));
+                if ((ca >= 48 && ca <= 57) || (ca >= 65 && ca <= 90) || (ca >= 97 && ca <= 122) || ca == 95) {
+                    ok_after = 0;
+                }
+            }
+            if (ok_before != 0 && ok_after != 0) { return 1; }
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+/* Check whether an asm line mentions any of the volatile XMM reg names xmm2..xmm5. */
+unsafe function ph_xmm_name_by_idx(idx: i32): String {
+    if (idx == 0) { return "xmm2"; }
+    if (idx == 1) { return "xmm3"; }
+    if (idx == 2) { return "xmm4"; }
+    return "xmm5";
+}
+
+unsafe function ph_gpr_name_by_idx(idx: i32): String {
+    if (idx == 0) { return "r8"; }
+    if (idx == 1) { return "r9"; }
+    if (idx == 2) { return "r10"; }
+    return "r11";
+}
+
+/* Return 1 if [off, off+len) uses a bare r8/r9/r10/r11 or its 32/16/8-bit alias. */
+unsafe function ph_line_uses_gpr_idx(buf: pointer(byte), off: i32, len: i32, idx: i32): i32 {
+    if (idx == 0) {
+        if (ph_has_reg_word(buf, off, len, "r8") != 0 || ph_has_reg_word(buf, off, len, "r8d") != 0 ||
+            ph_has_reg_word(buf, off, len, "r8w") != 0 || ph_has_reg_word(buf, off, len, "r8b") != 0) { return 1; }
+        return 0;
+    }
+    if (idx == 1) {
+        if (ph_has_reg_word(buf, off, len, "r9") != 0 || ph_has_reg_word(buf, off, len, "r9d") != 0 ||
+            ph_has_reg_word(buf, off, len, "r9w") != 0 || ph_has_reg_word(buf, off, len, "r9b") != 0) { return 1; }
+        return 0;
+    }
+    if (idx == 2) {
+        if (ph_has_reg_word(buf, off, len, "r10") != 0 || ph_has_reg_word(buf, off, len, "r10d") != 0 ||
+            ph_has_reg_word(buf, off, len, "r10w") != 0 || ph_has_reg_word(buf, off, len, "r10b") != 0) { return 1; }
+        return 0;
+    }
+    if (ph_has_reg_word(buf, off, len, "r11") != 0 || ph_has_reg_word(buf, off, len, "r11d") != 0 ||
+        ph_has_reg_word(buf, off, len, "r11w") != 0 || ph_has_reg_word(buf, off, len, "r11b") != 0) { return 1; }
+    return 0;
+}
+
+/* Pass 1: Basic-block local address push/pop elimination:
+ *   lea rax, [rbp - N]
+ *   sub rsp, 8
+ *   push rax
+ *   <body: no barriers, no writes/lea to [rbp - N], rsp balanced>
+ *   pop rcx
+ *   add rsp, 8
+ *   movsd qword ptr [rcx], xmm0  (or mov qword ptr [rcx], rax)
+ * -> drop the push/pop and store directly to qword ptr [rbp - N].
+ */
+unsafe function ph_opt_addr_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): i32 {
+    let buf: pointer(byte) = src.data;
+    let total: i32 = src.len;
+    let r_offs: pointer(i32) = cast(pointer(i32), 0);
+    let r_lens: pointer(i32) = cast(pointer(i32), 0);
+    let t_offs: pointer(i32) = cast(pointer(i32), 0);
+    let t_lens: pointer(i32) = cast(pointer(i32), 0);
+    let count: i32 = ph_index_lines(buf, total, address(r_offs), address(r_lens), address(t_offs), address(t_lens));
+    if (count <= 0) { return 0; }
+
+    let changed: i32 = 0;
+    let i: i32 = 0;
+    while (i < count) {
+        let o0: i32 = dereference(t_offs + i);
+        let l0: i32 = dereference(t_lens + i);
+        if (i + 5 < count &&
+            ph_starts_lit(buf, o0, l0, "lea rax, [rbp - ") != 0 &&
+            tokens::buf_eq_lit(buf, dereference(t_offs + (i + 1)), dereference(t_lens + (i + 1)), "sub rsp, 8") != 0 &&
+            tokens::buf_eq_lit(buf, dereference(t_offs + (i + 2)), dereference(t_lens + (i + 2)), "push rax") != 0) {
+            let slot_off: i32 = ph_parse_rbp_off(buf, o0 + 9, l0 - 9);
+            if (slot_off > 0) {
+                /* Scan forward inside basic block tracking extra sub/add rsp pairs. */
+                let depth: i32 = 0;
+                let j: i32 = i + 3;
+                let ok: i32 = 1;
+                let matched_j: i32 = -1;
+                while (j < count) {
+                    let oj: i32 = dereference(t_offs + j);
+                    let lj: i32 = dereference(t_lens + j);
+                    if (ph_is_barrier(buf, oj, lj) != 0) { ok = 0; break; }
+                    if (depth == 0 &&
+                        tokens::buf_eq_lit(buf, oj, lj, "pop rcx") != 0 &&
+                        j + 2 < count &&
+                        tokens::buf_eq_lit(buf, dereference(t_offs + (j + 1)), dereference(t_lens + (j + 1)), "add rsp, 8") != 0) {
+                        let o_st: i32 = dereference(t_offs + (j + 2));
+                        let l_st: i32 = dereference(t_lens + (j + 2));
+                        if (tokens::buf_eq_lit(buf, o_st, l_st, "movsd qword ptr [rcx], xmm0") != 0 ||
+                            tokens::buf_eq_lit(buf, o_st, l_st, "mov qword ptr [rcx], rax") != 0) {
+                            matched_j = j;
+                            break;
+                        }
+                        ok = 0;
+                        break;
+                    }
+                    if (ph_line_writes_rbp_off(buf, oj, lj, slot_off) != 0) { ok = 0; break; }
+                    if (tokens::buf_eq_lit(buf, oj, lj, "sub rsp, 16") != 0) {
+                        depth = depth + 16;
+                    } else {
+                        if (tokens::buf_eq_lit(buf, oj, lj, "add rsp, 16") != 0) {
+                            depth = depth - 16;
+                            if (depth < 0) { ok = 0; break; }
+                        } else {
+                            if (ph_contains_lit(buf, oj, lj, "push ") != 0 || ph_contains_lit(buf, oj, lj, "pop ") != 0) {
+                                ok = 0;
+                                break;
+                            } else {
+                                if (ph_starts_lit(buf, oj, lj, "sub rsp,") != 0 || ph_starts_lit(buf, oj, lj, "add rsp,") != 0) {
+                                    ok = 0;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    j = j + 1;
+                }
+                if (ok != 0 && matched_j > i + 3) {
+                    let k: i32 = i + 3;
+                    while (k < matched_j) {
+                        ph_emit_raw_line(dst, buf, dereference(r_offs + k), dereference(r_lens + k));
+                        k = k + 1;
+                    }
+                    let o_st2: i32 = dereference(t_offs + (matched_j + 2));
+                    let l_st2: i32 = dereference(t_lens + (matched_j + 2));
+                    if (tokens::buf_eq_lit(buf, o_st2, l_st2, "movsd qword ptr [rcx], xmm0") != 0) {
+                        asm_buf::buf_str(dst, "    movsd qword ptr [rbp - ");
+                        ph_emit_i64(dst, cast(i64, slot_off));
+                        asm_buf::buf_str(dst, "], xmm0\n");
+                    } else {
+                        asm_buf::buf_str(dst, "    mov qword ptr [rbp - ");
+                        ph_emit_i64(dst, cast(i64, slot_off));
+                        asm_buf::buf_str(dst, "], rax\n");
+                    }
+                    changed = 1;
+                    i = matched_j + 3;
+                    continue;
+                }
+            }
+        }
+        ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
+        i = i + 1;
+    }
+
+    free(cast(pointer(byte), r_offs));
+    free(cast(pointer(byte), r_lens));
+    free(cast(pointer(byte), t_offs));
+    free(cast(pointer(byte), t_lens));
+    return changed;
+}
+
+/* Pass 2: Basic-block nested FP stack temp elimination:
+ *   sub rsp, 16; movsd qword ptr [rsp], xmm0; ...; movsd xmm0, qword ptr [rsp]; add rsp, 16
+ * -> movsd xmmK, xmm0; ...; movsd xmm0, xmmK  using unused volatile xmm2..xmm5.
+ */
+unsafe function ph_opt_fp_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): i32 {
+    let buf: pointer(byte) = src.data;
+    let total: i32 = src.len;
+    let r_offs: pointer(i32) = cast(pointer(i32), 0);
+    let r_lens: pointer(i32) = cast(pointer(i32), 0);
+    let t_offs: pointer(i32) = cast(pointer(i32), 0);
+    let t_lens: pointer(i32) = cast(pointer(i32), 0);
+    let count: i32 = ph_index_lines(buf, total, address(r_offs), address(r_lens), address(t_offs), address(t_lens));
+    if (count <= 0) { return 0; }
+
+    let changed: i32 = 0;
+    let i: i32 = 0;
+    while (i < count) {
+        let o0: i32 = dereference(t_offs + i);
+        let l0: i32 = dereference(t_lens + i);
+        if (ph_is_barrier(buf, o0, l0) != 0) {
+            ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
+            i = i + 1;
+            continue;
+        }
+        /* Find end of this basic block [i, bb_end). */
+        let bb_end: i32 = i + 1;
+        while (bb_end < count && ph_is_barrier(buf, dereference(t_offs + bb_end), dereference(t_lens + bb_end)) == 0) {
+            bb_end = bb_end + 1;
+        }
+
+        /* Collect free volatile XMM regs among xmm2..xmm5 unused in this basic block. */
+        let free_xmm: i32[4];
+        let n_free: i32 = 0;
+        let xi: i32 = 0;
+        while (xi < 4) {
+            let used: i32 = 0;
+            let k: i32 = i;
+            let rname: String = ph_xmm_name_by_idx(xi);
+            while (k < bb_end) {
+                if (ph_has_reg_word(buf, dereference(t_offs + k), dereference(t_lens + k), rname) != 0) {
+                    used = 1;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (used == 0) {
+                free_xmm[n_free] = xi;
+                n_free = n_free + 1;
+            }
+            xi = xi + 1;
+        }
+
+        /* Check if this BB has a clean, balanced sequence of sub rsp, 16; movsd [rsp], xmm0 / movsd xmm0, [rsp]; add rsp, 16. */
+        let has_fp_push: i32 = 0;
+        let sp_depth: i32 = 0;
+        let max_depth: i32 = 0;
+        let bb_ok: i32 = 1;
+        let k2: i32 = i;
+        while (k2 < bb_end) {
+            let ok2: i32 = dereference(t_offs + k2);
+            let lk2: i32 = dereference(t_lens + k2);
+            if (k2 + 1 < bb_end &&
+                tokens::buf_eq_lit(buf, ok2, lk2, "sub rsp, 16") != 0 &&
+                tokens::buf_eq_lit(buf, dereference(t_offs + (k2 + 1)), dereference(t_lens + (k2 + 1)), "movsd qword ptr [rsp], xmm0") != 0) {
+                sp_depth = sp_depth + 1;
+                if (sp_depth > max_depth) { max_depth = sp_depth; }
+                has_fp_push = 1;
+                k2 = k2 + 2;
+                continue;
+            }
+            if (k2 + 1 < bb_end &&
+                tokens::buf_eq_lit(buf, ok2, lk2, "movsd xmm0, qword ptr [rsp]") != 0 &&
+                tokens::buf_eq_lit(buf, dereference(t_offs + (k2 + 1)), dereference(t_lens + (k2 + 1)), "add rsp, 16") != 0) {
+                sp_depth = sp_depth - 1;
+                if (sp_depth < 0) { bb_ok = 0; break; }
+                k2 = k2 + 2;
+                continue;
+            }
+            if (ph_contains_lit(buf, ok2, lk2, "rsp") != 0) {
+                bb_ok = 0;
+                break;
+            }
+            k2 = k2 + 1;
+        }
+        if (sp_depth != 0) { bb_ok = 0; }
+
+        if (has_fp_push != 0 && bb_ok != 0 && max_depth > 0 && max_depth <= n_free) {
+            let cur_depth: i32 = 0;
+            let k3: i32 = i;
+            while (k3 < bb_end) {
+                let ok3: i32 = dereference(t_offs + k3);
+                let lk3: i32 = dereference(t_lens + k3);
+                if (k3 + 1 < bb_end &&
+                    tokens::buf_eq_lit(buf, ok3, lk3, "sub rsp, 16") != 0 &&
+                    tokens::buf_eq_lit(buf, dereference(t_offs + (k3 + 1)), dereference(t_lens + (k3 + 1)), "movsd qword ptr [rsp], xmm0") != 0) {
+                    let rname_p: String = ph_xmm_name_by_idx(free_xmm[cur_depth]);
+                    asm_buf::buf_str(dst, "    movsd ");
+                    asm_buf::buf_str(dst, rname_p);
+                    asm_buf::buf_str(dst, ", xmm0\n");
+                    cur_depth = cur_depth + 1;
+                    changed = 1;
+                    k3 = k3 + 2;
+                    continue;
+                }
+                if (k3 + 1 < bb_end &&
+                    tokens::buf_eq_lit(buf, ok3, lk3, "movsd xmm0, qword ptr [rsp]") != 0 &&
+                    tokens::buf_eq_lit(buf, dereference(t_offs + (k3 + 1)), dereference(t_lens + (k3 + 1)), "add rsp, 16") != 0) {
+                    cur_depth = cur_depth - 1;
+                    let rname_q: String = ph_xmm_name_by_idx(free_xmm[cur_depth]);
+                    asm_buf::buf_str(dst, "    movsd xmm0, ");
+                    asm_buf::buf_str(dst, rname_q);
+                    asm_buf::buf_ch(dst, 10);
+                    changed = 1;
+                    k3 = k3 + 2;
+                    continue;
+                }
+                ph_emit_raw_line(dst, buf, dereference(r_offs + k3), dereference(r_lens + k3));
+                k3 = k3 + 1;
+            }
+        } else {
+            let k4: i32 = i;
+            while (k4 < bb_end) {
+                ph_emit_raw_line(dst, buf, dereference(r_offs + k4), dereference(r_lens + k4));
+                k4 = k4 + 1;
+            }
+        }
+        i = bb_end;
+    }
+
+    free(cast(pointer(byte), r_offs));
+    free(cast(pointer(byte), r_lens));
+    free(cast(pointer(byte), t_offs));
+    free(cast(pointer(byte), t_lens));
+    return changed;
+}
+
+/* Pass 3: Leaf-function scalar register promotion (CM-19 S1).
+ * For any PROC ... ENDP with no call/lock/fence/rep/div/idiv/syscall/int:
+ *   - Promote safe 8-byte aligned [rbp - N] scalar slots that are never address-taken
+ *     to unused volatile GPRs (r8..r11) or XMMs (xmm2..xmm5).
+ *   - Zero prologue/epilogue edits required on both Win64 and SysV ABI.
+ */
+unsafe function ph_find_or_add_slot(offs: pointer(i32), kinds: pointer(i32), counts: pointer(i32),
+                                    nslots_ptr: pointer(i32), max_slots: i32, off_val: i32): i32 {
+    let n: i32 = dereference(nslots_ptr);
+    let i: i32 = 0;
+    while (i < n) {
+        if (dereference(offs + i) == off_val) { return i; }
+        i = i + 1;
+    }
+    if (n >= max_slots) { return -1; }
+    dereference(offs + n) = off_val;
+    dereference(kinds + n) = 0; /* bit 1 = gpr, bit 2 = xmm, bit 4 = bad */
+    dereference(counts + n) = 0;
+    dereference(nslots_ptr) = n + 1;
+    return n;
+}
+
+/* Emit line replacing every exact "qword ptr [rbp - N]" whose slot has reg_idx >= 0. */
+unsafe function ph_emit_line_with_slot_regs(dst: pointer(asm_buf::AsmBuf), buf: pointer(byte),
+                                            off: i32, len: i32,
+                                            slot_offs: pointer(i32), slot_reg_kind: pointer(i32),
+                                            slot_reg_idx: pointer(i32), nslots: i32): i32 {
+    let p: i32 = 0;
+    let did: i32 = 0;
+    let needle: String = "qword ptr [rbp - ";
+    let nlen: i32 = stdio::str_len(needle);
+    while (p < len) {
+        if (p + nlen < len && tokens::buf_eq_lit(buf, off + p, nlen, needle) != 0) {
+            let q: i32 = p + nlen;
+            while (q < len && cast(i32, dereference(buf + (off + q))) != 93) { q = q + 1; }
+            if (q < len) {
+                let sv: i32 = ph_parse_rbp_off(buf, off + p + 10, (q - p) - 9);
+                let matched_idx: i32 = -1;
+                if (sv > 0) {
+                    let si: i32 = 0;
+                    while (si < nslots) {
+                        if (dereference(slot_offs + si) == sv && dereference(slot_reg_idx + si) >= 0) {
+                            matched_idx = si;
+                            break;
+                        }
+                        si = si + 1;
+                    }
+                }
+                if (matched_idx >= 0) {
+                    if (dereference(slot_reg_kind + matched_idx) == 1) {
+                        asm_buf::buf_str(dst, ph_gpr_name_by_idx(dereference(slot_reg_idx + matched_idx)));
+                    } else {
+                        asm_buf::buf_str(dst, ph_xmm_name_by_idx(dereference(slot_reg_idx + matched_idx)));
+                    }
+                    p = q + 1;
+                    did = 1;
+                    continue;
+                }
+            }
+        }
+        asm_buf::buf_ch(dst, cast(i32, dereference(buf + (off + p))));
+        p = p + 1;
+    }
+    asm_buf::buf_ch(dst, 10);
+    return did;
+}
+
+unsafe function ph_opt_leaf_regs(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): i32 {
+    let buf: pointer(byte) = src.data;
+    let total: i32 = src.len;
+    let r_offs: pointer(i32) = cast(pointer(i32), 0);
+    let r_lens: pointer(i32) = cast(pointer(i32), 0);
+    let t_offs: pointer(i32) = cast(pointer(i32), 0);
+    let t_lens: pointer(i32) = cast(pointer(i32), 0);
+    let count: i32 = ph_index_lines(buf, total, address(r_offs), address(r_lens), address(t_offs), address(t_lens));
+    if (count <= 0) { return 0; }
+
+    let changed: i32 = 0;
+    let i: i32 = 0;
+    while (i < count) {
+        let o0: i32 = dereference(t_offs + i);
+        let l0: i32 = dereference(t_lens + i);
+        if (ph_contains_lit(buf, o0, l0, " PROC") == 0) {
+            ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
+            i = i + 1;
+            continue;
+        }
+        /* Find matching ENDP */
+        let pe: i32 = i + 1;
+        while (pe < count && ph_contains_lit(buf, dereference(t_offs + pe), dereference(t_lens + pe), " ENDP") == 0) {
+            pe = pe + 1;
+        }
+        if (pe >= count) {
+            ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
+            i = i + 1;
+            continue;
+        }
+
+        /* Check pure leaf eligibility & used volatile regs */
+        let is_leaf: i32 = 1;
+        let gpr_used: i32[4];
+        let xmm_used: i32[4];
+        let u: i32 = 0;
+        while (u < 4) { gpr_used[u] = 0; xmm_used[u] = 0; u = u + 1; }
+
+        let slot_offs: i32[32];
+        let slot_kinds: i32[32];
+        let slot_counts: i32[32];
+        let nslots: i32 = 0;
+
+        /* Detect simple loop line range for priority boost */
+        let has_loop: i32 = 0;
+        let loop_start: i32 = -1;
+        let loop_end: i32 = -1;
+        let k: i32 = i + 1;
+        while (k < pe) {
+            let ok: i32 = dereference(t_offs + k);
+            let lk: i32 = dereference(t_lens + k);
+            if (ph_starts_lit(buf, ok, lk, "call ") != 0 ||
+                ph_starts_lit(buf, ok, lk, "lock ") != 0 ||
+                ph_starts_lit(buf, ok, lk, "mfence") != 0 ||
+                ph_starts_lit(buf, ok, lk, "lfence") != 0 ||
+                ph_starts_lit(buf, ok, lk, "sfence") != 0 ||
+                ph_starts_lit(buf, ok, lk, "rep ") != 0 ||
+                ph_starts_lit(buf, ok, lk, "div ") != 0 ||
+                ph_starts_lit(buf, ok, lk, "idiv ") != 0 ||
+                ph_starts_lit(buf, ok, lk, "syscall") != 0 ||
+                ph_starts_lit(buf, ok, lk, "int ") != 0 ||
+                ph_starts_lit(buf, ok, lk, "push rbx") != 0 ||
+                ph_contains_lit(buf, ok, lk, "lea ") != 0 && ph_contains_lit(buf, ok, lk, "[rbp - ") != 0) {
+                is_leaf = 0;
+                break;
+            }
+            let ridx: i32 = 0;
+            while (ridx < 4) {
+                if (ph_line_uses_gpr_idx(buf, ok, lk, ridx) != 0) { gpr_used[ridx] = 1; }
+                if (ph_has_reg_word(buf, ok, lk, ph_xmm_name_by_idx(ridx)) != 0) { xmm_used[ridx] = 1; }
+                ridx = ridx + 1;
+            }
+            if (ph_starts_lit(buf, ok, lk, "jmp __L") != 0) {
+                /* Look for matching label earlier in proc */
+                let lbl_off: i32 = ok + 4;
+                let lbl_len: i32 = lk - 4;
+                let m: i32 = i + 1;
+                while (m < k) {
+                    let om: i32 = dereference(t_offs + m);
+                    let lm: i32 = dereference(t_lens + m);
+                    if (lm == lbl_len + 1 &&
+                        cast(i32, dereference(buf + (om + lm - 1))) == 58 &&
+                        ph_span_eq(buf, om, lbl_len, lbl_off, lbl_len) != 0) {
+                        if (has_loop == 0) {
+                            has_loop = 1;
+                            loop_start = m;
+                            loop_end = k;
+                        } else {
+                            if (m < loop_start) { loop_start = m; }
+                            if (k > loop_end) { loop_end = k; }
+                        }
+                        break;
+                    }
+                    m = m + 1;
+                }
+            }
+            k = k + 1;
+        }
+
+        if (is_leaf != 0) {
+            k = i + 1;
+            while (k < pe) {
+                let ok2: i32 = dereference(t_offs + k);
+                let lk2: i32 = dereference(t_lens + k);
+                if (ph_contains_lit(buf, ok2, lk2, "[rbp - ") != 0) {
+                    let weight: i32 = 1;
+                    if (has_loop != 0 && k >= loop_start && k <= loop_end) { weight = 100; }
+                    let kind_bit: i32 = 4; /* default bad */
+                    if (ph_starts_lit(buf, ok2, lk2, "movsd ") != 0 ||
+                        ph_starts_lit(buf, ok2, lk2, "addsd ") != 0 ||
+                        ph_starts_lit(buf, ok2, lk2, "subsd ") != 0 ||
+                        ph_starts_lit(buf, ok2, lk2, "mulsd ") != 0 ||
+                        ph_starts_lit(buf, ok2, lk2, "divsd ") != 0) {
+                        kind_bit = 2;
+                    } else {
+                        if (ph_starts_lit(buf, ok2, lk2, "mov ") != 0 ||
+                            ph_starts_lit(buf, ok2, lk2, "cmp ") != 0 ||
+                            ph_starts_lit(buf, ok2, lk2, "add ") != 0 ||
+                            ph_starts_lit(buf, ok2, lk2, "sub ") != 0) {
+                            kind_bit = 1;
+                        }
+                    }
+                    let scan: i32 = 0;
+                    let saw_qword: i32 = 0;
+                    while (scan < lk2) {
+                        if (scan + 6 < lk2 && tokens::buf_eq_lit(buf, ok2 + scan, 7, "[rbp - ") != 0) {
+                            let e_br: i32 = scan + 7;
+                            while (e_br < lk2 && cast(i32, dereference(buf + (ok2 + e_br))) != 93) { e_br = e_br + 1; }
+                            if (e_br < lk2) {
+                                let sv2: i32 = ph_parse_rbp_off(buf, ok2 + scan, (e_br - scan) + 1);
+                                if (sv2 > 0) {
+                                    let si2: i32 = ph_find_or_add_slot(address(slot_offs[0]), address(slot_kinds[0]),
+                                                                       address(slot_counts[0]), address(nslots), 32, sv2);
+                                    if (si2 >= 0) {
+                                        if (scan >= 10 && tokens::buf_eq_lit(buf, ok2 + scan - 10, 10, "qword ptr ") != 0) {
+                                            slot_kinds[si2] = slot_kinds[si2] | kind_bit;
+                                            slot_counts[si2] = slot_counts[si2] + weight;
+                                            saw_qword = 1;
+                                        } else {
+                                            slot_kinds[si2] = slot_kinds[si2] | 4;
+                                        }
+                                    }
+                                }
+                            }
+                            scan = e_br + 1;
+                            continue;
+                        }
+                        scan = scan + 1;
+                    }
+                    if (saw_qword == 0 && kind_bit != 4) {
+                        /* non-qword [rbp - N] handled above via bit 4 */
+                    }
+                }
+                k = k + 1;
+            }
+        }
+
+        /* Assign unused volatile regs greedily by weight descending. */
+        let slot_reg_kind: i32[32];
+        let slot_reg_idx: i32[32];
+        let si3: i32 = 0;
+        while (si3 < 32) { slot_reg_kind[si3] = 0; slot_reg_idx[si3] = -1; si3 = si3 + 1; }
+
+        let any_assigned: i32 = 0;
+        if (is_leaf != 0 && nslots > 0) {
+            /* Assign GPRs r8..r11 */
+            let g: i32 = 0;
+            while (g < 4) {
+                if (gpr_used[g] == 0) {
+                    let best: i32 = -1;
+                    let best_w: i32 = 0;
+                    let s: i32 = 0;
+                    while (s < nslots) {
+                        if (slot_kinds[s] == 1 && slot_reg_idx[s] < 0 && slot_counts[s] > best_w) {
+                            best = s;
+                            best_w = slot_counts[s];
+                        }
+                        s = s + 1;
+                    }
+                    if (best < 0) { break; }
+                    slot_reg_kind[best] = 1;
+                    slot_reg_idx[best] = g;
+                    any_assigned = 1;
+                }
+                g = g + 1;
+            }
+            /* Assign XMMs xmm2..xmm5 */
+            let x: i32 = 0;
+            while (x < 4) {
+                if (xmm_used[x] == 0) {
+                    let best_x: i32 = -1;
+                    let best_xw: i32 = 0;
+                    let sx: i32 = 0;
+                    while (sx < nslots) {
+                        if (slot_kinds[sx] == 2 && slot_reg_idx[sx] < 0 && slot_counts[sx] > best_xw) {
+                            best_x = sx;
+                            best_xw = slot_counts[sx];
+                        }
+                        sx = sx + 1;
+                    }
+                    if (best_x < 0) { break; }
+                    slot_reg_kind[best_x] = 2;
+                    slot_reg_idx[best_x] = x;
+                    any_assigned = 1;
+                }
+                x = x + 1;
+            }
+        }
+
+        ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
+        let em: i32 = i + 1;
+        while (em < pe) {
+            if (any_assigned != 0) {
+                let d: i32 = ph_emit_line_with_slot_regs(dst, buf, dereference(r_offs + em), dereference(r_lens + em),
+                                                         address(slot_offs[0]), address(slot_reg_kind[0]),
+                                                         address(slot_reg_idx[0]), nslots);
+                if (d != 0) { changed = 1; }
+            } else {
+                ph_emit_raw_line(dst, buf, dereference(r_offs + em), dereference(r_lens + em));
+            }
+            em = em + 1;
+        }
+        ph_emit_raw_line(dst, buf, dereference(r_offs + pe), dereference(r_lens + pe));
+        i = pe + 1;
+    }
+
+    free(cast(pointer(byte), r_offs));
+    free(cast(pointer(byte), r_lens));
+    free(cast(pointer(byte), t_offs));
+    free(cast(pointer(byte), t_lens));
+    return changed;
+}
+
+/* Optimize canonical MASM .code buffer into dst (peephole + stack temps + leaf reg cache). */
 public unsafe function optimize_masm(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): void {
     let cur: asm_buf::AsmBuf;
     asm_buf::asm_buf_init(address(cur));
     asm_buf::buf_span(address(cur), src.data, 0, src.len);
 
+    /* Phase 1: Initial peephole fixed point (up to 4 passes). */
     let pass: i32 = 0;
     while (pass < 4) {
         let nxt: asm_buf::AsmBuf;
@@ -712,6 +1497,49 @@ public unsafe function optimize_masm(src: pointer(asm_buf::AsmBuf), dst: pointer
         cur.cap = nxt.cap;
         if (ch == 0) { break; }
         pass = pass + 1;
+    }
+
+    /* Phase 2: Basic-block local address push/pop elimination. */
+    let nxt_a: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(nxt_a));
+    let ch_a: i32 = ph_opt_addr_temps(address(cur), address(nxt_a));
+    asm_buf::asm_buf_free(address(cur));
+    cur.data = nxt_a.data;
+    cur.len = nxt_a.len;
+    cur.cap = nxt_a.cap;
+
+    /* Phase 3: Basic-block nested FP stack temp elimination -> volatile xmm2..xmm5. */
+    let nxt_f: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(nxt_f));
+    let ch_f: i32 = ph_opt_fp_temps(address(cur), address(nxt_f));
+    asm_buf::asm_buf_free(address(cur));
+    cur.data = nxt_f.data;
+    cur.len = nxt_f.len;
+    cur.cap = nxt_f.cap;
+
+    /* Phase 4: Pure leaf function scalar register promotion -> unused r8..r11 / xmm2..xmm5. */
+    let nxt_r: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(nxt_r));
+    let ch_r: i32 = ph_opt_leaf_regs(address(cur), address(nxt_r));
+    asm_buf::asm_buf_free(address(cur));
+    cur.data = nxt_r.data;
+    cur.len = nxt_r.len;
+    cur.cap = nxt_r.cap;
+
+    /* Phase 5: Cleanup peephole pass (folds newly exposed self-copies & mov/movsd chains). */
+    if (ch_a != 0 || ch_f != 0 || ch_r != 0) {
+        let p2: i32 = 0;
+        while (p2 < 2) {
+            let nxt2: asm_buf::AsmBuf;
+            asm_buf::asm_buf_init(address(nxt2));
+            let ch2: i32 = ph_run_pass(address(cur), address(nxt2));
+            asm_buf::asm_buf_free(address(cur));
+            cur.data = nxt2.data;
+            cur.len = nxt2.len;
+            cur.cap = nxt2.cap;
+            if (ch2 == 0) { break; }
+            p2 = p2 + 1;
+        }
     }
 
     asm_buf::buf_span(dst, cur.data, 0, cur.len);

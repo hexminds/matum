@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 315 张：Confirmed 18、Done 268、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 316 张：Confirmed 18、Done 269、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（268）
+### Done（269）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -301,6 +301,7 @@
 | TC-0313 | 修复 BUG-152：L2 清单模式支持文件级 use ... as alias 模块别名解析 | L2 | 2026-12-31T17:56:00+08:00 | [TC-0313-fix-bug152-l2-use-as-alias.md](TC-0313-fix-bug152-l2-use-as-alias.md) |
 | TC-0314 | CM-18 第一切片：L2 -O1 局部窥孔优化模块（asm_peephole.mtm） | L2 | 2026-12-31T18:10:00+08:00 | [TC-0314-cm18-l2-asm-peephole.md](TC-0314-cm18-l2-asm-peephole.md) |
 | TC-0315 | CM-18 第二切片：L2 -O1 2 的幂强度削减与 rep movsb/stosb 宽拷贝 | L2 | 2026-12-31T18:25:00+08:00 | [TC-0315-cm18-s2-strength-reduction-wide-copy.md](TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
+| TC-0316 | CM-19 第一切片：L2 -O1 FP 栈操作数消除与纯叶子函数标量寄存器缓存 | L2 | 2026-12-31T18:40:00+08:00 | [TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md](TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md) |
 
 ### Completed（2）
 

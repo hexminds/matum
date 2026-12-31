@@ -1370,6 +1370,79 @@ def main() -> int:
             add_check("compiler_pkg/cm18_s2_strength_reduce", "run", "exit=42,no_div_imul,deterministic", detail_s2, ok_s2, str(cm18s2_src))
         finally:
             tr.remove_path_safe(cm18s2_dir)
+
+        # 26. CM-19 S1: L2 -O1 FP stack temp elimination & leaf-loop scalar register cache
+        cm19_dir = root / "build" / "_cp_cm19_s1"
+        cm19_dir.mkdir(parents=True, exist_ok=True)
+        cm19_src = cm19_dir / "main.mtm"
+        cm19_asm0 = cm19_dir / "out_o0.asm"
+        cm19_asm1a = cm19_dir / "out_o1a.asm"
+        cm19_asm1b = cm19_dir / "out_o1b.asm"
+        cm19_exe0 = cm19_dir / f"out_o0{exe_ext}"
+        cm19_exe1 = cm19_dir / f"out_o1{exe_ext}"
+        try:
+            cm19_src.write_text(
+                "function leaf_loop(n: i64): i64 {\n"
+                "    let acc: i64 = 0;\n"
+                "    let fsum: f64 = 0.0;\n"
+                "    let one: f64 = 1.0;\n"
+                "    let two: f64 = 2.0;\n"
+                "    let i: i64 = 0;\n"
+                "    while (i < n) {\n"
+                "        let fi: f64 = i;\n"
+                "        let t: f64 = fi * 0.25;\n"
+                "        fsum = fsum + two / (one + t * t);\n"
+                "        acc = acc + i;\n"
+                "        i = i + 1;\n"
+                "    }\n"
+                "    return acc + to_i64(fsum);\n"
+                "}\n"
+                "unsafe function add_via_ptr(p: pointer(i64), v: i64): void {\n"
+                "    dereference(p) = dereference(p) + v;\n"
+                "}\n"
+                "function main(): int {\n"
+                "    let r: i64 = leaf_loop(10);\n"
+                "    let x: i64 = 0;\n"
+                "    unsafe { add_via_ptr(address(x), 7); }\n"
+                "    if (r == 55 && x == 7) { return 42; }\n"
+                "    return 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            rc_c0, out_c0 = run_s([str(out_exe), "-O0", "-S", str(cm19_asm0), str(cm19_src)])
+            rc_c1a, out_c1a = run_s([str(out_exe), "-O1", "-S", str(cm19_asm1a), str(cm19_src)])
+            rc_c1b, out_c1b = run_s([str(out_exe), "-O1", "-S", str(cm19_asm1b), str(cm19_src)])
+            rc_cb0, out_cb0 = run_s([str(out_exe), "-O0", "-o", str(cm19_exe0), str(cm19_src)])
+            rc_cb1, out_cb1 = run_s([str(out_exe), "-O1", "-o", str(cm19_exe1), str(cm19_src)])
+            ok_19 = (rc_c0 == 0 and rc_c1a == 0 and rc_c1b == 0 and rc_cb0 == 0 and rc_cb1 == 0)
+            detail_19 = ""
+            if not ok_19:
+                detail_19 = f"rc=({rc_c0},{rc_c1a},{rc_c1b},{rc_cb0},{rc_cb1}) {out_c1a.strip()} {out_cb1.strip()}"
+            else:
+                a0 = cm19_asm0.read_text(encoding="utf-8", errors="replace")
+                a1a = cm19_asm1a.read_text(encoding="utf-8", errors="replace")
+                a1b = cm19_asm1b.read_text(encoding="utf-8", errors="replace")
+                rc_r0, _ = run_s([str(cm19_exe0)])
+                rc_r1, _ = run_s([str(cm19_exe1)])
+                det_ok = (a1a == a1b)
+                f_start = a1a.find("leaf_loop PROC")
+                f_end = a1a.find("leaf_loop ENDP", f_start) if f_start >= 0 else -1
+                f_body = a1a[f_start:f_end] if (f_start >= 0 and f_end > f_start) else ""
+                l_start = f_body.find("__L1:")
+                l_end = f_body.find("jmp __L1", l_start) if l_start >= 0 else -1
+                l_body = f_body[l_start:l_end] if (l_start >= 0 and l_end > l_start) else f_body
+                no_fp_push = (len(l_body) > 0 and "sub rsp, 16" not in l_body)
+                no_addr_push = (len(l_body) > 0 and "push rax" not in l_body)
+                has_reg_cache = ("r8" in l_body and "r9" in l_body and "xmm2" in l_body)
+                smaller = (len(a1a.splitlines()) < len(a0.splitlines()))
+                ok_19 = (rc_r0 == 42 and rc_r1 == 42 and det_ok and no_fp_push and no_addr_push and has_reg_cache and smaller)
+                detail_19 = (
+                    f"exit=({rc_r0},{rc_r1}) lines=({len(a0.splitlines())}->{len(a1a.splitlines())}) "
+                    f"det={det_ok} no_fp_push={no_fp_push} no_addr_push={no_addr_push} reg_cache={has_reg_cache}"
+                )
+            add_check("compiler_pkg/cm19_s1_leaf_loop_opt", "run", "exit=42,reg_cache,deterministic", detail_19, ok_19, str(cm19_src))
+        finally:
+            tr.remove_path_safe(cm19_dir)
     else:
         for skipped_name, skipped_type, skipped_exp in [
             ("compiler_pkg/parse_hello", "run", "ok"),
@@ -1401,6 +1474,7 @@ def main() -> int:
             ("compiler_pkg/bug152_use_as_same_name", "run", "exit=42"),
             ("compiler_pkg/cm18_o1_peephole", "run", "exit=42,smaller,deterministic"),
             ("compiler_pkg/cm18_s2_strength_reduce", "run", "exit=42,no_div_imul,deterministic"),
+            ("compiler_pkg/cm19_s1_leaf_loop_opt", "run", "exit=42,reg_cache,deterministic"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 
