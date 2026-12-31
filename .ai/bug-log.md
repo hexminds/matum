@@ -2213,3 +2213,13 @@
   1. 在 `CodegenCtx` 增设 `ext_decl_ret_elem_size` / `ext_decl_ret_ptr_depth` 并在 `AST_EXTERN_DECL` 登记，在 `expr_pointee_base_size`（及 `expr_ptr_depth`）的 `AST_CALL` 分支补查 `ext_decl_*`；
   2. 无注解 `let`（`np.type_tok < 0 && np.elem_tok < 0`）若初值 `np.a >= 0` 且 `expr_ptr_depth(cg, np.a) > 0`，同步推导 `ptr_depth` 与 `elem_sz`。
 - **关联**：`atalanta/kernel/kernel.mtm`、T0 优先级 1（`CM-22` 写宽核查）
+
+### BUG-160 L2 `add_extern_unique_mod` 未归一化负 `mod_idx` 导致重复发射 `EXTERN <name>:PROC`
+- **状态**：Fixed
+- **发现时间**：2027-01-01
+- **现象**：`BUG-159` 复现中发现，同一文件声明 `extern function get_u8_ptr(): pointer(u8);` 并多次调用时，汇编顶部重复输出两条 `EXTERN get_u8_ptr:PROC`。
+- **位置**：`compiler/src/codegen_x64.mtm:9871-9889`（`add_extern_unique_mod`）、`L10597`（`add_extern_unique` 传入 `-1`）、`L8015`（无限定调用点传入 `ALIAS_NONE() = -2`）。
+- **根因**：去重比较 `dereference(cg.ext_mods + i) == mod_idx` 区分了 `-1` 与 `-2`，但发射阶段（`L10695`）对所有 `em < 0` 等价处理，导致同一无限定 `extern` 符号入表两次并重复输出。
+- **修法**：在 `add_extern_unique_mod` 入口增加 `if (mod_idx < 0) { mod_idx = -1; }`；在 `tests/compiler_pkg/test.py` 新增 `compiler_pkg/bug160_extern_decl_dedup` 断言 `EXTERN get_u8_ptr:PROC` 仅出现 1 次。
+- **验证**：`python tools/verify.py --bootstrap` — L2 28 模块固定点一致（`SHA256: 1F47EA9FF02F810A36446BE91922C2195D81B1246B087521AF09F8CD8DEE0B54`）、`compiler_pkg 43/43`、总计 `59/60` 套件 `1135/1142`（`git 1/8` 为既有 MSYS2 环境限制）。
+- **关联**：`BUG-159`、`TC-0342`

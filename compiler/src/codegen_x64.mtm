@@ -9870,6 +9870,7 @@ unsafe function is_defined_func(cg: pointer(codegen_ctx::CodegenCtx), off: i32, 
 
 unsafe function add_extern_unique_mod(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32, mod_idx: i32): void {
     if (len <= 0) { return; }
+    if (mod_idx < 0) { mod_idx = -1; }
     if (is_builtin_extern(cg, off, len, cg.is_lib)) { return; }
     if (mod_idx < 0 && is_defined_func(cg, off, len)) { return; }
     let i: i32 = 0;

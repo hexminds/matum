@@ -1559,6 +1559,15 @@ def main() -> int:
                     ok_159,
                     str(bug159_src),
                 )
+                n_ext_u8 = asm_159.count("EXTERN get_u8_ptr:PROC")
+                add_check(
+                    "compiler_pkg/bug160_extern_decl_dedup",
+                    "run",
+                    "1x EXTERN get_u8_ptr:PROC",
+                    f"count={n_ext_u8}",
+                    n_ext_u8 == 1,
+                    str(bug159_src),
+                )
         finally:
             tr.remove_path_safe(bug159_dir)
     else:
@@ -1595,6 +1604,7 @@ def main() -> int:
             ("compiler_pkg/cm19_s1_leaf_loop_opt", "run", "exit=42,reg_cache,deterministic"),
             ("compiler_pkg/cm19_s2_callee_saved_xmm", "run", "exit=42,xmm6_saved,no_rbp_loop"),
             ("compiler_pkg/bug159_u8_ptr_store_width", "run", "3x byte,1x word,0x qword"),
+            ("compiler_pkg/bug160_extern_decl_dedup", "run", "1x EXTERN get_u8_ptr:PROC"),
         ]:
             add_check(skipped_name, skipped_type, skipped_exp, "skipped", False, "")
 
