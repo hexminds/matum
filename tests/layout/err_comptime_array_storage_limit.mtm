@@ -1,0 +1,8 @@
+let TOO_BIG: u64[8193] = comptime {
+    let out: u64[8193];
+    return out;
+};
+
+function main(): i32 {
+    return 0;
+}

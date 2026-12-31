@@ -1,0 +1,9 @@
+let BAD_LEN: u64[4] = comptime {
+    let out: u64[2];
+    out[0] = 1;
+    return out;
+};
+
+function main(): i32 {
+    return 0;
+}

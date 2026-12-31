@@ -154,6 +154,7 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
     }
 
     let in_default_data: i32 = 1;
+    let in_default_rodata: i32 = 0;
     let cur_sec_off: i32 = -1;
     let cur_sec_len: i32 = 0;
 
@@ -163,6 +164,7 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
         let gso: i32 = dereference(cg.glob_sec_off + g);
         let gsl: i32 = dereference(cg.glob_sec_len + g);
         let ginit: i32 = dereference(cg.glob_has_init + g);
+        let gro: i32 = dereference(cg.glob_is_rodata + g);
         if (gsl > 0) {
             let same_sec: i32 = 0;
             if (cur_sec_len > 0 && cd_span_eq(cg.src, cur_sec_off, cur_sec_len, gso, gsl) != 0) {
@@ -176,11 +178,22 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
                 cur_sec_off = gso;
                 cur_sec_len = gsl;
                 in_default_data = 0;
+                in_default_rodata = 0;
+            }
+        } elseif (gro != 0) {
+            if (in_default_rodata == 0) {
+                asm_buf::buf_ch(ab, 10);
+                codegen_target::emit_section_rodata(ab, is_posix);
+                in_default_rodata = 1;
+                in_default_data = 0;
+                cur_sec_off = -1;
+                cur_sec_len = 0;
             }
         } elseif (in_default_data == 0) {
             asm_buf::buf_ch(ab, 10);
             codegen_target::emit_section_data(ab, is_posix);
             in_default_data = 1;
+            in_default_rodata = 0;
             cur_sec_off = -1;
             cur_sec_len = 0;
         }
@@ -210,14 +223,29 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
             codegen_abi::cfg_ab_int(ab, cast(i64, bsz));
             codegen_target::emit_dup_uninit_suffix(ab, is_posix);
         } elseif (dereference(cg.glob_is_arr + g) != 0) {
-            let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
-            if (dereference(cg.glob_ptr_depth + g) > 0) {
-                total_b = 8 * dereference(cg.glob_arr_lens + g);
+            let ia_len: i32 = dereference(cg.glob_init_arr_len + g);
+            if (ia_len > 0) {
+                let ia_off: i32 = dereference(cg.glob_init_arr_off + g);
+                let esz: i32 = dereference(cg.glob_elem_sizes + g);
+                if (esz != 1 && esz != 2 && esz != 4 && esz != 8) { esz = 8; }
+                asm_buf::buf_str(ab, ":\n");
+                let k: i32 = 0;
+                while (k < ia_len) {
+                    codegen_target::emit_data_int_prefix(ab, esz, is_posix);
+                    codegen_abi::cfg_ab_int(ab, dereference(cg.ct_arr_pool + ia_off + k));
+                    asm_buf::buf_ch(ab, 10);
+                    k = k + 1;
+                }
+            } else {
+                let total_b: i32 = dereference(cg.glob_elem_sizes + g) * dereference(cg.glob_arr_lens + g);
+                if (dereference(cg.glob_ptr_depth + g) > 0) {
+                    total_b = 8 * dereference(cg.glob_arr_lens + g);
+                }
+                if (total_b < 1) { total_b = 8; }
+                codegen_target::emit_dup_zero_prefix(ab, is_posix);
+                codegen_abi::cfg_ab_int(ab, cast(i64, total_b));
+                codegen_target::emit_dup_zero_suffix(ab, is_posix);
             }
-            if (total_b < 1) { total_b = 8; }
-            codegen_target::emit_dup_zero_prefix(ab, is_posix);
-            codegen_abi::cfg_ab_int(ab, cast(i64, total_b));
-            codegen_target::emit_dup_zero_suffix(ab, is_posix);
         } elseif (codegen_types::cty_is_128(dereference(cg.glob_type + g)) != 0) {
             codegen_target::emit_dq_prefix(ab, is_posix);
             codegen_abi::cfg_ab_int(ab, dereference(cg.glob_inits + g));

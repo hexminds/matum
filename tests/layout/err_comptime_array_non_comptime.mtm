@@ -1,0 +1,5 @@
+let NOT_CT: u64[2] = 123;
+
+function main(): i32 {
+    return 0;
+}

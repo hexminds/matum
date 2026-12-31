@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.39
+version: 0.40
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -38,7 +38,7 @@ source_of_truth: false
 | P2 | **CM-18** | L2-opt-b：L2 局部窥孔与强度削减（冗余栈搬运/自拷贝、`cmp x, 0`→`test x, x`、2 的幂乘除改移位、宽拷贝） | CM-17, CM-11 | **Done**（2026-12-31，S1 + S2：`asm_peephole.mtm` 基本块窥孔 + 2 的幂乘除模强度削减 + `BUG-153` 32 位零扩展修复 + `codegen_target.mtm` `HeapReAlloc`/`FindNextFileA` 宽拷贝） | [TC-0314](../../.ai/task-cards/TC-0314-cm18-l2-asm-peephole.md)、[TC-0315](../../.ai/task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
 | P2 | **CM-19** | L2-opt-c：L2 标量寄存器缓存与热循环优化（消除 `push/pop` 与冗余 `[rbp - N]` 往返） | CM-18 | **Done**（2026-12-31，S1 + S2：基本块栈暂存/嵌套 FP 栈消除 + 纯叶子函数 `r8`～`r11`/`xmm2`～`xmm13` 按需保存恢复 + `Rule 14` 冗余 `movsd` 折叠；`benchmarks/pi` 确认热循环零栈槽访问后已受串行 `divsd`→`addsd` 延迟链限制，`l2_stage3 -O1` `959.98ms` vs `-O0` `1384.42ms`，进一步追平 C/Rust 需多累加器/展开或 `CM-16` SIMD） | [TC-0316](../../.ai/task-cards/TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md)、[TC-0317](../../.ai/task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) |
 | P2 | **CM-20** | L2-opt-d：评估 L2 是否引入独立轻量 IR / SSA 层（与 C11 `src/ir/ssa.c` 能力对齐决策） | CM-11, CM-12, ADR 批准 | **Done**（2026-12-31，`ADR-0073` Accepted：现行 Option A AST 直降 + `asm_peephole.mtm`，Option B 轻量 TAC/SSA 触发式延后；已同步 `05-high-level-design.md` §3） | [ADR-0073](../adr/0073-l2-ir-and-ssa-strategy.md) |
-| P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | In Progress（`ADR-0075` Accepted；S1 `TC-0341` + S2 `TC-0343` Done；S3 **Atalanta T0 提前**） | [ADR-0075](../adr/0075-restricted-comptime-and-static-assert.md)、[TC-0341](../../.ai/task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md)、[TC-0343](../../.ai/task-cards/TC-0343-cm13-s2-scalar-comptime.md) |
+| P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | **Done**（`ADR-0075` Accepted；S1 `TC-0341` + S2 `TC-0343` + S3 `TC-0344` Done） | [ADR-0075](../adr/0075-restricted-comptime-and-static-assert.md)、[TC-0341](../../.ai/task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md)、[TC-0343](../../.ai/task-cards/TC-0343-cm13-s2-scalar-comptime.md)、[TC-0344](../../.ai/task-cards/TC-0344-cm13-s3-comptime-array-tables.md) |
 | P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | Pending（**Atalanta T0 提前**） | 待起草 ADR |
 | P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | Pending（**Atalanta T1 提前**） | 待起草 ADR |
 | P3 | **CM-16** | CPU 特性门控（`-march` / target feature）、现代标量指令（`cmov*`/`popcnt`/`tzcnt`/`lzcnt`）与显式 SIMD/AVX2-FMA | CM-09b、ADR 批准 | Pending（**T3 远期**） | 待起草 ADR（后续再评估 SSA 自动向量化） |

@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 279 份：当前 279 份，归档 0 份。
+> 收录 280 份：当前 280 份，归档 0 份。
 
-### 2027-01（3 份）
+### 2027-01（4 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-04` | CM-13 S3 / TC-0344 双前端定长数组 `comptime` 常量表 | [SESSION-20270101-04.md](SESSION-20270101-04.md) |
 | 2027-01-01 | `SESSION-20270101-03` | CM-13 S2 / TC-0343 双前端标量 `comptime function` 与 `comptime { ... }` | [SESSION-20270101-03.md](SESSION-20270101-03.md) |
 | 2027-01-01 | `SESSION-20270101-02` | TC-0342 修复 BUG-159（L2 指针返回与推导写宽） | [SESSION-20270101-02.md](SESSION-20270101-02.md) |
 | 2027-01-01 | `SESSION-20270101-01` | CM-13 / 批准 ADR-0075 并完成 S1（TC-0341）双前端增强 static_assert 与 eval_const_int 对齐 | [SESSION-20270101-01.md](SESSION-20270101-01.md) |

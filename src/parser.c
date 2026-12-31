@@ -2462,8 +2462,15 @@ static ASTNode *parse_var_decl(Parser *p) {
         Token *size_tok = expect(p, TOK_NUMBER, "array size");
         int size = (int)parse_int_literal(size_tok->literal);
         expect(p, TOK_RBRACKET, "]");
+        ASTNode *init = NULL;
+        if (current(p)->type == TOK_ASSIGN) {
+            advance(p); /* 吞掉 = */
+            init = parse_expr(p);
+        }
         expect(p, TOK_SEMICOLON, ";");
-        return at_line(ast_new_array_decl(type, name->literal, size), name->line);
+        ASTNode *decl = at_line(ast_new_array_decl(type, name->literal, size), name->line);
+        decl->array_init = init;
+        return decl;
     }
 
     /* 普通变量声明 */
@@ -3851,6 +3858,10 @@ ASTNode *parser_parse_program(Parser *p) {
                 decl = at_line(ast_new_array_decl(vtype, var_name->literal,
                                                   (int)parse_int_literal(size_token->literal)),
                                var_name->line);
+                if (current(p)->type == TOK_ASSIGN) {
+                    advance(p);
+                    decl->array_init = parse_expr(p);
+                }
             } else {
                 ASTNode *init = NULL;
                 if (current(p)->type == TOK_ASSIGN) {
@@ -4089,6 +4100,10 @@ ASTNode *parser_parse_program(Parser *p) {
                     at_line(ast_new_array_decl(vtype, var_name->literal,
                                                (int)parse_int_literal(size_token->literal)),
                             var_name->line);
+                if (current(p)->type == TOK_ASSIGN) {
+                    advance(p);
+                    adecl->array_init = parse_expr(p);
+                }
                 if (has_pending_section) {
                     adecl->section_name = pending_section;
                     pending_section = NULL;

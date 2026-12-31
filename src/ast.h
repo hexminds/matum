@@ -203,7 +203,8 @@ typedef struct ASTNode {
 
     /* AST_ARRAY_DECL */
     char *array_name;
-    int array_size; /* 数组大小 */
+    int array_size;             /* 数组大小 */
+    struct ASTNode *array_init; /* 可选编译期数组初值（CM-13 S3） */
 
     /* AST_ASSIGN */
     char *assign_name;

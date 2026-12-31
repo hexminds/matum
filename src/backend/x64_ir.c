@@ -3841,6 +3841,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
 
     /* 已初始化的全局变量 */
     int in_default_data = 0;
+    int in_default_rodata = 0;
     const char *cur_data_sec = NULL;
     for (int i = 0; i < program->global_count; i++) {
         const IrGlobal *g = &program->globals[i];
@@ -3853,10 +3854,19 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
                     g_be->emit_named_section(&cb, want_sec, BACKEND_SEC_DATA);
                 cur_data_sec = want_sec;
                 in_default_data = 0;
+                in_default_rodata = 0;
+            }
+        } else if (g->is_rodata && g_be->emit_rodata_section) {
+            if (!in_default_rodata) {
+                g_be->emit_rodata_section(&cb);
+                in_default_rodata = 1;
+                in_default_data = 0;
+                cur_data_sec = NULL;
             }
         } else if (!in_default_data) {
             g_be->emit_data_section(&cb);
             in_default_data = 1;
+            in_default_rodata = 0;
             cur_data_sec = NULL;
         }
         char sym[160];
@@ -3880,6 +3890,12 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
             g_be->emit_data_int(&cb, 8, (long long)strlen(program->strings[g->init_str].value));
         } else if (g->init_kind == IR_INIT_FLOAT) {
             g_be->emit_float_const(&cb, g->init_float, g->type == TYPE_F64);
+        } else if (g->init_kind == IR_INIT_ARRAY) {
+            int esz = type_size(g->type);
+            if (esz != 1 && esz != 2 && esz != 4 && esz != 8)
+                esz = 8;
+            for (int k = 0; k < g->init_arr_len; k++)
+                g_be->emit_data_int(&cb, esz, g->init_arr[k]);
         } else if (is_128bit_type(g->type)) {
             g_be->emit_data_int(&cb, 8, g->init_int);
             g_be->emit_data_int(&cb, 8, g->init_int_hi);

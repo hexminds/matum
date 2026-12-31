@@ -17,6 +17,14 @@ public unsafe function emit_section_data(ab: pointer(asm_buf::AsmBuf), is_posix:
     }
 }
 
+public unsafe function emit_section_rodata(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    if (is_posix != 0) {
+        asm_buf::buf_str(ab, "section .rodata\n");
+    } else {
+        asm_buf::buf_str(ab, "    .const\n");
+    }
+}
+
 public unsafe function emit_section_text(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
     if (is_posix != 0) {
         asm_buf::buf_str(ab, "section .text\n");
@@ -123,6 +131,20 @@ public unsafe function emit_dq_cont_prefix(ab: pointer(asm_buf::AsmBuf), is_posi
         asm_buf::buf_str(ab, "    dq ");
     } else {
         asm_buf::buf_str(ab, " DQ ");
+    }
+}
+
+public unsafe function emit_data_int_prefix(ab: pointer(asm_buf::AsmBuf), elem_sz: i32, is_posix: i32): void {
+    if (is_posix != 0) {
+        if (elem_sz == 8) { asm_buf::buf_str(ab, "    dq "); }
+        elseif (elem_sz == 2) { asm_buf::buf_str(ab, "    dw "); }
+        elseif (elem_sz == 1) { asm_buf::buf_str(ab, "    db "); }
+        else { asm_buf::buf_str(ab, "    dd "); }
+    } else {
+        if (elem_sz == 8) { asm_buf::buf_str(ab, "    QWORD "); }
+        elseif (elem_sz == 2) { asm_buf::buf_str(ab, "    WORD "); }
+        elseif (elem_sz == 1) { asm_buf::buf_str(ab, "    BYTE "); }
+        else { asm_buf::buf_str(ab, "    DWORD "); }
     }
 }
 

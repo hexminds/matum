@@ -5183,6 +5183,7 @@ enum {
     CT_MAX_STEPS = 65536,
     CT_MAX_DEPTH = 64,
     CT_MAX_LOCALS = 512,
+    CT_MAX_ARR_ELEMS = 8192, /* 64 KiB of i64 slots (ADR-0075 §3) */
 };
 
 enum {
@@ -5197,13 +5198,20 @@ typedef struct {
     int steps;
     int depth;
     int failed;
+    int ret_is_arr;
+    int ret_arr_off;
+    int ret_arr_len;
 } CtState;
 
 typedef struct {
     char names[CT_MAX_LOCALS][64];
     long long vals[CT_MAX_LOCALS];
+    int arr_off[CT_MAX_LOCALS];
+    int arr_len[CT_MAX_LOCALS];
     int count;
     int base;
+    long long arr_buf[CT_MAX_ARR_ELEMS];
+    int arr_used;
 } CtEnv;
 
 static ASTNode *ct_find_fn(const char *name) {
@@ -5248,6 +5256,19 @@ static int ct_env_set(CtEnv *env, const char *name, long long val) {
     return 0;
 }
 
+static int ct_env_get_arr(CtEnv *env, const char *name, int *out_off, int *out_len) {
+    if (!env || !name)
+        return 0;
+    for (int i = env->count - 1; i >= env->base; i--) {
+        if (strcmp(env->names[i], name) == 0 && env->arr_len[i] > 0) {
+            *out_off = env->arr_off[i];
+            *out_len = env->arr_len[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int ct_env_def(CtState *st, CtEnv *env, ASTNode *node, const char *name, long long val) {
     if (env->count >= CT_MAX_LOCALS) {
         irgen_error_at(node, "comptime local variable limit exceeded");
@@ -5256,6 +5277,31 @@ static int ct_env_def(CtState *st, CtEnv *env, ASTNode *node, const char *name, 
     }
     snprintf(env->names[env->count], 64, "%s", name);
     env->vals[env->count] = val;
+    env->arr_off[env->count] = -1;
+    env->arr_len[env->count] = 0;
+    env->count++;
+    return 1;
+}
+
+static int ct_env_def_arr(CtState *st, CtEnv *env, ASTNode *node, const char *name, int len) {
+    if (env->count >= CT_MAX_LOCALS) {
+        irgen_error_at(node, "comptime local variable limit exceeded");
+        st->failed = 1;
+        return 0;
+    }
+    if (len <= 0 || env->arr_used + len > CT_MAX_ARR_ELEMS) {
+        irgen_error_at(node, "comptime storage limit exceeded");
+        st->failed = 1;
+        return 0;
+    }
+    int off = env->arr_used;
+    for (int i = 0; i < len; i++)
+        env->arr_buf[off + i] = 0;
+    env->arr_used += len;
+    snprintf(env->names[env->count], 64, "%s", name);
+    env->vals[env->count] = 0;
+    env->arr_off[env->count] = off;
+    env->arr_len[env->count] = len;
     env->count++;
     return 1;
 }
@@ -5371,6 +5417,24 @@ static int ct_eval_expr(CtState *st, CtEnv *env, ASTNode *expr, long long *out) 
     }
     case AST_FUNC_CALL:
         return ct_call_fn(st, env, expr, out);
+    case AST_ARRAY_ACCESS: {
+        int aoff = -1, alen = 0;
+        if (!ct_env_get_arr(env, expr->array_access_name, &aoff, &alen)) {
+            irgen_error_at(expr, "unknown or non-array identifier in comptime expression");
+            st->failed = 1;
+            return 0;
+        }
+        long long idx = 0;
+        if (!ct_eval_expr(st, env, expr->array_access_index, &idx))
+            return 0;
+        if (idx < 0 || idx >= alen) {
+            irgen_error_at(expr, "comptime array index out of bounds");
+            st->failed = 1;
+            return 0;
+        }
+        *out = env->arr_buf[aoff + (int)idx];
+        return 1;
+    }
     case AST_UNARY: {
         long long v = 0;
         if (strcmp(expr->unary_op, "dereference") == 0 || strcmp(expr->unary_op, "address") == 0 ||
@@ -5548,6 +5612,36 @@ static int ct_eval_stmt(CtState *st, CtEnv *env, ASTNode *stmt, long long *ret_v
             return CT_FLOW_ERR;
         return CT_FLOW_NONE;
     }
+    case AST_ARRAY_DECL: {
+        if (stmt->array_init) {
+            irgen_error_at(stmt, "local array initializer is not supported in comptime context");
+            st->failed = 1;
+            return CT_FLOW_ERR;
+        }
+        if (!ct_env_def_arr(st, env, stmt, stmt->array_name, stmt->array_size))
+            return CT_FLOW_ERR;
+        return CT_FLOW_NONE;
+    }
+    case AST_ARRAY_ASSIGN: {
+        int aoff = -1, alen = 0;
+        if (!ct_env_get_arr(env, stmt->array_assign_name, &aoff, &alen)) {
+            irgen_error_at(stmt, "unknown or non-array variable in comptime assignment");
+            st->failed = 1;
+            return CT_FLOW_ERR;
+        }
+        long long idx = 0, v = 0;
+        if (!ct_eval_expr(st, env, stmt->array_index, &idx))
+            return CT_FLOW_ERR;
+        if (idx < 0 || idx >= alen) {
+            irgen_error_at(stmt, "comptime array index out of bounds");
+            st->failed = 1;
+            return CT_FLOW_ERR;
+        }
+        if (!ct_eval_expr(st, env, stmt->array_assign_expr, &v))
+            return CT_FLOW_ERR;
+        env->arr_buf[aoff + (int)idx] = v;
+        return CT_FLOW_NONE;
+    }
     case AST_ASSIGN: {
         long long v = 0;
         if (!ct_eval_expr(st, env, stmt->assign_expr, &v))
@@ -5585,6 +5679,15 @@ static int ct_eval_stmt(CtState *st, CtEnv *env, ASTNode *stmt, long long *ret_v
         return CT_FLOW_NONE;
     }
     case AST_RETURN: {
+        if (stmt->expr && stmt->expr->type == AST_IDENT) {
+            int aoff = -1, alen = 0;
+            if (ct_env_get_arr(env, stmt->expr->value, &aoff, &alen)) {
+                st->ret_is_arr = 1;
+                st->ret_arr_off = aoff;
+                st->ret_arr_len = alen;
+                return CT_FLOW_RETURN;
+            }
+        }
         long long v = 0;
         if (stmt->expr && !ct_eval_expr(st, env, stmt->expr, &v))
             return CT_FLOW_ERR;
@@ -5634,15 +5737,48 @@ static int ct_eval_block(CtState *st, CtEnv *env, ASTNode *block, long long *ret
 
 static int ct_eval_root(ASTNode *expr, long long *out) {
     CtState st;
-    st.steps = 0;
-    st.depth = 0;
-    st.failed = 0;
+    memset(&st, 0, sizeof(st));
     CtEnv *env = (CtEnv *)calloc(1, sizeof(CtEnv));
     if (!env)
         return 0;
     int ok = ct_eval_expr(&st, env, expr, out) && !st.failed;
     free(env);
     return ok;
+}
+
+static int ct_eval_array_root(ASTNode *expr, long long **out_vals, int *out_len) {
+    *out_vals = NULL;
+    *out_len = 0;
+    if (!expr || expr->type != AST_COMPTIME_BLOCK) {
+        irgen_error_at(expr, "global array initializer must be a comptime block");
+        return 0;
+    }
+    CtState st;
+    memset(&st, 0, sizeof(st));
+    CtEnv *env = (CtEnv *)calloc(1, sizeof(CtEnv));
+    if (!env)
+        return 0;
+    long long dummy = 0;
+    int flow = ct_eval_block(&st, env, expr->expr, &dummy);
+    if (flow == CT_FLOW_ERR || st.failed) {
+        free(env);
+        return 0;
+    }
+    if (!st.ret_is_arr || st.ret_arr_len <= 0) {
+        irgen_error_at(expr, "comptime block for array initializer must return an array");
+        free(env);
+        return 0;
+    }
+    long long *copy = (long long *)malloc(sizeof(long long) * (size_t)st.ret_arr_len);
+    if (!copy) {
+        free(env);
+        return 0;
+    }
+    memcpy(copy, env->arr_buf + st.ret_arr_off, sizeof(long long) * (size_t)st.ret_arr_len);
+    *out_vals = copy;
+    *out_len = st.ret_arr_len;
+    free(env);
+    return 1;
 }
 
 static int eval_const_int(ASTNode *expr, long long *out) {
@@ -10729,6 +10865,25 @@ static void lower_global_array(ASTNode *stmt, int from_input) {
     g->section = stmt->section_name ? safe_strdup(stmt->section_name) : NULL;
     g->type = stmt->var_type;
     g->array_size = stmt->array_size;
+    if (stmt->array_init) {
+        if (stmt->array_init->type != AST_COMPTIME_BLOCK) {
+            irgen_error_at(stmt->array_init, "global array initializer must be a comptime block");
+            return;
+        }
+        long long *vals = NULL;
+        int len = 0;
+        if (ct_eval_array_root(stmt->array_init, &vals, &len)) {
+            if (len != stmt->array_size) {
+                irgen_error_at(stmt, "comptime array length mismatch");
+                free(vals);
+                return;
+            }
+            g->init_kind = IR_INIT_ARRAY;
+            g->init_arr = vals;
+            g->init_arr_len = len;
+            g->is_rodata = type_is_const(stmt->var_type);
+        }
+    }
 }
 
 static void lower_program(ASTNode *program) {

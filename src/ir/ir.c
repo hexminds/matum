@@ -226,6 +226,7 @@ void ir_free_program(IrProgram *p) {
     for (int i = 0; i < p->global_count; i++) {
         free((char *)p->globals[i].name);
         free((char *)p->globals[i].init_float);
+        free(p->globals[i].init_arr);
         free((char *)p->globals[i].export_name);
         free((char *)p->globals[i].section);
     }

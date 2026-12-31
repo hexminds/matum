@@ -226,7 +226,7 @@ typedef struct {
 typedef enum { IRG_VAR = 0, IRG_ARRAY = 1 } IrGlobalKind;
 
 /* 全局初始化数据的种类 */
-enum { IR_INIT_NONE = 0, IR_INIT_INT, IR_INIT_FLOAT, IR_INIT_STRING, IR_INIT_ENUM };
+enum { IR_INIT_NONE = 0, IR_INIT_INT, IR_INIT_FLOAT, IR_INIT_STRING, IR_INIT_ENUM, IR_INIT_ARRAY };
 
 typedef struct {
     const char *name; /* 逻辑名 */
@@ -239,6 +239,9 @@ typedef struct {
     long long init_int_hi; /* 128 位全局初值的高 64 位（TC-0164 S3） */
     const char *init_float;
     int init_str;            /* IrProgram.strings 索引 */
+    long long *init_arr;     /* IR_INIT_ARRAY 元素列表（CM-13 S3） */
+    int init_arr_len;        /* IR_INIT_ARRAY 元素个数 */
+    int is_rodata;           /* 1 = 只读数据节（.const / .rodata） */
     int from_input;          /* 调试用：声明来自输入文件（而非预置库） */
     int is_external;         /* 1 = 外部全局，不分配本单元存储 */
     int is_extern;           /* 1 = 外部数据符号引用（保留原始链接名、按需发射声明） */

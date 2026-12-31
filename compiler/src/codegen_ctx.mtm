@@ -330,6 +330,12 @@ public struct CodegenCtx {
     glob_exp_off: pointer(i32);   /* ADR-0053 / TC-0177: #[export_name] 源码 span */
     glob_exp_len: pointer(i32);
     glob_has_init: pointer(i32);  /* 1 = 有显式初值表达式（已初始化数据），0 = BSS */
+    glob_init_arr_off: pointer(i32); /* CM-13 S3: 静态数组初值在 ct_arr_pool 中的偏移 */
+    glob_init_arr_len: pointer(i32); /* CM-13 S3: 静态数组初值长度（0 表示非数组初值） */
+    glob_is_rodata: pointer(i32);    /* CM-13 S3: 1 = const 只读节（.const / .rodata） */
+    ct_arr_pool: pointer(i64);
+    ct_arr_count: i32;
+    ct_arr_cap: i32;
     glob_count: i32;
     // Externs (up to 256)
     ext_offs: pointer(i32);

@@ -1641,6 +1641,7 @@ void ast_free(ASTNode *node) {
 
     case AST_ARRAY_DECL:
         free(node->array_name);
+        ast_free(node->array_init);
         break;
 
     case AST_ASSIGN:
@@ -2119,6 +2120,7 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
     case AST_ARRAY_DECL:
         n->array_name = safe_strdup(node->array_name);
         n->array_size = node->array_size;
+        n->array_init = ast_clone_subst(node->array_init, args, argc);
         break;
 
     case AST_ASSIGN:

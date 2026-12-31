@@ -1,0 +1,9 @@
+let BAD_OOB: u64[2] = comptime {
+    let out: u64[2];
+    out[2] = 1;
+    return out;
+};
+
+function main(): i32 {
+    return 0;
+}

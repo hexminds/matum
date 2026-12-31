@@ -1,0 +1,45 @@
+import "stdio";
+
+comptime function bit_mask(i: i64): i64 {
+    return 1 << i;
+}
+
+let BIT_MASKS: u64[4] = comptime {
+    let out: u64[4];
+    let i: i64 = 0;
+    while (i < 4) {
+        out[i] = bit_mask(i);
+        i = i + 1;
+    }
+    return out;
+};
+
+let SMALL_LUT: const u8[4] = comptime {
+    let t: u8[4];
+    t[0] = 10;
+    t[1] = 20;
+    t[2] = 30;
+    t[3] = 40;
+    return t;
+};
+
+let PREFIX_SUM: const i32[4] = comptime {
+    let s: i32[4];
+    s[0] = 5;
+    let i: i64 = 1;
+    while (i < 4) {
+        s[i] = s[i - 1] + i * 10;
+        i = i + 1;
+    }
+    return s;
+};
+
+function main(): i32 {
+    unsafe {
+        println(BIT_MASKS[0]);
+        println(BIT_MASKS[3]);
+    }
+    println(cast(i64, SMALL_LUT[2]));
+    println(cast(i64, PREFIX_SUM[3]));
+    return 0;
+}

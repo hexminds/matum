@@ -1447,6 +1447,7 @@ unsafe function emit_enum_dot_error(cg: pointer(codegen_ctx::CodegenCtx), np: po
 unsafe function CT_MAX_STEPS(): i32 { return 65536; }
 unsafe function CT_MAX_DEPTH(): i32 { return 64; }
 unsafe function CT_MAX_LOCALS(): i32 { return 512; }
+unsafe function CT_MAX_ARR_ELEMS(): i32 { return 8192; }
 
 unsafe function CT_FLOW_NONE(): i32 { return 0; }
 unsafe function CT_FLOW_RETURN(): i32 { return 1; }
@@ -1458,6 +1459,13 @@ struct CtEnv {
     offs: pointer(i32);
     lens: pointer(i32);
     vals: pointer(i64);
+    arr_offs: pointer(i32);
+    arr_lens: pointer(i32);
+    arr_buf: pointer(i64);
+    arr_used: i32;
+    ret_is_arr: i32;
+    ret_arr_off: i32;
+    ret_arr_len: i32;
     count: i32;
     base: i32;
     steps: i32;
@@ -1523,6 +1531,22 @@ unsafe function ct_env_set(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(Ct
     return 0;
 }
 
+unsafe function ct_env_get_arr(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(CtEnv),
+                               name_off: i32, name_len: i32,
+                               out_off: pointer(i32), out_len: pointer(i32)): i32 {
+    let i: i32 = env.count - 1;
+    while (i >= env.base) {
+        if (span_eq(cg.src, dereference(env.offs + i), dereference(env.lens + i), name_off, name_len) != 0 &&
+            dereference(env.arr_lens + i) > 0) {
+            dereference(out_off) = dereference(env.arr_offs + i);
+            dereference(out_len) = dereference(env.arr_lens + i);
+            return 1;
+        }
+        i = i - 1;
+    }
+    return 0;
+}
+
 unsafe function ct_env_def(env: pointer(CtEnv), np: pointer(ast::AstNode),
                            name_off: i32, name_len: i32, val: i64): i32 {
     if (env.count >= CT_MAX_LOCALS()) {
@@ -1533,6 +1557,36 @@ unsafe function ct_env_def(env: pointer(CtEnv), np: pointer(ast::AstNode),
     dereference(env.offs + env.count) = name_off;
     dereference(env.lens + env.count) = name_len;
     dereference(env.vals + env.count) = val;
+    dereference(env.arr_offs + env.count) = -1;
+    dereference(env.arr_lens + env.count) = 0;
+    env.count = env.count + 1;
+    return 1;
+}
+
+unsafe function ct_env_def_arr(env: pointer(CtEnv), np: pointer(ast::AstNode),
+                               name_off: i32, name_len: i32, len: i32): i32 {
+    if (env.count >= CT_MAX_LOCALS()) {
+        diag::diag_error(np.line, np.col, "comptime local variable limit exceeded");
+        env.failed = 1;
+        return 0;
+    }
+    if (len <= 0 || env.arr_used + len > CT_MAX_ARR_ELEMS()) {
+        diag::diag_error(np.line, np.col, "comptime storage limit exceeded");
+        env.failed = 1;
+        return 0;
+    }
+    let off: i32 = env.arr_used;
+    let i: i32 = 0;
+    while (i < len) {
+        dereference(env.arr_buf + off + i) = 0;
+        i = i + 1;
+    }
+    env.arr_used = env.arr_used + len;
+    dereference(env.offs + env.count) = name_off;
+    dereference(env.lens + env.count) = name_len;
+    dereference(env.vals + env.count) = 0;
+    dereference(env.arr_offs + env.count) = off;
+    dereference(env.arr_lens + env.count) = len;
     env.count = env.count + 1;
     return 1;
 }
@@ -1654,6 +1708,30 @@ unsafe function ct_eval_expr(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(
         dereference(out_val) = rv;
         return 1;
     }
+    if (np.kind == ast::AST_INDEX()) {
+        let base_p: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (base_p == null || base_p.kind != ast::AST_IDENT()) {
+            diag::diag_error(np.line, np.col, "unsupported array base in comptime expression");
+            env.failed = 1;
+            return 0;
+        }
+        let aoff: i32 = -1;
+        let alen: i32 = 0;
+        if (ct_env_get_arr(cg, env, base_p.text_off, base_p.text_len, address(aoff), address(alen)) == 0) {
+            diag::diag_error(np.line, np.col, "unknown or non-array identifier in comptime expression");
+            env.failed = 1;
+            return 0;
+        }
+        let ix: i64 = 0;
+        if (ct_eval_expr(cg, env, np.b, address(ix)) == 0) { return 0; }
+        if (ix < 0 || ix >= cast(i64, alen)) {
+            diag::diag_error(np.line, np.col, "comptime array index out of bounds");
+            env.failed = 1;
+            return 0;
+        }
+        dereference(out_val) = dereference(env.arr_buf + aoff + cast(i32, ix));
+        return 1;
+    }
     if (np.kind == ast::AST_UNARY()) {
         let opk: i32 = dereference(cg.tl.kinds + np.tok_idx);
         let v: i64 = 0;
@@ -1762,6 +1840,17 @@ unsafe function ct_eval_stmt(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(
         return ct_eval_block(cg, env, idx, ret_val);
     }
     if (sp.kind == ast::AST_VAR_DECL()) {
+        if (sp.arr_len > 0) {
+            if (sp.a >= 0) {
+                diag::diag_error(sp.line, sp.col, "local array initializer is not supported in comptime context");
+                env.failed = 1;
+                return CT_FLOW_ERR();
+            }
+            if (ct_env_def_arr(env, sp, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx), sp.arr_len) == 0) {
+                return CT_FLOW_ERR();
+            }
+            return CT_FLOW_NONE();
+        }
         let v: i64 = 0;
         if (sp.a >= 0) {
             if (ct_eval_expr(cg, env, sp.a, address(v)) == 0) { return CT_FLOW_ERR(); }
@@ -1773,6 +1862,32 @@ unsafe function ct_eval_stmt(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(
     }
     if (sp.kind == ast::AST_ASSIGN()) {
         let lp: pointer(ast::AstNode) = ast::ast_get(cg.pool, sp.a);
+        if (lp != null && lp.kind == ast::AST_INDEX()) {
+            let base_p: pointer(ast::AstNode) = ast::ast_get(cg.pool, lp.a);
+            if (base_p == null || base_p.kind != ast::AST_IDENT()) {
+                diag::diag_error(sp.line, sp.col, "unsupported array target in comptime assignment");
+                env.failed = 1;
+                return CT_FLOW_ERR();
+            }
+            let aoff: i32 = -1;
+            let alen: i32 = 0;
+            if (ct_env_get_arr(cg, env, base_p.text_off, base_p.text_len, address(aoff), address(alen)) == 0) {
+                diag::diag_error(sp.line, sp.col, "unknown or non-array variable in comptime assignment");
+                env.failed = 1;
+                return CT_FLOW_ERR();
+            }
+            let ix: i64 = 0;
+            if (ct_eval_expr(cg, env, lp.b, address(ix)) == 0) { return CT_FLOW_ERR(); }
+            if (ix < 0 || ix >= cast(i64, alen)) {
+                diag::diag_error(sp.line, sp.col, "comptime array index out of bounds");
+                env.failed = 1;
+                return CT_FLOW_ERR();
+            }
+            let av: i64 = 0;
+            if (ct_eval_expr(cg, env, sp.b, address(av)) == 0) { return CT_FLOW_ERR(); }
+            dereference(env.arr_buf + aoff + cast(i32, ix)) = av;
+            return CT_FLOW_NONE();
+        }
         if (lp == null || lp.kind != ast::AST_IDENT()) {
             diag::diag_error(sp.line, sp.col, "unsupported assignment target in comptime context");
             env.failed = 1;
@@ -1806,6 +1921,19 @@ unsafe function ct_eval_stmt(cg: pointer(codegen_ctx::CodegenCtx), env: pointer(
         return CT_FLOW_NONE();
     }
     if (sp.kind == ast::AST_RETURN()) {
+        if (sp.a >= 0) {
+            let rp: pointer(ast::AstNode) = ast::ast_get(cg.pool, sp.a);
+            if (rp != null && rp.kind == ast::AST_IDENT()) {
+                let aoff: i32 = -1;
+                let alen: i32 = 0;
+                if (ct_env_get_arr(cg, env, rp.text_off, rp.text_len, address(aoff), address(alen)) != 0) {
+                    env.ret_is_arr = 1;
+                    env.ret_arr_off = aoff;
+                    env.ret_arr_len = alen;
+                    return CT_FLOW_RETURN();
+                }
+            }
+        }
         let v: i64 = 0;
         if (sp.a >= 0) {
             if (ct_eval_expr(cg, env, sp.a, address(v)) == 0) { return CT_FLOW_ERR(); }
@@ -1862,6 +1990,13 @@ unsafe function ct_eval_root(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, out
     env.offs = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
     env.lens = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
     env.vals = cast(pointer(i64), malloc(cast(usize, CT_MAX_LOCALS()) * 8));
+    env.arr_offs = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.arr_lens = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.arr_buf = cast(pointer(i64), malloc(cast(usize, CT_MAX_ARR_ELEMS()) * 8));
+    env.arr_used = 0;
+    env.ret_is_arr = 0;
+    env.ret_arr_off = -1;
+    env.ret_arr_len = 0;
     env.count = 0;
     env.base = 0;
     env.steps = 0;
@@ -1872,12 +2007,75 @@ unsafe function ct_eval_root(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, out
     free(cast(pointer(byte), env.offs));
     free(cast(pointer(byte), env.lens));
     free(cast(pointer(byte), env.vals));
+    free(cast(pointer(byte), env.arr_offs));
+    free(cast(pointer(byte), env.arr_lens));
+    free(cast(pointer(byte), env.arr_buf));
     if (ok != 0 && env.failed == 0) {
         dereference(out_ok) = 1;
         return val;
     }
     dereference(out_ok) = 0;
     return 0;
+}
+
+unsafe function ct_eval_array_root(cg: pointer(codegen_ctx::CodegenCtx), idx: i32,
+                                   expect_len: i32, out_pool_off: pointer(i32)): i32 {
+    dereference(out_pool_off) = -1;
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null || np.kind != ast::AST_COMPTIME_BLOCK()) {
+        diag::diag_error(np.line, np.col, "global array initializer must be a comptime block");
+        return 0;
+    }
+    let env: CtEnv;
+    env.offs = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.lens = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.vals = cast(pointer(i64), malloc(cast(usize, CT_MAX_LOCALS()) * 8));
+    env.arr_offs = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.arr_lens = cast(pointer(i32), malloc(cast(usize, CT_MAX_LOCALS()) * 4));
+    env.arr_buf = cast(pointer(i64), malloc(cast(usize, CT_MAX_ARR_ELEMS()) * 8));
+    env.arr_used = 0;
+    env.ret_is_arr = 0;
+    env.ret_arr_off = -1;
+    env.ret_arr_len = 0;
+    env.count = 0;
+    env.base = 0;
+    env.steps = 0;
+    env.depth = 0;
+    env.failed = 0;
+    let rv: i64 = 0;
+    let flow: i32 = ct_eval_block(cg, address(env), np.a, address(rv));
+    let ok: i32 = 0;
+    if (flow != CT_FLOW_ERR() && env.failed == 0) {
+        if (env.ret_is_arr == 0 || env.ret_arr_len <= 0) {
+            diag::diag_error(np.line, np.col, "comptime block for array initializer must return an array");
+        } elseif (env.ret_arr_len != expect_len) {
+            diag::diag_error(np.line, np.col, "comptime array length mismatch");
+        } else {
+            let need: i32 = cg.ct_arr_count + env.ret_arr_len;
+            if (need > cg.ct_arr_cap) {
+                let ncap: i32 = cg.ct_arr_cap * 2;
+                if (ncap < need) { ncap = need + 256; }
+                cg.ct_arr_pool = cast(pointer(i64), realloc(cast(pointer(byte), cg.ct_arr_pool), cast(usize, ncap) * 8));
+                cg.ct_arr_cap = ncap;
+            }
+            let dst_off: i32 = cg.ct_arr_count;
+            let k: i32 = 0;
+            while (k < env.ret_arr_len) {
+                dereference(cg.ct_arr_pool + dst_off + k) = dereference(env.arr_buf + env.ret_arr_off + k);
+                k = k + 1;
+            }
+            cg.ct_arr_count = need;
+            dereference(out_pool_off) = dst_off;
+            ok = 1;
+        }
+    }
+    free(cast(pointer(byte), env.offs));
+    free(cast(pointer(byte), env.lens));
+    free(cast(pointer(byte), env.vals));
+    free(cast(pointer(byte), env.arr_offs));
+    free(cast(pointer(byte), env.arr_lens));
+    free(cast(pointer(byte), env.arr_buf));
+    return ok;
 }
 
 unsafe function eval_const_int(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, out_ok: pointer(i32)): i64 {
@@ -3585,6 +3783,9 @@ unsafe function register_extern_let_global(cg: pointer(codegen_ctx::CodegenCtx),
     dereference(cg.glob_exp_off + gi) = -1;
     dereference(cg.glob_exp_len + gi) = 0;
     dereference(cg.glob_has_init + gi) = 0;
+    dereference(cg.glob_init_arr_off + gi) = -1;
+    dereference(cg.glob_init_arr_len + gi) = 0;
+    dereference(cg.glob_is_rodata + gi) = 0;
     dereference(el_glob_is_extern + gi) = 1;
     dereference(el_glob_is_immut + gi) = cimmut;
     dereference(el_glob_is_linker + gi) = clinker;
@@ -10521,6 +10722,12 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     cg.glob_exp_off = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_exp_len = cast(pointer(i32), malloc(8192 * 4));
     cg.glob_has_init = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_init_arr_off = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_init_arr_len = cast(pointer(i32), malloc(8192 * 4));
+    cg.glob_is_rodata = cast(pointer(i32), malloc(8192 * 4));
+    cg.ct_arr_pool = cast(pointer(i64), malloc(1024 * 8));
+    cg.ct_arr_count = 0;
+    cg.ct_arr_cap = 1024;
     cg.glob_count = 0;
     if (el_glob_is_extern == null) {
         el_glob_is_extern = cast(pointer(i32), malloc(8192 * 4));
@@ -10677,6 +10884,10 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     defer free(cast(pointer(byte), cg.glob_exp_off));
     defer free(cast(pointer(byte), cg.glob_exp_len));
     defer free(cast(pointer(byte), cg.glob_has_init));
+    defer free(cast(pointer(byte), cg.glob_init_arr_off));
+    defer free(cast(pointer(byte), cg.glob_init_arr_len));
+    defer free(cast(pointer(byte), cg.glob_is_rodata));
+    defer free(cast(pointer(byte), cg.ct_arr_pool));
     defer free(cast(pointer(byte), cg.ext_offs));
     defer free(cast(pointer(byte), cg.ext_lens));
     defer free(cast(pointer(byte), cg.ext_mods));
@@ -10910,7 +11121,22 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
                 dereference(cg.glob_sec_len + gi) = cp.sec_len;
                 dereference(cg.glob_exp_off + gi) = cp.exp_off;
                 dereference(cg.glob_exp_len + gi) = cp.exp_len;
-                if (cp.a >= 0 && cp.arr_len <= 0) { dereference(cg.glob_has_init + gi) = 1; }
+                dereference(cg.glob_init_arr_off + gi) = -1;
+                dereference(cg.glob_init_arr_len + gi) = 0;
+                dereference(cg.glob_is_rodata + gi) = 0;
+                if (cp.arr_len > 0 && cp.a >= 0) {
+                    let pool_off: i32 = -1;
+                    if (ct_eval_array_root(address(cg), cp.a, cp.arr_len, address(pool_off)) != 0) {
+                        dereference(cg.glob_init_arr_off + gi) = pool_off;
+                        dereference(cg.glob_init_arr_len + gi) = cp.arr_len;
+                        dereference(cg.glob_has_init + gi) = 1;
+                        if (tflags_is_const(cp.flags) != 0) {
+                            dereference(cg.glob_is_rodata + gi) = 1;
+                        }
+                    } else {
+                        dereference(cg.glob_has_init + gi) = 0;
+                    }
+                } elseif (cp.a >= 0 && cp.arr_len <= 0) { dereference(cg.glob_has_init + gi) = 1; }
                 else { dereference(cg.glob_has_init + gi) = 0; }
                 cg.glob_count = gi + 1;
                 if ((((cp.flags / 8) % 4) > 0 || cp.exp_len > 0) && cg.pub_glob_count < 8192) {
