@@ -1,0 +1,17 @@
+// test_ssa_question.mtm — CM-07 / TC-0331:
+// 验证 ? 错误传播（lower_question_expr）的 SSA 双发射（br / err 早退块 / ok 续接块）。
+
+enum Res {
+    Ok(i32),
+    Err(i32)
+}
+
+function inc_ok(x: i32): Res {
+    let r: Res = Res::Ok(x);
+    let v: i32 = r?;
+    return Res::Ok(v + 1);
+}
+
+function main(): i32 {
+    return 0;
+}

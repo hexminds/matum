@@ -5440,8 +5440,6 @@ static VarType question_expr_type_cx(GenCtx *cx, ASTNode *node) {
 }
 
 static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
-    if (cx->ssa_on && cx->ssa_func)
-        cx->ssa_func->incomplete = 1;
     if (cx->defer_active_depth > 0) {
         if (cx->defer_active_is_err[cx->defer_active_depth - 1])
             irgen_error_at(node, "'?' is not allowed inside an errdefer block");
@@ -5501,6 +5499,7 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         src_addr = emit_enum_variant_construct(cx, node->expr, src_def);
     else
         src_addr = lower_struct_base(cx, node->expr);
+    SsaValue ssa_src_addr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
 
     char tname[64];
     hidden_name(cx, "qres", tname, sizeof(tname));
@@ -5508,13 +5507,23 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     gen_add_local_ex(cx, tname, src_type, src_def->name, 0, 0, 0, 0, 1);
     IrOperand tplace = ir_local_op(tname, src_type, 0, 0, 0);
     IrOperand base = emit_lea(cx, tplace, type_make_pointer(src_type), src_def->name);
+    ssa_emit_lea(cx, tplace, type_make_pointer(src_type));
+    SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
     cp->a = src_addr;
     cp->b = base;
     cp->imm = src_def->total_size;
     cp->type = TYPE_ENUM;
-    if (cx->ssa_on && cx->ssa_func)
+    int do_ssa = 0;
+    SsaFunc *sf = cx->ssa_func;
+    if (cx->ssa_on && sf && cx->ssa_cur && ssa_value_valid(ssa_src_addr) &&
+        ssa_value_valid(ssa_base)) {
+        ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_ENUM, ssa_invalid(), 0,
+                            ssa_src_addr, ssa_base, 1, src_def->total_size, 0);
+        do_ssa = 1;
+    } else if (cx->ssa_on && cx->ssa_func) {
         cx->ssa_func->incomplete = 1;
+    }
 
     /* 2. 读取偏移 0 的判别位，与 Err 变体实际判别值比较 */
     IrOperand tag = ir_new_temp(cx->fn, TYPE_I32);
@@ -5536,9 +5545,33 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     jz->a = cmp;
     jz->label = ok_label;
 
+    int err_idx = -1;
+    int ok_idx = -1;
+    if (do_ssa) {
+        SsaValue ssa_tag = ssa_value_new(g_ssa_prog, TYPE_I32, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", TYPE_I32, ssa_tag, 1, ssa_base,
+                            ssa_invalid(), 0, 0, 0);
+        SsaValue ssa_err_imm =
+            ssa_value_imm(g_ssa_prog, TYPE_I32, src_def->variant_values[src_err], NULL);
+        SsaValue ssa_cmp = ssa_value_new(g_ssa_prog, TYPE_I32, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_BINOP, "==", TYPE_I32, ssa_cmp, 1, ssa_tag, ssa_err_imm,
+                            1, 0, 0);
+        int err_id = cx->ssa_next_block_id++;
+        int ok_id = cx->ssa_next_block_id++;
+        SsaBlock *cur_blk = cx->ssa_cur;
+        int cur_idx = (int)(cur_blk - sf->blocks);
+        (void)ssa_func_add_block(sf, err_id);
+        err_idx = sf->block_count - 1;
+        (void)ssa_func_add_block(sf, ok_id);
+        ok_idx = sf->block_count - 1;
+        ssa_term_branch(&sf->blocks[cur_idx], ssa_cmp, err_id, NULL, 0, ok_id, NULL, 0);
+        cx->ssa_cur = &sf->blocks[err_idx];
+    }
+
     /* 3. Err 早退路径：读取 Err 负载 → 写函数 sret 槽 → defer LIFO → IR_RET(IRF_SRET) */
     int src_err_off = enum_payload_offset_for(src_def, src_err);
     IrOperand err_src_ptr = base;
+    SsaValue ssa_err_src = ssa_base;
     if (src_err_off > 0) {
         err_src_ptr = ir_new_temp(cx->fn, type_make_pointer(src_type));
         IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
@@ -5546,14 +5579,25 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->a = base;
         add->imm = src_err_off;
         add->type = err_src_ptr.type;
+        if (do_ssa) {
+            ssa_err_src = ssa_value_new(g_ssa_prog, err_src_ptr.type, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", err_src_ptr.type, ssa_err_src,
+                                1, ssa_base, ssa_invalid(), 0, src_err_off, 0);
+        }
     }
     IrOperand err_val = ir_none();
+    SsaValue ssa_err_val = ssa_invalid();
     if (!match_type_is_aggregate(t_err)) {
         err_val = ir_new_temp(cx->fn, t_err);
         IrInstr *lderr = ir_emit(cx->fn, IR_LOAD_IND);
         lderr->dst = err_val;
         lderr->a = err_src_ptr;
         lderr->type = t_err;
+        if (do_ssa) {
+            ssa_err_val = ssa_value_new(g_ssa_prog, t_err, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", t_err, ssa_err_val, 1,
+                                ssa_err_src, ssa_invalid(), 0, 0, 0);
+        }
     }
 
     char etname[64];
@@ -5562,14 +5606,26 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     gen_add_local_ex(cx, etname, fn_type, fn_def->name, 0, 0, 0, 0, 1);
     IrOperand etplace = ir_local_op(etname, fn_type, 0, 0, 0);
     IrOperand etaddr = emit_lea(cx, etplace, type_make_pointer(fn_type), fn_def->name);
-    emit_enum_zero_at(cx, etaddr, ssa_invalid(), fn_def);
+    SsaValue ssa_etaddr = ssa_invalid();
+    if (do_ssa) {
+        ssa_emit_lea(cx, etplace, type_make_pointer(fn_type));
+        ssa_etaddr = cx->ssa_last;
+    }
+    emit_enum_zero_at(cx, etaddr, ssa_etaddr, fn_def);
     IrInstr *sttag = ir_emit(cx->fn, IR_STORE);
     sttag->dst = etplace;
     sttag->a = ir_imm(fn_def->variant_values[fn_err], TYPE_ENUM);
     sttag->type = TYPE_ENUM;
+    if (do_ssa && ssa_value_valid(ssa_etaddr)) {
+        SsaValue ssa_fn_err_tag =
+            ssa_value_imm(g_ssa_prog, TYPE_ENUM, fn_def->variant_values[fn_err], "Err");
+        ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", TYPE_ENUM, ssa_invalid(), 0,
+                            ssa_etaddr, ssa_fn_err_tag, 1, 0, 0);
+    }
 
     int fn_err_off = enum_payload_offset_for(fn_def, fn_err);
     IrOperand err_dst_ptr = etaddr;
+    SsaValue ssa_err_dst = ssa_etaddr;
     if (fn_err_off > 0) {
         err_dst_ptr = ir_new_temp(cx->fn, type_make_pointer(fn_type));
         IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
@@ -5577,19 +5633,37 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->a = etaddr;
         add->imm = fn_err_off;
         add->type = err_dst_ptr.type;
+        if (do_ssa && ssa_value_valid(ssa_etaddr)) {
+            ssa_err_dst = ssa_value_new(g_ssa_prog, err_dst_ptr.type, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", err_dst_ptr.type, ssa_err_dst,
+                                1, ssa_etaddr, ssa_invalid(), 0, fn_err_off, 0);
+        }
     }
     if (match_type_is_aggregate(t_err)) {
         /* ADR-0048：Err 聚合负载整块复制到返回枚举的 Err 负载偏移 */
+        int err_sz = type_size_named(type_strip_const(t_err), t_err_name);
         IrInstr *ecp = ir_emit(cx->fn, IR_STRUCT_COPY);
         ecp->a = err_src_ptr;
         ecp->b = err_dst_ptr;
-        ecp->imm = type_size_named(type_strip_const(t_err), t_err_name);
+        ecp->imm = err_sz;
         ecp->type = type_strip_const(t_err);
+        if (do_ssa && ssa_value_valid(ssa_err_src) && ssa_value_valid(ssa_err_dst)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", type_strip_const(t_err),
+                                ssa_invalid(), 0, ssa_err_src, ssa_err_dst, 1, err_sz, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+        }
     } else {
         IrInstr *sterr = ir_emit(cx->fn, IR_STORE_IND);
         sterr->dst = err_dst_ptr;
         sterr->a = err_val;
         sterr->type = t_err;
+        if (do_ssa && ssa_value_valid(ssa_err_dst) && ssa_value_valid(ssa_err_val)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", t_err, ssa_invalid(), 0,
+                                ssa_err_dst, ssa_err_val, 1, 0, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+        }
     }
 
     IrOperand sret_place = ir_local_op("__sret", type_make_pointer(TYPE_VOID), 0, 1, 0);
@@ -5603,8 +5677,19 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     rcp->b = sret_dst;
     rcp->imm = fn_def->total_size;
     rcp->type = TYPE_ENUM;
+    if (do_ssa) {
+        SsaValue ssa_sret = ssa_env_get(cx, "__sret");
+        if (ssa_value_valid(ssa_etaddr) && ssa_value_valid(ssa_sret)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_ENUM,
+                                ssa_invalid(), 0, ssa_etaddr, ssa_sret, 1, fn_def->total_size, 0);
+        } else if (cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+        }
+    }
 
     emit_defer_slice(cx, 0, 1);
+    if (do_ssa && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
+        ssa_term_return(cx->ssa_cur, ssa_invalid(), 0);
     IrInstr *ret = ir_emit(cx->fn, IR_RET);
     ret->flags |= IRF_SRET;
     ret->type = TYPE_VOID;
@@ -5612,9 +5697,12 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
     /* 4. Ok 路径：读取 Ok 负载作为结果值继续 */
     IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);
     lbl->label = ok_label;
+    if (do_ssa)
+        cx->ssa_cur = &sf->blocks[ok_idx];
 
     int src_ok_off = enum_payload_offset_for(src_def, src_ok);
     IrOperand ok_src_ptr = base;
+    SsaValue ssa_ok_src = ssa_base;
     if (src_ok_off > 0) {
         ok_src_ptr = ir_new_temp(cx->fn, type_make_pointer(src_type));
         IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
@@ -5622,16 +5710,33 @@ static IrOperand lower_question_expr(GenCtx *cx, ASTNode *node) {
         add->a = base;
         add->imm = src_ok_off;
         add->type = ok_src_ptr.type;
+        if (do_ssa) {
+            ssa_ok_src = ssa_value_new(g_ssa_prog, ok_src_ptr.type, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", ok_src_ptr.type, ssa_ok_src, 1,
+                                ssa_base, ssa_invalid(), 0, src_ok_off, 0);
+        }
     }
-    if (t_ok == TYPE_UNIT)
+    if (t_ok == TYPE_UNIT) {
+        if (do_ssa)
+            cx->ssa_last = ssa_invalid();
         return ir_imm(0, TYPE_UNIT);
-    if (match_type_is_aggregate(t_ok))
+    }
+    if (match_type_is_aggregate(t_ok)) {
+        if (do_ssa)
+            cx->ssa_last = ssa_ok_src;
         return ok_src_ptr;
+    }
     IrOperand ok_val = ir_new_temp(cx->fn, t_ok);
     IrInstr *ldok = ir_emit(cx->fn, IR_LOAD_IND);
     ldok->dst = ok_val;
     ldok->a = ok_src_ptr;
     ldok->type = t_ok;
+    if (do_ssa) {
+        SsaValue ssa_ok_val = ssa_value_new(g_ssa_prog, t_ok, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", t_ok, ssa_ok_val, 1, ssa_ok_src,
+                            ssa_invalid(), 0, 0, 0);
+        cx->ssa_last = ssa_ok_val;
+    }
     return ok_val;
 }
 
