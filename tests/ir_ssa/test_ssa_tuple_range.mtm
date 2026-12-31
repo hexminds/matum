@@ -1,0 +1,7 @@
+// test_ssa_tuple_range.mtm — CM-06 / TC-0291:
+// Verify SSA dual-emit for AST_TUPLE and AST_RANGE construction.
+function main(): i32 {
+    let pair: (i32, i32) = (10, 20);
+    let r: Range(i32) = 5..7;
+    return pair.0 + pair.1 + r.start + r.end;
+}

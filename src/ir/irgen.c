@@ -2738,8 +2738,13 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
         gen_add_local_ex(cx, tname, tt, ts, 0, 0, 0, 0, 1);
         IrOperand place = ir_local_op(tname, tt, 0, 0, 0);
         IrOperand base = emit_lea(cx, place, type_make_pointer(tt), ts);
-        if (cx->ssa_on && cx->ssa_func)
-            cx->ssa_func->incomplete = 1;
+        SsaValue ssa_base = ssa_invalid();
+        if (cx->ssa_on) {
+            ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
+            ssa_base = cx->ssa_last;
+            if (!ssa_value_valid(ssa_base) && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+        }
         for (int i = 0; i < node->arg_count; i++) {
             char fname[32];
             snprintf(fname, sizeof(fname), "_%d", i);
@@ -2751,6 +2756,7 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
                 continue;
             }
             IrOperand faddr = base;
+            SsaValue ssa_faddr = ssa_base;
             if (off > 0) {
                 faddr = ir_new_temp(cx->fn, type_make_pointer(ft));
                 IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
@@ -2758,26 +2764,51 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
                 add->a = base;
                 add->imm = off;
                 add->type = faddr.type;
+                if (cx->ssa_on && ssa_value_valid(ssa_base)) {
+                    ssa_faddr =
+                        ssa_value_new(g_ssa_prog, type_make_pointer(ft), ssa_temp_name(g_ssa_prog));
+                    ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", type_make_pointer(ft),
+                                        ssa_faddr, 1, ssa_base, ssa_invalid(), 0, off, 0);
+                } else {
+                    ssa_faddr = ssa_invalid();
+                }
             }
             if (type_is_struct(ft) || (type_is_enum(ft) && fs && enum_registry_lookup(fs) &&
                                        enum_registry_lookup(fs)->payload_size > 0)) {
                 int fsz = type_is_struct(ft) ? type_size_named(ft, fs)
                                              : enum_registry_lookup(fs)->total_size;
                 IrOperand src = lower_struct_base_ex(cx, node->args[i], fs);
+                SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
                 IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
                 cp->a = src;
                 cp->b = faddr;
                 cp->imm = fsz;
                 cp->type = type_is_struct(ft) ? TYPE_STRUCT : TYPE_ENUM;
+                if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_faddr)) {
+                    ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", cp->type,
+                                        ssa_invalid(), 0, ssa_src, ssa_faddr, 1, fsz, 0);
+                } else if (cx->ssa_on && cx->ssa_func) {
+                    cx->ssa_func->incomplete = 1;
+                }
             } else {
                 IrOperand val = lower_expr(cx, node->args[i]);
                 val = convert_to(cx, val, expr_type_cx(cx, node->args[i]), ft);
+                SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
                 IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
                 st->dst = faddr;
                 st->a = val;
                 st->type = ft;
+                if (cx->ssa_on && ssa_scalar_ok(ft) && ssa_value_valid(ssa_faddr) &&
+                    ssa_value_valid(ssa_val)) {
+                    ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", ft, ssa_invalid(),
+                                        0, ssa_faddr, ssa_val, 1, 0, 0);
+                } else if (cx->ssa_on && cx->ssa_func) {
+                    cx->ssa_func->incomplete = 1;
+                }
             }
         }
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_base;
         return base;
     }
     if (node->type == AST_RANGE) {
@@ -2791,18 +2822,32 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
         gen_add_local_ex(cx, tname, rt, rs, 0, 0, 0, 0, 1);
         IrOperand place = ir_local_op(tname, rt, 0, 0, 0);
         IrOperand base = emit_lea(cx, place, type_make_pointer(rt), rs);
-        if (cx->ssa_on && cx->ssa_func)
-            cx->ssa_func->incomplete = 1;
+        SsaValue ssa_base = ssa_invalid();
+        if (cx->ssa_on) {
+            ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
+            ssa_base = cx->ssa_last;
+            if (!ssa_value_valid(ssa_base) && cx->ssa_func)
+                cx->ssa_func->incomplete = 1;
+        }
         /* start at offset 0 */
         IrOperand lv = lower_expr(cx, node->left);
         lv = convert_to(cx, lv, expr_type_cx(cx, node->left), et);
+        SsaValue ssa_lv = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *st0 = ir_emit(cx->fn, IR_STORE_IND);
         st0->dst = base;
         st0->a = lv;
         st0->type = et;
+        if (cx->ssa_on && ssa_scalar_ok(et) && ssa_value_valid(ssa_base) &&
+            ssa_value_valid(ssa_lv)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", et, ssa_invalid(), 0,
+                                ssa_base, ssa_lv, 1, 0, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+        }
         /* end at offset_of(end) */
         int end_off = struct_registry_field_offset(rs, "end");
         IrOperand end_addr = base;
+        SsaValue ssa_end_addr = ssa_base;
         if (end_off > 0) {
             end_addr = ir_new_temp(cx->fn, type_make_pointer(et));
             IrInstr *add = ir_emit(cx->fn, IR_ADD_IMM);
@@ -2810,13 +2855,31 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
             add->a = base;
             add->imm = end_off;
             add->type = end_addr.type;
+            if (cx->ssa_on && ssa_value_valid(ssa_base)) {
+                ssa_end_addr =
+                    ssa_value_new(g_ssa_prog, type_make_pointer(et), ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", type_make_pointer(et),
+                                    ssa_end_addr, 1, ssa_base, ssa_invalid(), 0, end_off, 0);
+            } else {
+                ssa_end_addr = ssa_invalid();
+            }
         }
         IrOperand rv = lower_expr(cx, node->right);
         rv = convert_to(cx, rv, expr_type_cx(cx, node->right), et);
+        SsaValue ssa_rv = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *st1 = ir_emit(cx->fn, IR_STORE_IND);
         st1->dst = end_addr;
         st1->a = rv;
         st1->type = et;
+        if (cx->ssa_on && ssa_scalar_ok(et) && ssa_value_valid(ssa_end_addr) &&
+            ssa_value_valid(ssa_rv)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", et, ssa_invalid(), 0,
+                                ssa_end_addr, ssa_rv, 1, 0, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
+            cx->ssa_func->incomplete = 1;
+        }
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_base;
         return base;
     }
     if (node->type == AST_FIELD_ACCESS) {

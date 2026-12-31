@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 290 张：Confirmed 18、Done 244、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 23。
+> 收录 291 张：Confirmed 18、Done 245、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 23。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（244）
+### Done（245）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -277,6 +277,7 @@
 | TC-0286 | ADR-0068：原生非标签 union 类型（Q1=A, Q2=B, Q3=B，双前端同步） | L3 | 2026-12-31T01:40:00+08:00 | [TC-0286-adr0068-untagged-union.md](TC-0286-adr0068-untagged-union.md) |
 | TC-0287 | ADR-0069：范围类型 Range(T)/RangeInclusive(T) 与 ../..= 运算符（Q1=A, Q2=A, Q3=B，双前端同步） | L3 | 2026-12-31T02:03:00+08:00 | [TC-0287-adr0069-range-type.md](TC-0287-adr0069-range-type.md) |
 | TC-0290 | CM-05：清零 irgen.c 指针/函数 lea 相关 3 处 incomplete = 1（IRV_FUNC / IR_PTR_SUB / IR_PTR_DIFF） | L2 | 2026-12-31T08:42:00+08:00 | [TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md](TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
+| TC-0291 | CM-06：SSA 双发射补齐 AST_TUPLE 与 AST_RANGE 聚合构造，并审计 CM-06 全部 17 处 incomplete = 1 | L2 | 2026-12-31T08:46:00+08:00 | [TC-0291-cm06-ssa-tuple-range.md](TC-0291-cm06-ssa-tuple-range.md) |
 
 ### Completed（2）
 

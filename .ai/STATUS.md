@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 290 (Confirmed 18, Done 244, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
-- **Sessions**: 228 (latest: [SESSION-20261231-06](sessions/SESSION-20261231-06.md))
+- **Task cards**: 291 (Confirmed 18, Done 245, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 23)
+- **Sessions**: 229 (latest: [SESSION-20261231-07](sessions/SESSION-20261231-07.md))
 - **ADRs**: 70
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0291](task-cards/TC-0291-cm06-ssa-tuple-range.md) | Done | L2 | 2026-12-31T08:46:00+08:00 | CM-06：SSA 双发射补齐 AST_TUPLE 与 AST_RANGE 聚合构造，并审计 CM-06 全部 17 处 incomplete = 1 |
 | [TC-0290](task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) | Done | L2 | 2026-12-31T08:42:00+08:00 | CM-05：清零 irgen.c 指针/函数 lea 相关 3 处 incomplete = 1（IRV_FUNC / IR_PTR_SUB / IR_PTR_DIFF） |
 | [TC-0289](task-cards/TC-0289-adr0070-tinycc-s2-full-chain.md) | Unknown | - | - | TC-0289 — ADR-0070 路线 A S2：全链路 TinyCC 闭环验证（`tatum c8302c62` + `matum 263df82`） |
 | [TC-0288](task-cards/TC-0288-adr0070-tinycc-s1-probe.md) | Unknown | - | - | TC-0288 — ADR-0070 路线 A S1：TinyCC 编译 `matum` stage0 与双宿主交叉固定点验证 |
 | [TC-0287](task-cards/TC-0287-adr0069-range-type.md) | Done | L3 | 2026-12-31T02:03:00+08:00 | ADR-0069：范围类型 Range(T)/RangeInclusive(T) 与 ../..= 运算符（Q1=A, Q2=A, Q3=B，双前端同步） |
-| [TC-0286](task-cards/TC-0286-adr0068-untagged-union.md) | Done | L3 | 2026-12-31T01:40:00+08:00 | ADR-0068：原生非标签 union 类型（Q1=A, Q2=B, Q3=B，双前端同步） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2026-12-31 | [SESSION-20261231-07](sessions/SESSION-20261231-07.md) | CM-06 / TC-0291 审计 17 处 `incomplete = 1` 并补齐 `AST_TUPLE` / `AST_RANGE` SSA 双发射 |
 | 2026-12-31 | [SESSION-20261231-06](sessions/SESSION-20261231-06.md) | CM-05 / TC-0290 SSA 双发射补齐 `IRV_FUNC` `lea`、`IR_PTR_SUB` 与 `IR_PTR_DIFF` |
 | 2026-12-31 | [SESSION-20261231-05](sessions/SESSION-20261231-05.md) | ADR-0070 全源码可信自举定案与 TinyCC S1 双宿主固定点验证 |
 | 2026-12-31 | [SESSION-20261231-04](sessions/SESSION-20261231-04.md) | ADR-0069 `Range(T)` / `RangeInclusive(T)` 双前端落地与 `NP-14` 收官 |
 | 2026-12-31 | [SESSION-20261231-03](sessions/SESSION-20261231-03.md) | ADR-0068 原生非标签 `union` 双前端落地与全量收口 |
-| 2026-12-31 | [SESSION-20261231-02](sessions/SESSION-20261231-02.md) | ADR-0067 `never` 类型双前端落地与全量收口 |
