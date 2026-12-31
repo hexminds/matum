@@ -2151,3 +2151,12 @@
 - **根因**：`src/lib/sys.mtm:520` 约定 `command` 上限为 4095 UTF-8 字节（`cbuf: char[4096]`），`src/lib/sys_win.mtm` 最终命令行缓冲 `cmd` 为 `u16[8192]`，但中间宽字符缓冲 `wcmd` 仅为 `u16[2048]`；18 个 `.obj` 路径加上 5 个 `-L` 路径后命令超过 2048 字符，触发 `MultiByteToWideChar` 失败并返回 `-7`。
 - **修法**：将 `src/lib/sys_win.mtm:719-720` 的 `wcmd` 扩至 `u16[4096]`，与 `sys.mtm` 契约及 `cmd: u16[8192]` 对齐。
 - **验证**：见 `TC-0318` 的 `python tools/verify.py --bootstrap` 全量复验结果。
+
+### BUG-155 `src/backend/x64_ir.c` 的 `extern_cap = 256` 固定上限导致大模块跨单元 + 内建 `EXTERN` 静默截断（丢 `WriteFile`）
+- **状态**：Fixed（随 `TC-0323` 发现并修复）
+- **发现时间**：2026-12-31
+- **现象**：`TC-0323` 从 `codegen_x64.mtm` 抽离 `codegen_i128.mtm` 后，`bootstrap/codegen_x64.asm` 在 L2 stage1 汇编失败：`error[AS012]: undefined symbol 'WriteFile'`。
+- **位置**：`src/backend/x64_ir.c`（`x64_emit_program` 中 `int extern_cap = 256;` 与 `build_externs` 循环的 `n < cap` 截断）。
+- **根因**：`build_externs` 按顺序收集 `p->externs`、可达跨模块调用和 `g_be->builtin_externs`，总上限硬编码为 `256`。`codegen_x64.mtm` 拆出 `codegen_i128.mtm` 后新增跨模块调用，挤满 `256` 槽位，导致内建 `WriteFile`（紧跟 `ReadFile` 之后）被静默截断而未发射 `EXTERN WriteFile:PROC`。
+- **修复**：将 `extern_cap` 提升至 `1024`（后续可按需改为动态扩容）。
+- **关联**：`TC-0323`

@@ -3598,7 +3598,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
 
     char (*externs)[64] = NULL;
     int extern_count = 0;
-    int extern_cap = 256;
+    int extern_cap = 1024;
     externs = (char (*)[64])malloc(sizeof(char[64]) * extern_cap);
     extern_count = build_externs(externs, extern_cap, program, reachable);
     if (g_be->emit_extern_data) {
