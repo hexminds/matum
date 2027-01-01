@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.48
+version: 0.49
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -21,7 +21,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | Phase | Slice ID | Topic | Precondition | Status | Task Card / ADR |
 | --- | --- | --- | --- | --- | --- |
 | P0 | **CM-01** | Re-verify Windows full baseline + sync `development-status.md` | — | **Done** (2026-12-31) | [development-status.md](../development-status.md) |
-| P0 | **CM-02** | Consume `tatum` `TC-503` receipt; re-verify Ubuntu `tcc 0.9.28rc` 109/109 zero warnings | `tatum` commits `TC-503` | Pending | `.ai/inbox/2026-12-31-tatum-to-matum-tinycc-s2-receipt.md` |
+| P0 | **CM-02** | Consume `tatum` `TC-503` receipt; re-verify Ubuntu `tcc 0.9.28rc` 109/109 zero warnings | `tatum` commits `TC-503` | **Done** (2027-01-01; Ubuntu `tcc 0.9.28rc` on `tatum` `f8b47ca2`: `109/109`, 0 errors, 0 warnings; receipt handled and deleted) | [SESSION-20270101-10](../../.ai/sessions/SESSION-20270101-10.md) |
 | P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | Pending | Card TBD |
 | P0 | **CM-04** | Sync stale controlled docs (`charter.md` §3.2, `next-phase-plan.md`) | — | **Done** (2026-12-31, `ADR-0074` Accepted; invariants `I-01`–`I-12` unchanged) | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
 | P1 | **CM-05** | P1-a batch 1: clear ptr/fn `lea` `incomplete = 1` in `irgen.c` (`L2365`/`L3422`/`L3446`) | CM-01 | **Done** (2026-12-31) | [TC-0290](../../tracking/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
@@ -43,7 +43,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | P3 | **CM-15** | Zero-heap `dyn Trait` (`{ data_ptr, vtable_ptr }`) | Review ADR-0028/0034 | **Done** (`ADR-0077` Accepted; S1 `TC-0347`, S2 `TC-0349` Done) | [ADR-0077](../adr/0077-zero-heap-dyn-trait.md), [TC-0347](../../tracking/task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md), [TC-0349](../../tracking/task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) |
 | P3 | **CM-16** | CPU feature gating (`-march`), modern scalar ops (`cmov*`/`popcnt`/`tzcnt`/`lzcnt`), explicit SIMD/AVX2-FMA | CM-09b, ADR approved | Pending (**T3 long-term**) | ADR TBD |
 | P3 | **CM-21** | Contextual literal typing + built-in `cstr`/`c"..."` literals | ADR approved | **Done** (**S1 `TC-0352` Done**; **S2 `TC-0355` Done**; [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) `Accepted` 0.2) | [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md), [TC-0352](../../tracking/task-cards/TC-0352-cm21-s1-contextual-literal-typing.md), [TC-0355](../../tracking/task-cards/TC-0355-cm21-s2-cstr-literals.md) |
-| P3 | **CM-22** | Kernel naked/interrupt attributes (`#[naked]`/`#[interrupt]`) & SMP constraints + L2 `dereference(pointer(u8))` write-width audit | ADR approved | Pending (write-width audit **T0**; attrs **T2**) | Audit / ADR TBD |
+| P3 | **CM-22** | Kernel naked/interrupt attributes (`#[naked]`/`#[interrupt]`) & SMP constraints + L2 `dereference(pointer(u8))` write-width audit | ADR approved | In Progress (write-width audit **T0 Done** via `TC-0342` / `BUG-159`; `#[interrupt]` GP save/restore fixed via `TC-0359` / `BUG-168`; attrs/SMP **T2** pending ADR) | [TC-0342](../../tracking/task-cards/TC-0342-fix-bug159-l2-u8-ptr-store-width.md), [TC-0359](../../tracking/task-cards/TC-0359-interrupt-save-gp-regs.md), ADR TBD |
 
 ---
 

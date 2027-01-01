@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 358 (Confirmed 18, Done 311, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 298 (latest: [SESSION-20270101-22](sessions/SESSION-20270101-22.md))
+- **Task cards**: 359 (Confirmed 18, Done 312, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 300 (latest: [SESSION-20270101-24](sessions/SESSION-20270101-24.md))
 - **ADRs**: 81
 - **Open bugs**: 0 (none)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0359](../tracking/task-cards/TC-0359-interrupt-save-gp-regs.md) | Done | L2 | 2027-01-01T21:20:00+08:00 | Fix BUG-168: save/restore GP registers in x64 #[interrupt] functions on both frontends |
 | [TC-0358](../tracking/task-cards/TC-0358-bug163-str-len-nul.md) | Done | L2 | 2027-01-01T20:34:00+08:00 | Fix BUG-163: exact byte length for str literals in stage0 and 16-byte {ptr, len} str in self-hosted compiler |
 | [TC-0357](../tracking/task-cards/TC-0357-move-tracking-records-out-of-ai.md) | Done | L2 | 2027-01-01 | Move project tracking records out of .ai/ and docs/ into tracking/ |
 | [TC-0356](../tracking/task-cards/TC-0356-bug167-l2-ext-tables-dynamic-growth.md) | Done | L2 | 2027-01-01T20:05:00+08:00 | Fix BUG-167: dynamic realloc growth for L2 ext_* symbol tables |
 | [TC-0355](../tracking/task-cards/TC-0355-cm21-s2-cstr-literals.md) | Done | L2 | 2027-01-01T19:38:00+08:00 | CM-21 S2: Built-in cstr type and c"..." literals (dual frontend) |
-| [TC-0354](../tracking/task-cards/TC-0354-unified-compiler-stage-naming.md) | Done | L2 | 2027-01-01T19:22:00+08:00 | Unify compiler stage naming to matumc-stage{0,1,2,3} and emit final bootstrap/matumc |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-24](sessions/SESSION-20270101-24.md) | Fix suite-output column alignment and BUG-168 interrupt GP register save/restore (TC-0359) |
+| 2027-01-01 | [SESSION-20270101-23](sessions/SESSION-20270101-23.md) | Verify HEAD baseline, refresh status/plan docs, and log BUG-168 interrupt register-save gap |
 | 2027-01-01 | [SESSION-20270101-22](sessions/SESSION-20270101-22.md) | Drop tracking/ handoff notes to 13 sibling repos and fix BUG-163 (TC-0358) |
 | 2027-01-01 | [SESSION-20270101-21](sessions/SESSION-20270101-21.md) | Relocate task-cards, bug-log, perf-baseline, and development-log into tracking/ |
 | 2027-01-01 | [SESSION-20270101-20](sessions/SESSION-20270101-20.md) | Fix BUG-167: Dynamic `realloc` Growth for L2 `ext_*` Symbol Tables (TC-0356) |
-| 2027-01-01 | [SESSION-20270101-19](sessions/SESSION-20270101-19.md) | Built-in `cstr` and `c"..."` Literals (CM-21 S2 / TC-0355) |
-| 2027-01-01 | [SESSION-20270101-18](sessions/SESSION-20270101-18.md) | Unified Compiler Stage Naming (TC-0354 / ADR-0081) |

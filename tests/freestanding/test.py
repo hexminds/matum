@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -234,6 +235,51 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         irq_src,
         " ".join(cmd),
         out,
+    )
+
+    # 6b. BUG-168 / TC-0359: #[interrupt] saves and restores all GP registers
+    # around the handler body before iretq.
+    irq_save_src = os.path.join(tmp, "irq_save_gp.mtm")
+    irq_save_asm = os.path.join(tmp, "irq_save_gp.asm")
+    with open(irq_save_src, "w", encoding="utf-8") as f:
+        f.write(
+            "let irq_counter: u64 = 0;\n"
+            "unsafe function irq_bump(x: u64): u64 {\n"
+            "    return x + 1;\n"
+            "}\n"
+            "#[interrupt]\n"
+            "unsafe function irq_save_probe(): void {\n"
+            "    irq_counter = irq_bump(irq_counter);\n"
+            "    return;\n"
+            "}\n"
+        )
+    cmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", irq_save_asm, irq_save_src]
+    rc, out, dur = run_cmd(cmd)
+    irq_save_txt = ""
+    if os.path.exists(irq_save_asm):
+        with open(irq_save_asm, "r", encoding="utf-8", errors="replace") as f:
+            irq_save_txt = f.read()
+    gp_regs = [
+        "rax", "rbx", "rcx", "rdx", "rsi", "rdi",
+        "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+    ]
+    missing = [
+        f"{op} {reg}"
+        for op in ("push", "pop")
+        for reg in gp_regs
+        if not re.search(rf"\b{op}\s+{reg}\b", irq_save_txt)
+    ]
+    ok = (rc == 0) and ("iretq" in irq_save_txt) and not missing
+    record(
+        "freestanding/interrupt_saves_gp_regs",
+        "freestanding",
+        "exit=0, push/pop all 14 GP regs + iretq",
+        f"exit={rc}, missing={len(missing)}",
+        ok,
+        dur,
+        irq_save_src,
+        " ".join(cmd),
+        out + ("" if not missing else " missing: " + ", ".join(missing)),
     )
 
     # 7. Heap-hook contract (ADR-0027 / TC-0098): user-provided malloc/realloc/

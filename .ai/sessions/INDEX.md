@@ -3,12 +3,14 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 298 份：当前 42 份，归档 256 份。
+> 收录 300 份：当前 44 份，归档 256 份。
 
-### 2027-01（22 份）
+### 2027-01（24 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-24` | Fix suite-output column alignment and BUG-168 interrupt GP register save/restore (TC-0359) | [SESSION-20270101-24.md](SESSION-20270101-24.md) |
+| 2027-01-01 | `SESSION-20270101-23` | Verify HEAD baseline, refresh status/plan docs, and log BUG-168 interrupt register-save gap | [SESSION-20270101-23.md](SESSION-20270101-23.md) |
 | 2027-01-01 | `SESSION-20270101-22` | Drop tracking/ handoff notes to 13 sibling repos and fix BUG-163 (TC-0358) | [SESSION-20270101-22.md](SESSION-20270101-22.md) |
 | 2027-01-01 | `SESSION-20270101-21` | Relocate task-cards, bug-log, perf-baseline, and development-log into tracking/ | [SESSION-20270101-21.md](SESSION-20270101-21.md) |
 | 2027-01-01 | `SESSION-20270101-20` | Fix BUG-167: Dynamic `realloc` Growth for L2 `ext_*` Symbol Tables (TC-0356) | [SESSION-20270101-20.md](SESSION-20270101-20.md) |

@@ -11472,7 +11472,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
     if (is_128_ty(cg.cur_ret_type) != 0) { ab_str(address(fn_ab), "    xor edx, edx\n"); }
     emit_lbl(address(fn_ab), cg.fn_ret_lbl);
     if (is_interrupt != 0) {
-        ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    iretq\n");
+        ab_str(address(fn_ab), ":\n    mov rsp, rbp\n    pop rbp\n    pop r15\n    pop r14\n    pop r13\n    pop r12\n    pop r11\n    pop r10\n    pop r9\n    pop r8\n    pop rdi\n    pop rsi\n    pop rdx\n    pop rcx\n    pop rbx\n    pop rax\n    iretq\n");
     } else {
         ab_str(address(fn_ab), ":\n");
         if (is_ph != 0) {
@@ -11492,6 +11492,9 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
     cg.ab = out_ab;
     ab_fn_sym(cg, out_ab, fn_slot);
     codegen_target::emit_proc_open_suffix(out_ab, is_posix_fn);
+    if (is_interrupt != 0) {
+        ab_str(out_ab, "    push rax\n    push rbx\n    push rcx\n    push rdx\n    push rsi\n    push rdi\n    push r8\n    push r9\n    push r10\n    push r11\n    push r12\n    push r13\n    push r14\n    push r15\n");
+    }
     ab_str(out_ab, "    push rbp\n    mov rbp, rsp\n");
     if (frame_sz > 4096) {
         let lp_probe: i32 = new_label(cg);

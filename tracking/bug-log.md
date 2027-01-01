@@ -2305,3 +2305,20 @@
 - **判定**：代码缺陷（违背 `low-level-design.md` §1.2 超限显式终止 / 动态扩容要求）。
 - **建议修法**：另开 L2 任务卡，复用 `TC-0163` / `TC-0218` 的 `realloc` 动态倍增扩容模式，统一消除 `cg.ext_*`、`el_ext_*`、`cg.ext_data_*`、`cg.ext_decl_*` 的固定上限与静默截断。
 - **关联**：`TC-0355`、`TC-0163`、`TC-0218`
+
+### BUG-168 `#[interrupt]` 在 x64（C11 与 `matumc`）只把 `ret` 改为 `iretq`，未按 ADR-0023 决策 1 保存/恢复被修改的易失寄存器
+- **状态**：Fixed（`TC-0359`；2027-01-01T21:18:58+08:00）
+- **发现时间**：2027-01-01T21:06:52+08:00
+- **位置**：
+  - `src/backend/x64_ir.c:2082-2084`（`emit_function_epilogue` 仅 `iretq`；`is_interrupt` 无其他序言/尾声处理）
+  - `compiler/src/codegen_x64.mtm:11474-11476`（仅 `iretq` 替代 `ret`）
+  - `docs/adr/0023-os-interrupt-and-mmio-primitives.md` §决策 1（要求后端在序言保存被修改的易失寄存器并在 `iretq` 前恢复）
+- **现象**：用 `build/release/matumc-stage0.exe --target=x64-freestanding -S -c` 编译
+  `#[interrupt] unsafe function isr(): void { g = helper(g); }`，产出
+  `matumc_fn_isr PROC` 直接 `push rbp; mov rbp, rsp; ...; call matumc_fn_helper; ...; iretq`，
+  全程无 `push/pop` 保存 `rcx`/`rdx`/`r8`/`r9`/`rax` 等易失寄存器；被中断上下文在中断返回后寄存器已被破坏。
+- **判定**：实现与 `ADR-0023` 决策 1 契约不一致（双前端同缺，属 `CM-22` 评估面）；现有测试 `freestanding/interrupt_emits_iretq` 只断言 `iretq` 存在，未覆盖寄存器保存。
+- **建议修法**：另开 L2 任务卡，在两端 `#[interrupt]` 序言/尾声按 ABI 保存全部易失 GP（及被使用的 XMM）寄存器或在文档中明确收窄决策 1 为「仅裸函数跳板用法」并新增相应诊断/回归。
+- **修复（`TC-0359`）**：两端 `#[interrupt]` 序言在 `push rbp` 前压入全部 14 个 GP 寄存器（`rax`/`rbx`/`rcx`/`rdx`/`rsi`/`rdi`/`r8`–`r15`，112 字节保持 16 字节调用对齐），尾声在 `mov rsp, rbp; pop rbp` 后逆序弹出再 `iretq`。新增 `tests/freestanding/test.py` 用例 `freestanding/interrupt_saves_gp_regs`。
+- **验证**：红基线（改前）`freestanding` stage0 `28/29`、self-hosted `20/21`（仅新用例缺全部 GP push/pop 失败）；绿：`python tools/verify.py --bootstrap --force` → `VERIFY OK`（230.33s；stage0 `63 suites | 1196/1196 passed`，self-hosted `63 suites | 927/927 passed`，28 模块固定点 SHA-256 `053589E3E8849953527627BBFB8B68AA17193333EA801D318F89E6856B14A295`）。
+- **关联**：`ADR-0023`、`CM-22`、`FR-30`、`TC-0359`
