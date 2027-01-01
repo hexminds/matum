@@ -56,7 +56,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'Type': 'compile_error'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/registry_range_build.toml', '--check-specs'],
   'Name': 'depspec/registry_range_build',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'registry_range_build.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@1.2.3+build' for alias 'a': registry version range is "
                   "invalid: build metadata ('+') is not supported",
@@ -64,7 +64,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/registry_range_partial.toml', '--check-specs'],
   'Name': 'depspec/registry_range_partial',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'registry_range_partial.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@>=1.2' for alias 'a': registry version range is invalid: "
                   'expected three-part version MAJOR.MINOR.PATCH',
@@ -72,7 +72,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/registry_range_bad_op.toml', '--check-specs'],
   'Name': 'depspec/registry_range_bad_op',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'registry_range_bad_op.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@^^1.2.3' for alias 'a': registry version range is invalid: "
                   'expected a version like 1.2.3',
@@ -80,7 +80,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/registry_range_dangling.toml', '--check-specs'],
   'Name': 'depspec/registry_range_dangling',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'registry_range_dangling.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@>=1.2.3<' for alias 'a': registry version range is invalid: "
                   'expected a version like 1.2.3',
@@ -88,7 +88,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/registry_two_part.toml', '--check-specs'],
   'Name': 'depspec/registry_two_part',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'registry_two_part.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@1.2' for alias 'a': registry version range is invalid: "
                   'expected three-part version MAJOR.MINOR.PATCH',
@@ -148,7 +148,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'Type': 'compile_error'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl02_leading_zero.toml', '--check-specs'],
   'Name': 'depspec/sl02_leading_zero',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl02_leading_zero.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@01.2.3' for alias 'a': registry version range is invalid: "
                   'version numbers must not have leading zeros',
@@ -156,7 +156,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl02_leading_zero_range.toml', '--check-specs'],
   'Name': 'depspec/sl02_leading_zero_range',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl02_leading_zero_range.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@^01.2.3' for alias 'a': registry version range is invalid: "
                   'version numbers must not have leading zeros',
@@ -164,7 +164,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl02_overflow.toml', '--check-specs'],
   'Name': 'depspec/sl02_overflow',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl02_overflow.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@999999999999.0.0' for alias 'a': registry version range is "
                   'invalid: version number is out of range',
@@ -172,7 +172,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl02_caret_overflow.toml', '--check-specs'],
   'Name': 'depspec/sl02_caret_overflow',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl02_caret_overflow.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@^4294967295.0.0' for alias 'a': registry version range is "
                   'invalid: version range upper bound overflow',
@@ -180,7 +180,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl02_tilde_overflow.toml', '--check-specs'],
   'Name': 'depspec/sl02_tilde_overflow',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl02_tilde_overflow.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@~0.4294967295.0' for alias 'a': registry version range is "
                   'invalid: version range upper bound overflow',
@@ -188,7 +188,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl12_reject_neq.toml', '--check-specs'],
   'Name': 'depspec/sl12_reject_neq',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl12_reject_neq.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@!=1.2.3' for alias 'a': registry version range is invalid: "
                   'expected a version like 1.2.3',
@@ -196,7 +196,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl12_reject_comma.toml', '--check-specs'],
   'Name': 'depspec/sl12_reject_comma',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'sl12_reject_comma.toml:6: error: invalid dependency spec '
                   "'registry:acme.json@>=1.0.0,<2.0.0' for alias 'a': registry version range is "
                   'invalid: expected a version like 1.2.3',
@@ -204,7 +204,7 @@ TEST_CASES = [{'ExpectErrors': "unknown_scheme.toml:6: error: invalid dependency
   'File': 'tests/manifest/empty.mtm'},
  {'CompilerArgs': ['--manifest', 'tests/depspec/sl12_reject_range_space.toml', '--check-specs'],
   'Name': 'depspec/sl12_reject_range_space',
-  'SkipCompiler': 'l2_stage3',
+  'SkipCompiler': 'stage3',
   'ExpectErrors': 'spec must be ASCII without spaces or tabs',
   'Type': 'compile_error',
   'File': 'tests/manifest/empty.mtm'}]
@@ -222,32 +222,32 @@ CLI_CASES = [{'Args': ['--manifest', 'tests/depspec/path_rel.toml', '--check-spe
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=^1.2.3 rev=-\n'
                   'range=a req=^1.2.3 expanded=>=1.2.3,<2.0.0',
   'Name': 'depspec/registry_range',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/registry_range_caret_zero.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=^0.2.3 rev=-\n'
                   'range=a req=^0.2.3 expanded=>=0.2.3,<0.3.0',
   'Name': 'depspec/registry_range_caret_zero',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/registry_range_caret_zz.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=^0.0.3 rev=-\n'
                   'range=a req=^0.0.3 expanded==0.0.3',
   'Name': 'depspec/registry_range_caret_zz',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/registry_range_tilde.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=~1.2.3 rev=-\n'
                   'range=a req=~1.2.3 expanded=>=1.2.3,<1.3.0',
   'Name': 'depspec/registry_range_tilde',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/registry_range_union.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=^1.0.0||^2.0.0 rev=-\n'
                   'range=a req=^1.0.0||^2.0.0 expanded=>=1.0.0,<2.0.0||>=2.0.0,<3.0.0',
   'Name': 'depspec/registry_range_union',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/registry_range_explicit.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=>=1.2.3<2.0.0 rev=-\n'
                   'range=a req=>=1.2.3<2.0.0 expanded=>=1.2.3,<2.0.0',
   'Name': 'depspec/registry_range_explicit',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/git_short.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=git target=https://example.com/a.git version=- rev=3f2a1b9',
   'Name': 'depspec/git_short'},
@@ -263,19 +263,19 @@ CLI_CASES = [{'Args': ['--manifest', 'tests/depspec/path_rel.toml', '--check-spe
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=~0.0.3 rev=-\n'
                   'range=a req=~0.0.3 expanded=>=0.0.3,<0.1.0',
   'Name': 'depspec/sl12_tilde_zero_zero',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/sl12_explicit_eq.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version==1.2.3 rev=-\n'
                   'range=a req==1.2.3 expanded==1.2.3',
   'Name': 'depspec/sl12_explicit_eq',
-  'SkipCompiler': 'l2_stage3'},
+  'SkipCompiler': 'stage3'},
  {'Args': ['--manifest', 'tests/depspec/sl12_multi_union.toml', '--check-specs'],
   'ExpectOutput': 'spec=a scheme=registry target=acme.json version=>=1.0.0<1.5.0||>=2.0.0<3.0.0 '
                   'rev=-\n'
                   'range=a req=>=1.0.0<1.5.0||>=2.0.0<3.0.0 '
                   'expanded=>=1.0.0,<1.5.0||>=2.0.0,<3.0.0',
   'Name': 'depspec/sl12_multi_union',
-  'SkipCompiler': 'l2_stage3'}]
+  'SkipCompiler': 'stage3'}]
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()

@@ -2,7 +2,7 @@
 card_id: TC-0353
 title: Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3}
 level: L2
-status: Ready
+status: Done
 owner: funnyddq
 created: 2027-01-01T19:03:00+08:00
 adr: ADR-0080
@@ -54,7 +54,16 @@ Implement [ADR-0080](../../docs/adr/0080-retire-l1-single-file-bootstrap.md) (on
 
 ## 3. Acceptance Criteria
 
-- [ ] `ADR-0080` marked `Accepted` and registered in `docs/adr/README.md`.
-- [ ] `matumc.mtm` and `matumc_linux.mtm` deleted.
-- [ ] `tools/bootstrap.py` produces `bootstrap/stage{1,2,3}[.exe]` and passes binary SHA-256 fixed point.
-- [ ] `tools/verify.py --bootstrap` exits `0` with 0 failures and no stale `stage1.exe not found` warning.
+- [x] `ADR-0080` marked `Accepted` and registered in `docs/adr/README.md`.
+- [x] `matumc.mtm` and `matumc_linux.mtm` deleted.
+- [x] `tools/bootstrap.py` produces `bootstrap/stage{1,2,3}[.exe]` and passes binary SHA-256 fixed point.
+- [x] `tools/verify.py --bootstrap` exits `0` with 0 failures and no stale `stage1.exe not found` warning.
+
+## 4. Verification Evidence (2027-01-01)
+
+`python tools/verify.py --bootstrap` → `VERIFY OK` (163.99s):
+- Gates: `check_docs`, `doc_version` (138 locked docs), `check_copyright` (144 files), `check_drift`, `gen_ai_index`, `check_context_budget`, `docs_site_selftest`, `docs_site` — all `PASS`.
+- `bootstrap`: 28 modules, `stage2.exe == stage3.exe`, SHA-256 `95F55CC496AEC873C3A4FC0BB1513EC7FDBBF9EE2B69D3C17A71A02B8A0DA498` (55.22s).
+- `test (release)`: 62 suites, `1186/1186 passed`, 0 failed (wall 42.9s).
+- `test (L2)` (`bootstrap/stage3.exe`): 62 suites, `917/917 passed`, 0 failed (wall 53.2s).
+- `git grep` confirms 0 remaining refs to `matumc.mtm`, `matumc_linux.mtm`, `l2_stage`, `--mode`, `mode l1`, or `mode all` in `tools/`, `tests/`, or `.github/`.

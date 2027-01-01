@@ -1,7 +1,7 @@
 ---
 title: matum Development Protocol (AI and Human Collaborator Entry Point)
 doc_id: AGENTS
-version: 0.25
+version: 0.26
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -184,8 +184,7 @@ Requirements: MSVC 14.51 (VS 18), Windows SDK 10.0.26100, CMake 4.3.1, Ninja, Py
 python tools/build.py                  # Debug incremental build (build/debug/matumc)
 python tools/build.py -c release       # Release incremental build (build/release/matumc)
 python tools/build.py --clean          # Clean target build dir and rebuild
-python tools/bootstrap.py --mode l2    # L2 12-module bootstrap fixed-point check
-python tools/bootstrap.py --mode all   # L1 + L2 bootstrap fixed-point check
+python tools/bootstrap.py              # Multi-module bootstrap fixed-point check (stage2 == stage3)
 ```
 
 ### 8.3 Tests

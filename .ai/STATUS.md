@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 353 (Confirmed 18, Done 305, Completed 2, Abandoned 1, Approved 1, Ready 2, Unknown 24)
-- **Sessions**: 292 (latest: [SESSION-20270101-16](sessions/SESSION-20270101-16.md))
+- **Task cards**: 353 (Confirmed 18, Done 306, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 293 (latest: [SESSION-20270101-17](sessions/SESSION-20270101-17.md))
 - **ADRs**: 80
 - **Open bugs**: 1 (BUG-163)
 
@@ -29,7 +29,7 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0353](task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Ready | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
+| [TC-0353](task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Done | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
 | [TC-0352](task-cards/TC-0352-cm21-s1-contextual-literal-typing.md) | Done | L2 | 2027-01-01T18:40:00+08:00 | CM-21 S1: Contextual integer literal typing, range checks, and strict overload ambiguity rejection |
 | [TC-0351](task-cards/TC-0351-shared-tools-config-and-drift-manifest.md) | Done | L2 | 2027-01-01 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) |
 | [TC-0350](task-cards/TC-0350-english-source-of-truth-docs-translation.md) | Done | L2 | 2027-01-01 | Translate key controlled documents to English source of truth with zh-Hans mirrors |
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-17](sessions/SESSION-20270101-17.md) | Retire L1 Single-File Bootstrap & Rename Bootstrap Artifacts (TC-0353 / ADR-0080) |
 | 2027-01-01 | [SESSION-20270101-16](sessions/SESSION-20270101-16.md) | Convert tracked non-test `.mtm` SPDX copyright headers to `/* ... */` (`ADR-0078`, committed as `e7… |
 | 2027-01-01 | [SESSION-20270101-15](sessions/SESSION-20270101-15.md) | Complete the remaining batches of `TC-0350`: translate `docs/traceability.md`, `docs/technology-sel… |
 | 2027-01-01 | [SESSION-20270101-14](sessions/SESSION-20270101-14.md) | Align `matum` public-repo documentation with international English-as-source-of-truth standards, re… |
 | 2027-01-01 | [SESSION-20270101-13](sessions/SESSION-20270101-13.md) | GitHub Actions macOS 迁移、ADR-0054 arm64 修订与 BUG-165/BUG-166 修复收口 |
-| 2027-01-01 | [SESSION-20270101-12](sessions/SESSION-20270101-12.md) | CM-15 S2（TC-0349）双前端零堆 `dynamic(Trait)` vtable 发射与方法派发收口 |

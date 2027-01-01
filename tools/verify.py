@@ -371,34 +371,32 @@ def main(argv: list[str] | None = None) -> int:
     l2_exe: Path | None = None
 
     if args.bootstrap:
-        _step("bootstrap (L2 fixed-point)")
+        _step("bootstrap (fixed-point)")
         boot_cmd = [
             sys.executable,
             str(TOOLS_DIR / "bootstrap.py"),
-            "--mode",
-            "l2",
             "--toolchain",
             "tatum",
             "--no-build",
         ]
         t0 = time.perf_counter()
         if _run(boot_cmd, env) != 0:
-            records.append(("bootstrap (L2)", "FAIL", time.perf_counter() - t0))
+            records.append(("bootstrap", "FAIL", time.perf_counter() - t0))
             _print_summary(records)
-            print("VERIFY FAILED: bootstrap (L2 fixed-point mismatch)", file=sys.stderr)
+            print("VERIFY FAILED: bootstrap (fixed-point mismatch)", file=sys.stderr)
             return 1
-        records.append(("bootstrap (L2)", "PASS", time.perf_counter() - t0))
+        records.append(("bootstrap", "PASS", time.perf_counter() - t0))
 
         # TC-0281: reuse the freshly built stage1/2/3 inside compiler_pkg suites
-        # to eliminate 8 redundant 13-module compiles while keeping every assertion.
+        # to eliminate redundant multi-module compiles while keeping every assertion.
         if sys.platform == "win32":
-            l2_s1 = REPO_ROOT / "bootstrap" / "l2_stage1.exe"
-            l2_s2 = REPO_ROOT / "bootstrap" / "l2_stage2.exe"
-            l2_s3 = REPO_ROOT / "bootstrap" / "l2_stage3.exe"
+            l2_s1 = REPO_ROOT / "bootstrap" / "stage1.exe"
+            l2_s2 = REPO_ROOT / "bootstrap" / "stage2.exe"
+            l2_s3 = REPO_ROOT / "bootstrap" / "stage3.exe"
         else:
-            l2_s1 = REPO_ROOT / "bootstrap" / "l2_s1" / "l2_stage1"
-            l2_s2 = REPO_ROOT / "bootstrap" / "l2_s2" / "l2_stage2"
-            l2_s3 = REPO_ROOT / "bootstrap" / "l2_s3" / "l2_stage3"
+            l2_s1 = REPO_ROOT / "bootstrap" / "stage1"
+            l2_s2 = REPO_ROOT / "bootstrap" / "s2" / "stage2"
+            l2_s3 = REPO_ROOT / "bootstrap" / "s3" / "stage3"
         l2_exe = l2_s3
         test_env = env.copy()
         test_env["MATUM_L2_STAGE1"] = str(l2_s1)

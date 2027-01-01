@@ -16,7 +16,7 @@ Examples:
     python tools/test.py --fast                 # skip slow suites (rom8086/x64_os/limits)
     python tools/test.py -c basics,arrays       # run selected suites
     python tools/test.py --report               # collect IR/AST/SSA dumps + HTML report
-    python tools/test.py --compiler bootstrap/l2_stage3.exe
+    python tools/test.py --compiler bootstrap/stage3.exe
 """
 
 from __future__ import annotations
@@ -414,13 +414,6 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "[INFO] compiler_pkg is excluded from default runs; pass --include-bootstrap, "
             "`-c compiler_pkg`, or run `python tools/verify.py --bootstrap`."
-        )
-    # L1 stage1 只在 Windows（bootstrap/stage1.exe）与 Linux（bootstrap/stage1）产出；
-    # macOS 尚无 L1 自举（bootstrap.py --mode l1 明确不支持），不打告警。
-    stage1_name = "stage1.exe" if os.name == "nt" else "stage1"
-    if sys.platform != "darwin" and not (REPO_ROOT / "bootstrap" / stage1_name).is_file():
-        print(
-            f"[WARN] bootstrap/{stage1_name} not found: bootstrap suite will skip stage1."
         )
     print("")
 

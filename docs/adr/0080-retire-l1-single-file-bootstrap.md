@@ -1,8 +1,8 @@
 ---
 title: Retire Legacy L1 Single-File Bootstrap and Rename Multi-Module Bootstrap to stage{1,2,3}
 adr_id: ADR-0080
-version: 0.1
-status: Proposed
+version: 0.2
+status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
 source_of_truth: false
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## Status
 
-`Proposed` (2027-01-01; awaiting explicit user approval before deleting L1 files and renaming artifacts).
+`Accepted` (2027-01-01; implemented under `TC-0353`).
 
 ## Background and Problem
 
@@ -30,7 +30,7 @@ Maintaining both causes concrete friction:
 
 | Option | Pros | Cons | Decision |
 | --- | --- | --- | --- |
-| **Option A (Proposed)**: Delete `matumc.mtm` / `matumc_linux.mtm` (preserved in git history), remove `--mode l1` / `--mode all`, and rename `bootstrap/l2_stage{1,2,3}` → `bootstrap/stage{1,2,3}` | Single unambiguous self-hosted compiler (`compiler/`); eliminates stale warnings and dead code paths; clean artifact names | Breaking change for anyone invoking `bootstrap.py --mode l1` or referencing `bootstrap/l2_stage3.exe` directly | **Proposed** |
+| **Option A (Accepted)**: Delete `matumc.mtm` / `matumc_linux.mtm` (preserved in git history), remove `--mode l1` / `--mode all`, and rename `bootstrap/l2_stage{1,2,3}` → `bootstrap/stage{1,2,3}` | Single unambiguous self-hosted compiler (`compiler/`); eliminates stale warnings and dead code paths; clean artifact names | Breaking change for anyone invoking `bootstrap.py --mode l1` or referencing `bootstrap/l2_stage3.exe` directly | **Accepted** |
 | **Option B (Rejected)**: Freeze L1 in place and suppress the `test.py` warning | Zero deletions | Leaves two stale ~5k-line compilers at the repo root that no longer match the language spec | Rejected |
 
 ## Decision

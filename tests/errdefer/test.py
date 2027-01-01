@@ -46,7 +46,7 @@ def _maybe_check_8086_reject():
     compiler = os.environ.get("MATUM_COMPILER", "")
     if not compiler:
         return []
-    is_l2 = (os.path.basename(compiler).startswith("l2_stage")
+    is_l2 = (os.path.basename(compiler).startswith("stage")
              and compiler.endswith(".exe") == (sys.platform == "win32"))
     if not is_l2:
         return []

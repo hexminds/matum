@@ -469,11 +469,11 @@ run_group(COMPILER, "x64_os")
 
 # Secondary group: the L2 bootstrap frontend must compile and boot the same
 # kernel with identical observable behavior (T-18 dual-frontend contract).
-L2_COMPILER = os.path.join(ROOT, "bootstrap", "l2_stage3.exe")
+L2_COMPILER = os.path.join(ROOT, "bootstrap", "stage3.exe")
 if os.path.isfile(L2_COMPILER) and os.path.abspath(L2_COMPILER) != os.path.abspath(COMPILER):
     run_group(L2_COMPILER, "x64_os_l2")
 else:
-    print("[skip] x64_os_l2 需要 bootstrap/l2_stage3.exe（由 bootstrap.ps1 -Mode l2 生成）")
+    print("[skip] x64_os_l2 需要 bootstrap/stage3.exe（由 bootstrap.ps1 -Mode l2 生成）")
 
 payload = {
     "Passed": passed,

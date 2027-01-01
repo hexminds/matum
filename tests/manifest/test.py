@@ -18,8 +18,8 @@ TEST_CASES = [
     {"Name": "manifest/dup_deps", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--manifest", "tests/manifest/dup_deps.toml"], "ExpectErrors": "dup_deps.toml:6: error: duplicate field 'dependencies'"},
     {"Name": "manifest/bad_id", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--manifest", "tests/manifest/bad_id.toml"], "ExpectErrors": "bad_id.toml:3: error: invalid package id 'nodot'"},
     {"Name": "manifest/array_value", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--manifest", "tests/manifest/array_value.toml"], "ExpectErrors": "array_value.toml:2: error: field 'name' must be a string"},
-    {"Name": "manifest/sl04_leading_zero", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "l2_stage3", "CompilerArgs": ["--manifest", "tests/manifest/sl04_leading_zero.toml"], "ExpectErrors": "sl04_leading_zero.toml:4: error: invalid semantic version '01.2.3'"},
-    {"Name": "manifest/sl04_overflow", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "l2_stage3", "CompilerArgs": ["--manifest", "tests/manifest/sl04_overflow.toml"], "ExpectErrors": "sl04_overflow.toml:4: error: invalid semantic version '999999999999.0.0'"},
+    {"Name": "manifest/sl04_leading_zero", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "stage3", "CompilerArgs": ["--manifest", "tests/manifest/sl04_leading_zero.toml"], "ExpectErrors": "sl04_leading_zero.toml:4: error: invalid semantic version '01.2.3'"},
+    {"Name": "manifest/sl04_overflow", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "stage3", "CompilerArgs": ["--manifest", "tests/manifest/sl04_overflow.toml"], "ExpectErrors": "sl04_overflow.toml:4: error: invalid semantic version '999999999999.0.0'"},
 ]
 
 CLI_CASES = [

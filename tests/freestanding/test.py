@@ -507,9 +507,9 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
 
     # 以下 8 条为 C11 专属驱动选项（--object-format=win64 / --user-program / --format=kex，ADR-0044）
     # 以及依赖 C11 跨模块 freestanding 合并符号检查的用例，L2 自举驱动按设计跳过。
-    is_l2 = "l2_stage3" in os.path.basename(COMPILER).lower()
+    is_l2 = "stage3" in os.path.basename(COMPILER).lower()
     if is_l2:
-        print("  [SKIP] freestanding/win64_* & atalanta_* & core_utf8_no_heap (C11 driver-only: l2_stage3 skipped)")
+        print("  [SKIP] freestanding/win64_* & atalanta_* & core_utf8_no_heap (C11 driver-only: stage3 skipped)")
     else:
         # Win64 ABI with Tatum syntax is independent of the host default ABI.
         win_src = write_case("win64_abi.mtm",

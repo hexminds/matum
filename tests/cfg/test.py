@@ -29,7 +29,7 @@ def main() -> int:
     (TMP / "src").mkdir(parents=True, exist_ok=True)
     (TMP / "out").mkdir(parents=True, exist_ok=True)
     comp = tr.resolve_compiler("", ROOT)
-    is_l2 = Path(comp).name.lower().startswith("l2_")
+    is_l2 = Path(comp).name.lower().startswith("stage")
     host_os = "windows" if sys.platform == "win32" else ("darwin" if sys.platform == "darwin" else "linux")
 
     res: dict = {"Passed": 0, "Failed": 0, "Total": 0, "Results": []}

@@ -12,8 +12,8 @@ import test_runner as tr  # noqa: E402
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()
-    if re.search(r"l2_stage3", comp, re.IGNORECASE):
-        print("  [SKIP] lockwrite (C11 driver-only: l2_stage3 skipped)")
+    if re.search(r"stage3", comp, re.IGNORECASE):
+        print("  [SKIP] lockwrite (C11 driver-only: stage3 skipped)")
         tr.emit_suite_result({"Passed": 0, "Failed": 0, "Total": 0, "Results": []})
 
     here = Path(__file__).resolve().parent

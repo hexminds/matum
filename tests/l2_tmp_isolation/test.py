@@ -147,7 +147,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
     # ---- TC-0174 / BUG-071：非 -S 模式的中间汇编不得落在源目录（ADR-0052） ----
     # 每个用例先把源文件复制进独立临时源目录，再比较编译前后的文件集合——
     # 直接在 tests/ 原目录比较会漏掉「被重写」的情况。
-    is_l2 = "l2_stage3" in os.path.basename(COMPILER).lower()
+    is_l2 = "stage3" in os.path.basename(COMPILER).lower()
     hello_src = os.path.join(root, "tests", "basics", "HelloWorld.mtm")
 
     def new_dirs(tag):
@@ -192,7 +192,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
 
     if is_l2:
         print("  [SKIP] tmp_isolation/default_build_no_asm_left & explicit_S_default_asm_preserved "
-              "& kex_no_asm_left (C11 driver-only: l2_stage3 skipped)")
+              "& kex_no_asm_left (C11 driver-only: stage3 skipped)")
     else:
         # 7: hosted 默认编译（不带 -o）：exe 落在 cwd，不留下 <输入>.asm
         s7, o7 = new_dirs("default_build")

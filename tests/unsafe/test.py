@@ -10,10 +10,10 @@ COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
     COMPILER = os.path.join(root, "build", "matumc.exe")
 
-# 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端（bootstrap/l2_stage3.exe）
+# 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端（bootstrap/stage3.exe）
 # 由 bootstrap.ps1 -Mode l2 生成，CLI 与 C11 前端一致，但符号命名约定不同。
-# IS_L2 用于在直跑 l2_stage3.exe 时跳过 C11 专属用例或适配其 CLI。
-L2_COMPILER = os.path.join(root, "bootstrap", "l2_stage3.exe")
+# IS_L2 用于在直跑 stage3.exe 时跳过 C11 专属用例或适配其 CLI。
+L2_COMPILER = os.path.join(root, "bootstrap", "stage3.exe")
 IS_L2 = (os.path.isfile(L2_COMPILER)
          and os.path.normcase(os.path.abspath(L2_COMPILER))
          == os.path.normcase(os.path.abspath(COMPILER)))
@@ -112,13 +112,13 @@ def run_suite(compiler, prefix):
 run_suite(COMPILER, "unsafe/")
 
 # 双前端一致性（I-05 / ADR-0024 决策 4）：同一批语义用例用自举前端
-# bootstrap/l2_stage3.exe 再跑一遍，验证两套前端对 unsafe 边界的诊断文案一致。
+# bootstrap/stage3.exe 再跑一遍，验证两套前端对 unsafe 边界的诊断文案一致。
 if (os.path.isfile(L2_COMPILER)
         and os.path.normcase(os.path.abspath(L2_COMPILER))
         != os.path.normcase(os.path.abspath(COMPILER))):
     run_suite(L2_COMPILER, "unsafe_l2/")
 else:
-    print("[skip] unsafe_l2 需要 bootstrap/l2_stage3.exe（由 bootstrap.ps1 -Mode l2 生成）")
+    print("[skip] unsafe_l2 需要 bootstrap/stage3.exe（由 bootstrap.ps1 -Mode l2 生成）")
 
 payload = {
     "Passed": passed,

@@ -1,7 +1,7 @@
 ---
 title: Matum Build and Operations
 doc_id: OPERATIONS
-version: 0.33
+version: 0.34
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -36,7 +36,7 @@ On Windows, `tools/build.py`, `tools/doctor.py`, `tools/test.py`, `tools/bootstr
 | **Environment check (recommended first, ~1 s)** | `python tools/doctor.py` (supports `--json` / `--strict`) |
 | **Unified verification (full / L2 bootstrap / fast / docs-only)** | `python tools/verify.py`, `python tools/verify.py --bootstrap`, `python tools/verify.py --fast`, `python tools/verify.py --docs-only` |
 | **Parallel test run (default 6 workers)** | `python tools/test.py`, `python tools/test.py --fast`, `python tools/test.py -c basics,arrays` |
-| **Bootstrap & fixed point (L2 / all)** | `python tools/bootstrap.py --mode l2`, `python tools/bootstrap.py --mode all` |
+| **Bootstrap & fixed point** | `python tools/bootstrap.py` |
 | Build Debug (recommended, auto-loads MSVC + Ninja preset) | `python tools/build.py` |
 | Build Release | `python tools/build.py -c release` |
 | Build Debug + Release | `python tools/build.py -c both` |
@@ -66,7 +66,7 @@ Core principle: **explicit build–test pairing; never guess implicitly.**
 | `python tools/verify.py --bootstrap` (T4) | `release` (MSVC `/O2`) | Explicit `--compiler build/release/matumc[.exe]`, also used to build L2 `stage1` | **Sole performance baseline & dual-frontend comparison**; never mixes with `build/debug/matumc[.exe]` |
 | `python tools/verify.py` (T3) / `--fast` (T2) / `--category` (T1) | `debug` | Explicit `--compiler build/debug/matumc[.exe]` | Fastest incremental dev build with assertions & symbols; prevents accidentally testing stale `release` |
 | Standalone `python tools/test.py` | Does not build | Auto-detect (`--compiler` > `MATUM_COMPILER` > `.matum.local.json` > `build/` artifact) | Useful while debugging C11; pass `--compiler build/release/matumc[.exe]` explicitly for cross-frontend timing |
-| `python tools/bootstrap.py --mode l2` | Default `release` (`--debug` switches) | L2 `l2_stage1/2/3` have no Debug/Release split | Prints per-stage `[TIME] L2 stage1/2/3` and `bootstrap total` |
+| `python tools/bootstrap.py` | Default `release` (`--debug` switches) | `stage1/2/3` have no Debug/Release split | Prints per-stage `[TIME] stage1/2/3` and `bootstrap total` |
 
 - **Timing summary**: `tools/verify.py` prints `=== 耗时汇总 ===` / timing summary (`build matumc`, `C11 test`, `L2 bootstrap (s1+s2+s3)`, `L2 test`, `TOTAL`).
 - **Raw reports stay gitignored**: `tests/test_reports/{results.json,report.html}` are never committed; milestone-level aggregates are recorded in the uncontrolled board `.ai/perf-baseline.md`.
@@ -93,7 +93,7 @@ You can also enable hooks at clone time: `git clone -c core.hooksPath=.githooks 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `CMakeCache.txt is different than the directory ...` | Repo moved/renamed with stale absolute paths in `build/`, or generator changed | Clean and rebuild the preset dir (`python tools/build.py -c debug --clean`) |
-| `The C compiler identification is unknown`, path pointing to deleted `...\MSVC\<old>\bin\Hostx64\x64\cl.exe` | **VS upgrade** replaced the MSVC directory (measured 14.51 → 14.52 on 2026-12-10), leaving a stale absolute path in `build/CMakeCache.txt` | Run `python tools/build.py -c debug --clean` and rebuild. Verify via `grep CMAKE_C_COMPILER build/debug/CMakeCache.txt`. Re-verify fixed point with `python tools/bootstrap.py --mode all` |
+| `The C compiler identification is unknown`, path pointing to deleted `...\MSVC\<old>\bin\Hostx64\x64\cl.exe` | **VS upgrade** replaced the MSVC directory (measured 14.51 → 14.52 on 2026-12-10), leaving a stale absolute path in `build/CMakeCache.txt` | Run `python tools/build.py -c debug --clean` and rebuild. Verify via `grep CMAKE_C_COMPILER build/debug/CMakeCache.txt`. Re-verify fixed point with `python tools/bootstrap.py` |
 | `No CMAKE_C_COMPILER could be found` or `rc ... no such file` | `vcvars64.bat` relies on `reg.exe` to locate Windows SDK; when blocked, `INCLUDE`/`LIB` miss ucrt/um and `PATH` misses `rc` | Modern `tools/build.py` scans via `vswhere` + `Launch-VsDevShell.ps1`; install missing SDK components if prompted |
 | `The C compiler identification is unknown` + MSBuild `MSB6001` (`HTTPS_PROXY` vs `https_proxy`) | Default VS generator invokes MSBuild (.NET), which throws on case-only duplicate env vars | `tools/build.py` uses **Ninja** by default (bypasses MSBuild). Install `ninja` if missing |
 | Tests interrupted by host security policy blocking bulk deletes | Host guardrails on batch file deletion | **No longer aborts** (`TC-0004`): failed cleanups log one `[warn]` and continue; leftover dirs under `tests/_test_tmp` can be cleaned manually |
@@ -101,7 +101,7 @@ You can also enable hooks at clone time: `git clone -c core.hooksPath=.githooks 
 | `.\bootstrap.ps1` throws `Remove-Item: missing path operand` at `stage1` cleanup | Legacy comma-list positional args dropped in some wrappers (`BUG-005`) | Fixed using explicit `-LiteralPath`; verify you are running current scripts |
 | Garbled non-ASCII output | Console encoding | Set UTF-8 console output; `--tokens` escapes control characters |
 | On Windows, non-ASCII paths/argv/env depend on system ACP and may garble across locales | Legacy `*A` Win32 calls (ANSI code page, e.g. CP936) coexist with `SetConsoleOutputCP/SetConsoleCP(65001)` (ADR-0055) | ADR-0055 (Accepted): `std.sys` uses UTF-8 everywhere and `sys_win` converts strictly `UTF-8 ↔ UTF-16LE` at `*W` boundaries (returning `InvalidEncoding` on malformed input). Do not claim fixed until S4 completes and passes Windows `verify.py` |
-| Total case count lower than usual (`bootstrap` shows 10/10 instead of 20/20) | `bootstrap/stage1.exe` is missing, so stage1 cases are skipped (`bootstrap/` is gitignored) | `python tools/test.py` prints `[warn]`; run `python tools/bootstrap.py --mode all` first |
+| `bootstrap/stage3.exe` is missing when running self-hosted tests | `bootstrap/` is gitignored | Run `python tools/bootstrap.py` (or `python tools/verify.py --bootstrap`) first |
 | `error: ml64/link exceeded 60000 ms and was terminated` | External toolchain step exceeded default 60 s timeout (`BUG-009`) | Raise via `$env:MATUM_MASM_TIMEOUT_MS = 180000`. If only a single case hits it while standalone rerun takes ~2 s, treat as transient (see next row) |
 | Single case hits 60 s timeout in full run, passes standalone | Blocked `reg.exe` during `vcvars64.bat` leaves incomplete `LIB`/`PATH`, forcing `matumc` to fall back to per-compile `call vcvars64.bat` | Re-run the suite first. Root fix: ensure `ml64`/`link` are on `PATH` and `LIB` is non-empty so `matumc` logs `skipping vcvars64.bat` |
 | `verify.ps1` printed `VERIFY OK` despite `FAILURE: N test(s) failed.` | Historical bug (`BUG-010`): `build.ps1` ignored `$LASTEXITCODE` | Fixed in `TC-0008` (now migrated to pure Python `tools/verify.py`) |
@@ -186,7 +186,7 @@ The remote repository is `https://github.com/hexminds/matum` with CI in `.github
 ## 7. Backup and Recovery
 
 - The repository is the sole source of truth; `build/`, `tests/_test_tmp/`, `tests/test_reports/`, and `docs/site/` are reproducible and **not backed up**.
-- Both `matumc.mtm` and `src/` must remain buildable; deleting either breaks fixed-point reproducibility (`plan/risks.md` RISK-04).
+- Both `compiler/` and `src/` must remain buildable; breaking either breaks dual-frontend consistency (`I-05`) and fixed-point reproducibility (`plan/risks.md` RISK-04). Legacy L1 single-file bootstrap (`matumc.mtm`, `matumc_linux.mtm`) was retired under `ADR-0080`.
 - `.ai/` is **committed**: task cards, session handoffs, and the bug log are audit records and must not be gitignored.
 
 ## 8. Runtime Numbers
