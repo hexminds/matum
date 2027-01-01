@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 300 份：当前 44 份，归档 256 份。
+> 收录 301 份：当前 45 份，归档 256 份。
 
-### 2027-01（24 份）
+### 2027-01（25 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-01` | matumc Linux host self-hosted suite bring-up (TC-0364 / CM-03) | [SESSION-20270102-01.md](SESSION-20270102-01.md) |
 | 2027-01-01 | `SESSION-20270101-24` | Fix suite-output column alignment and BUG-168 interrupt GP register save/restore (TC-0359) | [SESSION-20270101-24.md](SESSION-20270101-24.md) |
 | 2027-01-01 | `SESSION-20270101-23` | Verify HEAD baseline, refresh status/plan docs, and log BUG-168 interrupt register-save gap | [SESSION-20270101-23.md](SESSION-20270101-23.md) |
 | 2027-01-01 | `SESSION-20270101-22` | Drop tracking/ handoff notes to 13 sibling repos and fix BUG-163 (TC-0358) | [SESSION-20270101-22.md](SESSION-20270101-22.md) |
