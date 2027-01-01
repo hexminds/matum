@@ -38,9 +38,9 @@ CAPS = tr.get_host_caps()
 # Tatum Mach-O 节名上限 15 字节（OB003）：COFF64 保留原长节名，其余宿主取 13 字节等价节名
 DOTTED_DATA_SEC = ".data.ro_after_init" if CAPS["object_format"] == "coff64" else ".data.ro_init"
 # 负例要测「非默认 ABI」：与前端实际默认 ABI 反向选择。C11 取宿主目标默认 ABI
-# （Win64 宿主测 sysv64，SysV 宿主测 win64）；matumc 按 ADR-0053 决策 11 保持 Win64 模型
-# （TC-0364：Linux 宿主上 matumc 的 win64 即默认 ABI，不应被当作非默认）。
-FRONTEND_DEFAULT_ABI = "win64" if IS_L2 else CAPS["default_abi"]
+# （Win64 宿主测 sysv64，SysV 宿主测 win64）；matumc 自 TC-0365（CM-12 S2）起
+# linux-x64 默认 ABI 同样翻转为 SysV，与 L1 宿主默认一致，无需 L2 特判。
+FRONTEND_DEFAULT_ABI = CAPS["default_abi"]
 NON_DEFAULT_ABI = "win64" if FRONTEND_DEFAULT_ABI == "sysv64" else "sysv64"
 
 results = []

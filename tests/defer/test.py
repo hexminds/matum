@@ -35,11 +35,12 @@ def _host_stack_align_case():
     夹具原文保持 Win64 形态；非 Win64 宿主把探针存储指令的寄存器替换为
     `arg_regs_int[0]`，生成同文副本到 tests/_test_tmp/defer/ 后运行；
     用例名与 ExpectOutput 不变。"""
-    # TC-0201 / BUG-083：L2 前端沿用 ADR-0053 决策 11 的 Win64 默认 ABI（rcx），
-    # 即使 macOS 宿主的 C11 默认 ABI 为 SysV（rdi）；按编译器而非宿主判定探针寄存器。
+    # TC-0365 / CM-12 S2：linux-x64 上 L2 默认 ABI 已翻转为 SysV（rdi），与 C11 一致；
+    # Windows 宿主两侧仍为 Win64（rcx）；macOS 的 L2 翻转在 S2b 后续卡，仍为 Win64。
     compiler = os.environ.get("MATUM_COMPILER", "")
     is_l2 = tr.is_self_hosted_compiler(compiler)
-    arg0 = "rcx" if is_l2 else tr.get_host_caps()["arg_regs_int"][0]
+    caps = tr.get_host_caps()
+    arg0 = "rcx" if (is_l2 and caps["host_os"] != "linux") else caps["arg_regs_int"][0]
     if arg0 == "rcx":
         return
     src = ROOT / "tests" / "defer" / "stack_align.mtm"
