@@ -2348,14 +2348,24 @@
 - **验证**：远端 `python3 tools/test.py -c freestanding,cfg,extern_let,l2_tmp_isolation --compiler build/release/matumc-stage0` 后 freestanding `29/29`、cfg `46/46`、extern_let `23/23`、l2_tmp_isolation `10/11`（仅 rom8086 例阻塞于宿主未装 nasm，环境项）；全量 `--bootstrap --force` stage0 失败 38 降至 28。
 - **关联**：`TC-0360`、`BUG-115`、`BUG-116`、`TC-0334`、`CM-03`、`ADR-0054`
 
-### BUG-171 L2 自举编译器 Linux 宿主分支缺失：`driver.mtm` 硬编码 `cmd /c tatum` 且发射的方言汇编 `extern sym:TYPE` 不被 tatum elf64 接受
-- **状态**：Open（归 CM-12 S2 范畴；2027-01-01T22:45:00+08:00 登记于 `TC-0360` Linux 实测）
+### BUG-171 matumc Linux 宿主分支缺失：`driver.mtm` 硬编码 `cmd /c tatum` 且发射的方言汇编 `extern sym:TYPE` 不被 tatum elf64 接受
+- **状态**：Fixed（`TC-0362`；2027-01-01T23:05:00+08:00，工作树已修待授权提交）
 - **发现时间**：2027-01-01T21:52:00+08:00
 - **位置**：
-  - `compiler/src/driver.mtm:714/723/733/806/813/821`（汇编命令硬编码 `cmd /c tatum ...`，仅 TC-0200/TC-0201 增加 Darwin 分支，无 Linux 分支）
+  - `compiler/src/driver.mtm`（汇编/链接命令硬编码 `cmd /c tatum ...`，仅 TC-0200/TC-0201 增加 Darwin 分支，无 Linux 分支）
   - `compiler/src/codegen_x64.mtm`（hosted 产物 `extern sym:BYTE/WORD/...` 方言，tatum elf64 报 `AS156: extern requires a list of symbol names`）
-- **现象**：Linux 宿主 stage0 全量 28 例失败中 20 例由此产生：compiler_pkg 15 例（`out_exe` 为 L2 自举编译器 `build/compiler_pkg_test`：`-o` 全流程报 `/bin/sh: 1: cmd: not found` 8 例；两步汇编报 AS156 5 例）+ os_primitives_l2 5 例（同 `cmd: not found`）。
-- **判定**：L2 编译器 Linux 宿主支持缺口（`ADR-0053` 决策 11 与 `docs/development-status.md` §2 "matumc Linux default ABI drift" 已登记的方向，属 `CM-12` S2/S3 SysV 路径范畴）。
-- **建议修法**：另开 L2 任务卡（CM-12 S2）：`driver.mtm` 增加 Linux 分支（直接调 tatum，`--syntax=tatum -f elf64`）并消除 L2 产物对 elf64 不兼容的 `extern sym:TYPE` 方言发射；改 `compiler/src/*.mtm` 需重自举并重算固定点。
-- **验证**：待 CM-12 S2 卡实施后 Linux 全量复跑。
-- **关联**：`CM-12`、`ADR-0053`、`ADR-0072`、`TC-0360`、`NP-15`
+- **现象**：Linux 宿主 stage0 全量 28 例失败中 20 例由此产生：compiler_pkg 15 例（`out_exe` 为 matumc 自举编译器 `build/compiler_pkg_test`：`-o` 全流程报 `/bin/sh: 1: cmd: not found` 8 例；两步汇编报 AS156 5 例）+ os_primitives_l2 5 例（同 `cmd: not found`）。
+- **判定**：matumc Linux 宿主支持缺口。目标分派（`assemble_one`/`run_tatum_link` 的 `g_target_linux` 分支）、Linux Win32 shim 层（`emit_linux_win64_shims` + `convert_masm_to_linux`，含 `_start` 入口）均已存在，缺的只是宿主探测与默认目标接线——Linux 宿主无显式 `--target=` 时默认发射 Win64/MASM 形态并走 `cmd /c` 工具链。
+- **修复（`TC-0362`）**：`driver.mtm` 新增 `g_host_linux` + `host_is_linux()`（探测 `/etc/os-release`、`/proc/version`）；`path_sep_byte()` Linux 宿主返回 `/`；无显式 `--target=` 时 Linux 宿主默认 `linux-x64`（镜像 Darwin 宿主默认 `darwin-x64` 模式）；`assemble_freestanding_one` 新增 Linux 宿主分支（`tatum --syntax=tatum -f elf64/bin`，无 `cmd /c`）；UEFI 链接分支扩为含 Linux 宿主；manifest 多模块中间产物 Linux 宿主用 `.s`；临时清理 Linux 宿主走已知名删除（追加 `.s/.o` 变体）；`backend_8086.mtm` 新增 `set_host_linux()`，`b86_run_nasm` Linux 宿主直接调 nasm。
+- **验证**：Linux（ubuntu）`python3 tools/verify.py --bootstrap --force`（含 nasm PATH）：gates + build + bootstrap 全 PASS（自举定点 stage2==stage3 SHA-256 `C568A638...`），stage0 失败 28 → 10，compiler_pkg 15 → 3、os_primitives_l2 5 → 0；Windows 自举定点 stage2==stage3 SHA-256 `03DAFD27...`，compiler_pkg 43/43。
+- **关联**：`TC-0362`、`ADR-0053`、`ADR-0081`、`CM-03`、`NP-15`
+
+### BUG-172 compiler_pkg cm18/cm19 优化断言按 Win64/MASM 文本形态检查，Linux 宿主路径断言失效
+- **状态**：Open（登记于 TC-0362 Linux 实测；2027-01-01T22:56:00+08:00）
+- **发现时间**：2027-01-01T22:52:00+08:00
+- **位置**：`tests/compiler_pkg/test.py`（cm18_s2_strength_reduce 约 1388-1400、cm19_s1_leaf_loop_opt 约 1458 起、cm19_s2_callee_saved_xmm 约 1523 起）
+- **现象**：TC-0362 接线后 Linux 宿主 stage0 全量余 3 例：cm18_s2_strength_reduce、cm19_s1_leaf_loop_opt、cm19_s2_callee_saved_xmm。三例运行结果正确（exit 42/42、双次编译确定性通过、O1 行数 1733→1541），但断言按 MASM 文本标记提取与匹配：`test_i32 PROC`/`main ENDP` 提取函数体、`idiv rcx`/`div rcx`/`imul rax, rcx`/`shl rax,`/`EXTERN sym:PROC` 精确串。Linux 宿主 matumc `-S` 发射 Tatum 语法（`test_i32:` 无 PROC/ENDP、lea 带 `[rel ...]`），全部匹配不上。
+- **判定**：测试夹具跨平台缺陷（BUG-170 同族，Win64/MASM 文本形态假设），非编译器缺陷——优化在 SysV 路径同样生效（运行值与确定性均正确）。此前被 BUG-171 的 `cmd: not found`/AS156 失败掩盖。
+- **建议修法**：三例检查按宿主/产物语法分档：Linux 档用 `test_i32:`/`main:` 标记提取，除法/乘法/移位模式按 Tatum 语法实测值登记（需在 ubuntu 上实测 O1 产物确认具体指令串，如 `idiv rcx` 是否被 `sar`/`and` 序列替代后仍存在 residual div）。
+- **验证**：修复后 Linux `tools/test.py -c compiler_pkg --compiler build/release/matumc-stage0` 43/43。
+- **关联**：`TC-0362`、`BUG-170`、`BUG-171`、`CM-18`、`CM-19`、`CM-03`

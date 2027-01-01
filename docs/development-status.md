@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.203
+version: 0.204
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -14,6 +14,12 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 1. Latest Verified Run (2027-01-01)
 
+- **2027-01-01 matumc Linux host default-target wiring (`TC-0362` working tree, dual-platform `verify.py --bootstrap --force`)**:
+  - Fixes `BUG-171` (20 cases): matumc now probes the Linux host (`/etc/os-release`, `/proc/version`), defaults to `linux-x64` without an explicit `--target=` (mirroring the Darwin-host `darwin-x64` default), invokes `tatum`/`tatum-link`/`nasm` directly (no `cmd /c`) on POSIX hosts, and names manifest intermediates `.s`. No code-generation logic changed — all existing target dispatch and Linux Win32 shim layers reused as-is.
+  - **Windows** (`VERIFY OK`, `199.33s`, from PowerShell): gates all PASS; `build (stage0)` `1.79s`; `bootstrap (stage1→2→3)` binary fixed point SHA-256 `03DAFD27F00FDEF91CBC29A25F0DC4C33974BBA174390343064ECB027B605A29` (stage2==stage3; changed vs `TC-0360` baseline `053589E3...` — expected, compiler source changed); `test (stage0)` **1196/1196**; `test (self-hosted)` **927/927**.
+  - **Linux** (ubuntu, `PATH=/usr/local/nasm/bin:$PATH`): gates + `build (stage0)` + `bootstrap` all PASS, fixed point SHA-256 `C568A638FBE1FF28D2F3E01E06DB3EEB1AD0011CD0CAEFBCABD1FDF106E2DFC2` (stage2==stage3); `test (stage0)`: **63 suites | 1144/1154 passed | 10 failed** — down from 28 after `TC-0360`: os_primitives_l2 5→0, compiler_pkg 15→3.
+  - Remaining 10 all classified: compiler_pkg 3 = `BUG-172` (cm18/cm19 optimization assertions match Win64/MASM text markers — optimizations themselves work on SysV: exit 42/42, deterministic, O1 1733→1541 lines); tatum elf64 section-attribute syntax (`AS153`) + branch relaxation (`AS205`) + `efi_application` subsystem (`LK009`) = 7 cases (cross-repo handoff delivered, receipt pending).
+  - Environment note: nasm 3.02 already exists on the ubuntu host at `/usr/local/nasm/bin` but is absent from non-interactive ssh PATH — prepend it for full-suite runs; no installation needed.
 - **2027-01-01 Linux host first full-suite run (`TC-0360` working tree, ubuntu `/home/neo/src/hexminds/matum`, gcc 15.2.0 / cmake 4.2.3 / Python 3.14.4, `python3 tools/verify.py --bootstrap --force`)**:
   - Gates + `build (stage0)` + `bootstrap (stage1→2→3)` all PASS (fixed point 29.70s; stage0 build 4.49s). `docs/site` needed one-time local generation (192 pages, gitignored artifact).
   - `test (stage0)`: **63 suites | 1126/1154 passed | 28 failed** — down from 38 at baseline `89b4705` after `TC-0360` fixes (`BUG-169` missing `#include <errno.h>` blocked the Linux stage0 build; `BUG-170` fixture platform gaps: `freestanding` 29/29, `cfg` 46/46, `extern_let` 23/23 incl. `_start` ELF entry shim, `l2_tmp_isolation` 10/11).
