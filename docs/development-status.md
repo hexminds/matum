@@ -1,10 +1,10 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.208
+version: 0.209
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -14,6 +14,10 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 1. Latest Verified Run (2027-01-02)
 
+- **2027-01-02 `TC-0366` / `ADR-0082` / `FR-38`: build-input constants and product version identity (dual-frontend)**:
+  - Both frontends accept repeatable `--build-define NAME=VALUE` and resolve `build_const("KEY")` once during lowering like an equal string literal (hosted `String`; zero-heap `.rdata` in `str`-expected contexts and on `x64-freestanding`; injected bytes never re-lexed), with verbatim-identical diagnostics for source and CLI errors. `-V`/`--version` prints one stdout line `matumc <X.Y.Z>[+g<rev12>][.dirty]` from both `matumc-stage0` and the self-hosted compiler; `--help` no longer hardcodes `v0.0.1`. `tools/version.py` computes the stamp (`--header` write-if-changed, `--check`, `--print`, `build_define_args`); CMake generates the stage0 header under `build/`, `tools/build.py` refreshes it, `tools/bootstrap.py` passes the same triple to every stage, `tools/verify.py` adds the `version` gate and CI `docs-and-governance` runs `version.py --check`. New suites `tests/build_const/` (25 cases) and `tests/version/` (13 cases).
+  - **Windows** (`VERIFY OK`): `python tools/verify.py --bootstrap` → gates incl. `version` PASS; `bootstrap (stage1→2→3)` fixed point SHA-256 `AD304569527E3ECE867C3BFF7FB456057A5EA2A02C84931662E4B33AA311BE4D` (stage2==stage3); `test (stage0)` **1234/1234** (`build_const` 25/25, `version` 13/13, `compiler_pkg` 43/43); `test (self-hosted)` **965/965** (`build_const` 25/25, `version` 13/13). `python tools/version.py --check` → `OK version CMakeLists.txt=0.1.0 compiler/matum.toml=0.1.0 CHANGELOG.md=0.1.0 tag=none`; identity measured `matumc 0.1.0+g1c753a30b228.dirty`.
+  - `BUG-178` registered (Open): `matumc-stage1` built by C11 stage0 segfaults compiling any program with a `str` parameter (pre-existing at HEAD; stage2/stage3 and self-hosted `matumc` unaffected).
 - **2027-01-02 `TC-0365` / CM-12 S2: native SysV default ABI on `linux-x64` + BUG-175 shim port (dual-platform)**:
   - `compiler/src/driver.mtm` calls `codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64())` at both `linux-x64` target resolution points (explicit `--target=linux-x64` and Linux host default). `codegen_target.mtm` `emit_linux_win64_shims` ported to SysV register mapping with `SetEnvironmentVariableA`, env override table, getdents64 directory enum, pipe/fcntl, `CopyFileA`, `TerminateProcess`, `CreateProcessA` `__matum_child_envp` + dup2 stdio, `GetLastError`/`Sleep`; `codegen_runtime.mtm` adds SysV runtime helper variants and Win64→SysV thunks; `codegen_x64.mtm` fixes SysV builtin/indirect-call/dynamic-trait/panic-path and `dynamic(T)` by-value arg passing. ADR-0053 Decision 11 deviation removed; `BUG-175` → Fixed.
   - **Linux** (ubuntu, `PATH=/usr/local/nasm/bin:/home/neo/src/hexminds/tatum/build-release/bin:$PATH`): `tools/bootstrap.py --no-build` fixed point OK, stage2==stage3 SHA-256 `A3B2374430C87ECD73B09B03690867080E10D98000C6EC38016F74B3EED6004E`; `python3 tools/test.py --compiler bootstrap/matumc --include-bootstrap -j 1` → `63 suites | 872/880 passed | 8 failed` (`abi` 44/48 dotted-section 4, `uefi` 2/5 `LK009` 3, `extern_let` 0/1 environment limit) — `compiler_pkg` 43/43 (BUG-175 7 shims green), `dynamic_trait` 11/11, `cfg` 46/46; `python3 tools/verify.py --bootstrap --force` stage0 `1122/1132` (same 8 + `freestanding/atalanta_kex_image` 1 + `tmp_isolation/kex_no_asm_left` 1, all external tatum / KEX environment limits).

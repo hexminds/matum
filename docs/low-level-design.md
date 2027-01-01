@@ -1,10 +1,10 @@
 ---
 title: Matum Low-Level Design (Contract Index)
 doc_id: LLD
-version: 0.84
+version: 0.85
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -207,7 +207,9 @@ The Linux classifier merges fields per eightbyte into INTEGER or SSE (INTEGER wi
 | Definite init & `errdefer` (ADR-0058/0061) | `use of uninitialized local variable '<name>'`; `cannot take address of uninitialized local variable '<name>' outside unsafe block`; `'errdefer' can only be used in a function returning a Result`; `'return' is not allowed inside an errdefer block`; `'?' is not allowed inside an errdefer block`; `'break' cannot exit an errdefer block` / `'continue' cannot exit an errdefer block`; `'errdefer' is not supported on target 8086-rom` |
 | `linear` (ADR-0059) | `struct '<name>' contains linear field '<field>' and must be declared linear`; `enum '<name>' contains linear payload in variant '<variant>' and must be declared linear`; `use of consumed linear variable '<name>'`; `cannot overwrite unconsumed linear variable '<name>'`; `linear variable '<name>' is not consumed before scope exit`; `linear variable '<name>' has inconsistent consumption state across branches`; `cannot consume outer linear variable '<name>' inside loop`; `linear variable '<name>' is already consumed by defer` / `linear variable '<name>' is already consumed by errdefer` |
 | Borrow B1/G2/XOR/R1/views (ADR-0060) | `reference type cannot be stored in struct field '<field>'`; `reference type cannot be used in global variable '<name>'`; `access to mutable global '<name>' requires unsafe block`; `cannot mutably borrow '<place>' while it is already borrowed`; `cannot immutably borrow '<place>' while it is mutably borrowed`; `cannot access '<place>' while it is mutably borrowed`; `cannot assign to '<place>' while it is borrowed`; `cannot consume linear variable '<name>' while it is borrowed`; `cannot return reference without an input reference parameter` |
+| Build-input constants & version identity (ADR-0082 / `FR-38`, `TC-0366`) | Source diagnostics (with file:line): `expected '(' after build_const`; `build_const requires a string literal key`; `expected ')' after build_const`; `invalid build_const key '<key>'`; `unknown build_const key '<key>'`. CLI diagnostics (stderr, no location): `malformed --build-define '<arg>' (expected NAME=VALUE)`; `--build-define requires NAME=VALUE`; `invalid --build-define name '<name>'`; `duplicate --build-define '<name>'`; `--build-define value for '<name>' exceeds 256 bytes`; `too many --build-define entries (max 64)`; `invalid --build-define value for '<name>' (must be valid UTF-8 without control bytes)` |
 | Forbidden | Bare numeric error codes; `error` without location where available; silently downgrading errors |
+
 
 Sample lines:
 
@@ -255,13 +257,21 @@ matumc [options] <input.mtm>
   --target=x64-freestanding  Emit freestanding x64 object (implies --no-runtime, ADR-0022)
   --no-runtime         Skip loading host prelude stdio.mtm (ADR-0022)
   --entry <symbol>     Freestanding entry symbol (default kernel_main, ADR-0022)
+  --build-define NAME=VALUE  Inject build_const("NAME") value (repeatable; max 64)
+  -V, --version        Print `matumc <X.Y.Z>[+g<rev12>][.dirty]` identity and exit 0
   --verbose            Verbose logging
-  --help               Show help
+  --help               Show help (first line carries the version identity)
 ```
 
 Intermediate files (ADR-0052): `-S`, `-S -c <asm>`, `-c <asm>` with output, and `--manifest` `.asm`/`.mtmi` are caller artifacts and kept. Other driver-generated assembly files are written to a per-build temp directory and cleaned up on all exit paths (pid-tagged paths appear only under `--verbose`).
 
 Search order: `-L` > `MATUM_LIB_PATH` > `--config` > built-in defaults (`src/lib`, `../src/lib`, `../../src/lib`, and `src/lib`/`../src/lib`/`lib` next to the executable). `MATUM_RUNTIME` overrides search paths.
+
+### Build-Input Constants and Version Identity (ADR-0082 / `FR-38`, `TC-0366`)
+
+`build_const("KEY")` is a primary expression that accepts only a string-literal key (`[A-Za-z_][A-Za-z0-9_]*`, 1–64 bytes) and resolves it against the repeatable `--build-define NAME=VALUE` table (long option only; max 64 entries; `NAME` as above, `VALUE` valid UTF-8 without control bytes `<0x20`/`0x7F`, 0–256 bytes; duplicates rejected; unused defines allowed). Resolution happens once during lowering (`I-03`): the injected bytes enter the ordinary string-literal pool and lower exactly like an equal string literal — hosted `String`, or zero-heap `.rdata` in `str`-expected contexts and on `--target=x64-freestanding` — and are never re-lexed. Compile inputs are therefore `(source, target, define map)`; CLI define errors write stderr and leave stdout artifact-free; both frontends emit verbatim-identical diagnostics (`§6`).
+
+`-V` / `--version` print exactly one stdout line `matumc <X.Y.Z>[+g<rev12>][.dirty]` and exit 0 with empty stderr; `--help` prints the same identity on its first line. The three values come solely from `tools/version.py` (`MATUM_VERSION` from `CMakeLists.txt`, 12-hex lowercase `MATUM_REVISION` from `git rev-parse HEAD`, `MATUM_DIRTY` `0|1` from `git status --porcelain`): stage0 receives them through the generated `matum_version.h` (under the build directory), L2 through `build_const("MATUM_VERSION")` / `build_const("MATUM_REVISION")` / `build_const("MATUM_DIRTY")` passed by `tools/bootstrap.py` to every stage. Compilers never invoke git or read environment/clock/cwd. `tools/version.py --check` is the `version` gate: `CMakeLists.txt`, `compiler/matum.toml`, and `CHANGELOG.md` must declare the same version, the manifest version stays pure `X.Y.Z`, and a `vX.Y.Z` tag on HEAD (when present) must match.
 
 ## 8. Prelude Library Contract
 
@@ -329,3 +339,4 @@ Any change to the IR instruction set, calling conventions, type layout, naming r
 | Dynamic struct field pool | `register_struct` counts fields dynamically and doubles `sr.fld_*`/`sr.names` via `realloc` (no fixed 128-field cap; `BUG-065` fixed in `TC-0163`) |
 | `extern let` L2 state | Uses `AST_EXTERN_LET_DECL` (kind 45) with `EF_IMMUT=65536` / `EF_LINKER_SYM=131072` and side-tables `el_glob_is_*` / `el_alias_*` |
 | `extern "<abi>"` L2 state | Uses `AstNode.call_abi` (`0=DEFAULT`, `1=C`, `2=WIN64`, `3=SYSV64`, `4=EFIAPI`) and single module-level `g_default_abi` (Win64 by default; `driver.mtm` flips it to SysV on `linux-x64` / Linux host default per `TC-0365`, closing ADR-0053 Decision 11 deviation; `macos-x64` flip deferred to S2b) |
+| Build-input constants L2 state | `AST_BUILD_CONST` (kind 54) stores the raw key token as `text_off`/`text_len` (with quotes) and `tok_idx`, decoded by `tokens::decode_string_span` to mirror C11; the define table lives in `codegen_x64.mtm` globals `g_bdef_*` installed by `set_build_defines` (byte copies per `BUG-043`, max 64×65/257) and `CodegenCtx.bdef_*`; injected values enter the string pool as raw entries (`str_is_raw`) emitted byte-by-byte in `.rdata`; `--build-define`/`-V`/`--version` argument strings come from `sys::argv` (strict UTF-8) and must match C11's Windows UTF-8 argv path (`win_utf8_argv` in `src/main.c`) |

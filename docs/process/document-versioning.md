@@ -1,10 +1,10 @@
 ---
 title: Matum Document Versioning and Commit Lock
 doc_id: DOC-VERSION
-version: 0.8
+version: 0.9
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -33,7 +33,7 @@ New controlled documents start at `version: 0.1`.
 - Format `major.minor` (`0.1 → 0.2`); `major` reserved for milestone rewrites.
 - Every substantive edit bumps **exactly `+0.1`** and updates `last_reviewed` (automated by `--bump`).
 - No downgrades, skipped numbers, or manual double bumps (`0.1 → 0.3`).
-- **Distinct from product SemVer**: compiler release version lives in `CMakeLists.txt` (`project(matumc VERSION 0.1.0)`) and `CHANGELOG.md` (`MAJOR.MINOR.PATCH`).
+- **Distinct from product SemVer**: compiler release version lives in `CMakeLists.txt` (`project(matumc VERSION 0.1.0)`), `compiler/matum.toml`, and `CHANGELOG.md` (`MAJOR.MINOR.PATCH`). Product releases follow the procedure in `operations.md` §5; `python tools/version.py --check` (the `version` gate) keeps the three literals aligned, and the compiler identity is printed by `-V`/`--version` as `matumc <X.Y.Z>[+g<rev12>][.dirty]` (ADR-0082 / `FR-38`). Document revisions (`version:` frontmatter) never appear in compiler output.
 
 ## 3. State Machine & SOP
 

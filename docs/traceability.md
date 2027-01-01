@@ -1,7 +1,7 @@
 ---
 title: Matum Requirements Traceability Matrix
 doc_id: TRACE
-version: 0.125
+version: 0.126
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -59,7 +59,7 @@ This file is the **single source of truth** mapping **Requirements ↔ Design �
 | FR-36 | `#[packed]`, `#[align(N)]` (N ∈ {1,2,4,8,16}), unified default struct layout, x86-64 address alignment | `low-level-design.md` §4/§6/§12, `high-level-design.md` §3, `design/keywords.md` §3 | ADR-0049 (Accepted) | `src/{ast,parser}.c`, `src/ir/irgen.c`, `src/backend/{backend.h,backend_masm.c,backend_gas.c,x64_ir.c}`, `compiler/src/{parser,codegen_x64}.mtm` | `tests/layout/` (`packed_align` + 7 `compile_error` negatives, `stage0` & `matumc`) | TC-0161; N>16 deferred to future ADR | Covered (8086-rom storage align & N>16 out of v1 scope) |
 | FR-37 | Conditional compilation `#[cfg]` (top-level decl & import static stripping, v1) | `low-level-design.md` §1.3/§6, `high-level-design.md` §3 | ADR-0056 (Accepted) | `src/platform/{platform.h,windows/platform_win.c,linux/platform_linux.c,macos/platform_macos.c}`, `src/parser.{h,c}`, `src/main.c`, `compiler/src/{parser,main}.mtm` | `tests/cfg/` (45 cases, `stage0` & `matumc` identical assertions + asm SHA-256 baseline probes) | TC-0214 (Done) | Covered |
 | FR-37b | Native untagged `union` type (Q1=A, Q2=B, Q3=B, dual-frontend) | `low-level-design.md` §4 | ADR-0068 (Accepted) | `src/{tokens,lexer,ast,parser}.c`, `src/ir/irgen.c`, `compiler/src/{tokens,ast,parser,sema_mem,codegen_x64}.mtm` | `tests/union/` (10 cases dual-frontend) | TC-0286 | Delivered |
-| FR-38 | Build-input constants and product version identity | `low-level-design.md` §7, `high-level-design.md` §3 | ADR-0082 (Accepted) | Pending (TC-0366): `src/{tokens,lexer,ast,parser}.c`, `src/ir/irgen.c`, `src/main.c`, `compiler/src/{tokens,lexer,parser,driver,codegen_x64}.mtm`, `tools/version.py` | Pending `tests/build_const/` and `tests/version/` (TC-0366) | TC-0366 (Draft) | Gap |
+| FR-38 | Build-input constants and product version identity | `low-level-design.md` §6, §7, §12, `high-level-design.md` §3 | ADR-0082 (Accepted) | `src/{tokens,lexer,ast,parser}.c`, `src/ir/irgen.c`, `src/main.c`, `compiler/src/{tokens,ast,parser,driver,codegen_ctx,codegen_x64,codegen_data,codegen_mono,backend_8086}.mtm`, `tools/version.py` | `tests/build_const/` (25 cases: `hosted_string`, `str_context`, `empty_value_unused_define`, `value_not_relexed`, `utf8_value`, `value_256_boundary`, `literal_equivalence`, `freestanding_zero_heap`, `manifest_multi_module`, `deterministic_output`, 5 source `compile_error` negatives, 10 CLI negatives; `stage0` & `matumc`); `tests/version/` (13 cases: stage0/self-hosted `-V`/`--version`, flags/help identity, `cross_frontend_equal`, `check_gate`, `print_matches_compilers`, `header_write_if_changed`, `header_macros`; `stage0` & `matumc`) | TC-0366 (Done) | Covered |
 
 ## 2. Non-Functional Requirements
 

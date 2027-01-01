@@ -1,10 +1,10 @@
 ---
 title: Matum High-Level Design
 doc_id: HLD
-version: 0.24
+version: 0.25
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -87,12 +87,15 @@ Divergence between the C frontend and the bootstrap frontends is the easiest pla
 | Struct layout attributes & default layout (ADR-0049) | Supports `#[layout(auto/C/packed)]`, `#[packed]`, `#[align(N)]` (N ∈ {1,2,4,8,16}), bare default natural field alignment (min size 8), and true x86-64 address alignment for locals/globals/array elements (TC-0161) | Not supported | Supports `#[layout(auto/C/packed)]`, `#[packed]`, `#[align(N)]` (N ∈ {1,2,4,8,16}), bare default natural field alignment (min size 8), and true x86-64 address alignment for locals/globals/array elements (TC-0161, matches C11 contract) |
 | External data symbols `extern let` (ADR-0047) | Supported (S1: unmangled linkage, on-demand `EXTERN`, idempotent dedup & conflict diagnostics, `unsafe` access boundary; S2: `extern let immut` read-only and `#[linker_symbol]` address-only symbols; rejected on 8086-rom; TC-0162 / TC-0168) | Not supported | Supported (S4 aligned S1 with C11, S2 synced with C11; TC-0162 / TC-0168) |
 | Conditional compilation `#[cfg]` (ADR-0056) | Supported (v1 static elimination of top-level declarations and `import`/`use`, closed predicate set, token-range skipping before `parse_*`; TC-0214) | Not supported | Supported (v1 matches C11 contract; target snapshot injected by driver; TC-0214) |
+| Build-input constants & version identity (ADR-0082 / `FR-38`) | Supported (repeatable `--build-define NAME=VALUE`; `build_const("KEY")` lowers like an equal string literal; `-V`/`--version` and `--help` identity from generated `matum_version.h`; `TC-0366`) | Not supported | Supported (parity `--build-define`/`build_const`, identity from injected `MATUM_VERSION`/`MATUM_REVISION`/`MATUM_DIRTY` defines supplied to every bootstrap stage; `TC-0366`) |
 
 **Rule**: When adding a language feature implemented on only one side, it must be marked "Not implemented" in this table and evaluated in `plan/risks.md` for synchronization (RISK-01).
 
 ## 4. Data Flow and State
 
 All state for a single compilation lives in **in-process memory** with no persistence:
+
+Compilation input is the triple **(source, target, build-define map)** (ADR-0082): the define map comes from repeatable `--build-define NAME=VALUE` options and resolves `build_const("KEY")` once during lowering, so identical source + defines + compiler version produce byte-identical output.
 
 1. `main` reads the input file → source text buffer;
 2. `lexer` produces the Token array (including raw `asm` block text);

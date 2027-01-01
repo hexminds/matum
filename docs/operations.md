@@ -1,10 +1,10 @@
 ---
 title: Matum Build and Operations
 doc_id: OPERATIONS
-version: 0.37
+version: 0.38
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -169,8 +169,12 @@ The remote repository is `https://github.com/hexminds/matum` with CI in `.github
 
 1. `python3 tools/verify.py` all green (doc gates + build + full tests); add `--bootstrap` when `matumc` or dual-frontend code changed;
 2. Record environment details (MSVC/CMake/Windows SDK or Darwin/Tatum versions) in `development-status.md`;
-3. Artifacts: `build/matumc.exe` (Windows) or `build/debug/matumc` / `build/release/matumc` (POSIX) + `src/lib/`;
-4. No code signing (known gap, see `security-privacy.md` §3).
+3. **Version bump (ADR-0082 / `FR-38`, `TC-0366`)**: declare the new product version in exactly three places — `CMakeLists.txt` (`project(matumc VERSION X.Y.Z)`), `compiler/matum.toml` (pure `X.Y.Z`; never `+` metadata), and `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`) — add the `[Unreleased]` entries to the new section, then commit and create the matching tag `vX.Y.Z`. `python tools/version.py --check` (the `version` gate in `verify.py` and the `docs-and-governance` CI job) fails when the three literals disagree, when the manifest carries `+` metadata, or when HEAD carries a `vX.Y.Z` tag different from the declared version;
+4. **Verify the identity**: rebuild stage0 (`python tools/build.py -c release`) and run `matumc-stage0 --version` / `-V` and `bootstrap/matumc --version` (after `python tools/bootstrap.py`): both must print the same single stdout line `matumc X.Y.Z[+g<rev12>][.dirty]` and exit 0 with empty stderr; `python tools/version.py --print` matches too. `+g<rev12>` appears only when git HEAD is available and `.dirty` only when the tree has uncommitted changes, so a tagged release built from the tag commit prints `matumc X.Y.Z+g<rev12>` (clean tree) and a release tarball without git prints `matumc X.Y.Z`;
+5. Artifacts: `build/matumc.exe` (Windows) or `build/debug/matumc` / `build/release/matumc` (POSIX) + `src/lib/`; generated `matum_version.h` lives only in the gitignored build directory and `tools/build.py` refreshes it before every build (unchanged content leaves the header and the object untouched);
+6. No code signing (known gap, see `security-privacy.md` §3).
+
+**Guardrails**: the `version` gate (`tools/version.py --check`) runs in `verify.py` and CI; every bootstrap stage receives the same `--build-define MATUM_VERSION/...` triple from `tools/bootstrap.py`; downstream repos that embed matumc's identity are notified through five-section handoff notes under their `.ai/inbox/`.
 
 **CI and remote status**: CI landed in commit `9053079`, and the macOS x86_64 job is authorized by `ADR-0054` Decision 7 (`TC-0198` / `MAC-13`).
 
