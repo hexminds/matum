@@ -1,150 +1,109 @@
 ---
-title: Matum 语言设计思想与演进脉络
+title: Matum Language Design Philosophy and Evolution
 doc_id: DESIGN-PHILOSOPHY
-version: 0.2
+version: 0.3
 status: Draft
 owner: funnyddq
 last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
-# Matum 语言设计思想与演进脉络
+# Matum Language Design Philosophy and Evolution
 
-本文系统阐述 Matum 的**顶层设计思想（Why）**与从最初的最小自举编译器走向操作系统 / BIOS / UEFI 底层系统语言的**架构演进脉络（How it evolved）**。
+This document explains Matum's **design philosophy (Why)** and its **architectural evolution (How it evolved)** from a minimal self-hosting compiler toward an OS / BIOS / UEFI systems language.
 
-> **定位分工（不重复事实源）**：
-> - 工程边界、原则与不可违背的架构不变量见 [charter.md](../charter.md)；
-> - 现行语法与语言行为事实见 [keywords.md](./keywords.md)、[design.md](./design.md)；
-> - 阶段里程碑与实测运行数字流水账见 [development-log.md](../development-log.md)；
-> - 本文只承载**语言价值观、取舍原则与关键架构转折的思想脉络**；尚未落地的规划项均显式标明「规划中，未实现」（P-04 / I-07）。
-
----
-
-## 1. 起源与使命
-
-### 1.1 创世动机：语言与操作系统的协同进化
-
-Matum 的出发点是**抛弃历史负担，从编程语言与操作系统的综合演进角度出发**，设计一个高性能的**操作系统与编程语言综合体**——不再让操作系统被动迁就几十年前为另一代硬件设计的语言历史包袱，也不让编程语言脱离真实内核需求空转，而是让语言（Matum）、底层工具链（Tatum）与操作系统内核（Atalanta）**交替进化、相互塑造，最终实现完美融合**。
-
-### 1.2 命名美学：对称产生美
-
-**`MATUM`** 与 **`TATUM`** 均为回文对称词——**对称产生美**。这一审美贯穿于 Matum 的工程与语言设计之中：从双前端的固定点对称（stage1 == stage2），到资源与语法原语的成对设计（`init`/`deinit`、`defer`/`errdefer`、`ref`/`mut ref`、`borrow`/`borrow_mut`、`linear_into_raw`/`linear_from_raw`）。
-
-### 1.3 终极愿景：务实之用
-
-**不做银弹，不追求完美，强调务实。做一门让人用的语言，而不是让人看的语言。**
-
-Matum 不为学术炫技或纸面上的“语法优雅”堆砌概念，一切特性与约束都服务于真实底层工程的可写性、确定性、性能与可靠性。
+> **Role split (no duplication)**:
+> - Engineering boundaries and invariants: [charter.md](../charter.md)
+> - Current syntax and behavior: [keywords.md](./keywords.md), [design.md](./design.md)
+> - Milestone history and runtime numbers: [development-log.md](../development-log.md)
+> - This document covers **values, trade-offs, and architectural turning points**.
 
 ---
 
-## 2. 核心设计思想
+## 1. Origins and Mission
 
-### 2.1 第一性原理：「带着镣铐跳舞」
+### 1.1 Co-Evolution of Language and OS
 
-Matum 最核心的语言哲学，是**让程序员带着镣铐跳舞**：
+Matum discards historical baggage to co-design a high-performance **operating system and programming language stack**: Matum (language), Tatum (toolchain), and Atalanta (OS kernel) evolve together rather than forcing an OS to accommodate decades-old language compromises.
 
-- **克制语言表现力，安全与可控优先**：Matum 宁可要求程序员主动通过**有限的、显式的、可静态验证的安全模式**组织代码，也不为了追求“什么奇技淫巧都能写出来”而无限扩张语言表现力、堆砌隐式魔法，从而避免程序员在复杂抽象中写出难以察觉的内存与并发安全缺陷。
-- **拒绝隐式控制流与隐式成本**：函数签名与代码字面必须诚实反映真实开销——没有悄悄触发的堆分配、没有在右大括号背后偷偷插入的隐式析构与运行期 Drop Flag、没有隐藏的异常栈展开。
-- **用静态约束换取性能与优化上限**：好的“镣铐”不仅不是性能障碍，反而是编译器优化的通行证——例如强制安全区可变借用独占（Aliasing XOR Mutability）与禁止对 MMIO 创建安全引用，直接为 SSA 优化器提供严格的 `noalias` 数学前提。
+### 1.2 Naming Aesthetic: Symmetry
 
-### 2.2 六条支柱原则
+Both **`MATUM`** and **`TATUM`** are palindromes — reflecting a preference for symmetry from dual-frontend fixed-point equality (`stage1 == stage2`) to paired primitives (`init`/`deinit`, `defer`/`errdefer`, `ref`/`mut ref`, `borrow`/`borrow_mut`, `linear_into_raw`/`linear_from_raw`).
 
-| 支柱 | 含义 | 在语言与编译器中的具体体现 |
+### 1.3 Ultimate Vision: Pragmatism
+
+**No silver bullets, no pursuit of perfection — stay pragmatic. Build a language meant to be used, not merely admired.**
+
+---
+
+## 2. Core Design Philosophy
+
+### 2.1 First Principle: "Dancing in Shackles"
+
+- **Restraint over maximal expressiveness**: prefer small, explicit, statically checkable patterns over implicit magic that hides memory and concurrency bugs.
+- **No hidden control flow or hidden costs**: no silent heap allocations, no invisible destructors or runtime drop flags, no hidden stack unwinding.
+- **Static constraints unlock performance**: rules like Aliasing XOR Mutability and forbidding safe references to MMIO hand strict `noalias` guarantees directly to the SSA optimizer.
+
+### 2.2 Six Pillar Principles
+
+| Pillar | Meaning | Concrete Expression |
 | --- | --- | --- |
-| **1. 语义显式（P-02）** | 不依赖“跟宿主 C 编译器一致”或未定义隐式转换 | 定宽整数、无隐式窄化/符号转换、显式布局 `#[packed]`/`#[align(N)]`（ADR-0049）、正交拆分 `const`（绑定只读）与 `immut`（pointee 只读）（ADR-0033） |
-| **2. 零/极低运行时负担** | 面向 OS / BIOS / UEFI 裸机，运行时薄到近乎透明 | 无 GC、无栈展开（`#[panic_handler]` 直接终止，ADR-0051）、无隐藏全局堆（显式 `Allocator` + Sized Free，ADR-0034）、规划 C1 线性显式消费与零 Drop Flag |
-| **3. 显式安全边界** | 把危险操作关进可审计的笼子，而非全有或全无 | `unsafe` 显式隔离裸指针解引用、`asm`、`volatile`、`atomic`、`extern`（ADR-0032）及裸可变全局（规划 G2）；安全区默认走受检引用与边界受检视图 |
-| **4. 确定性与自举诚实（P-01 / P-03）** | 编译器自己证明自己，不掩盖双前端差异 | 固定点自举（stage1 与 stage2 汇编逐字节一致，ADR-0004 / I-05）作为最高正确性信号；双前端同步演进，差异逐项登记 |
-| **5. 最小可信内核与解耦（P-06 / I-04）** | 克制复杂度，不造巨无霸黑盒 | 编译器本体零第三方依赖；单向四层管线（I-01）；不自研汇编器/链接器，与 `tatum` 工具链及 `atalanta` 内核三仓解耦协同 |
-| **6. 渐进切片与可证伪决策** | 不画一步到位的大饼，每步可验证、可回滚 | L2/L3 变更一律 ADR 先行（I-10），按独立切片逐项双前端落地；宁可先落地两层简单模型，也不一次引入不可控的全局求解器 |
+| **1. Explicit semantics (P-02)** | Never rely on accidental host C compiler behavior | Fixed-width ints, no implicit narrowing/signedness casts, `#[packed]`/`#[align(N)]` (ADR-0049), orthogonal `const`/`immut` (ADR-0033) |
+| **2. Zero / minimal runtime** | Thin enough for OS / BIOS / UEFI bare metal | No GC, no unwinding (ADR-0051), explicit `Allocator` + Sized Free (ADR-0034), C1 linear consumption with zero drop flags |
+| **3. Explicit safety boundaries** | Contain dangerous ops for auditing | `unsafe` isolates raw deref, `asm`, `volatile`, `atomic`, `extern` (ADR-0032), and bare mutable globals |
+| **4. Determinism & honest bootstrap (P-01 / P-03)** | Compiler proves itself; never hide divergence | Byte-identical fixed point (ADR-0004 / I-05) and explicit dual-frontend tracking |
+| **5. Minimal trusted core & decoupling (P-06 / I-04)** | Keep complexity bounded | Zero third-party deps, unidirectional pipeline (I-01), external assembler/linker (`tatum`) |
+| **6. Incremental slices & falsifiable ADRs** | No big-bang rewrites; every step verifiable | L2/L3 changes require ADRs first (I-10), landed in dual-frontend slices |
 
-### 2.3 价值观冲突时的裁决优先级
-
-当多个设计目标发生冲突时，Matum 遵循以下严格的裁决排序：
+### 2.3 Tie-Breaking Priority
 
 ```text
-性能  >  安全性  >  掌控力  >  简洁  >  人体工程学
+Performance  >  Safety  >  Control  >  Simplicity  >  Ergonomics
 ```
 
-1. **性能（第一优先）**：拒绝带来不可预测或常驻运行时开销的机制（无 GC、无运行期 Drop Flag、无运行时 `AllocFlags`、无强制全零清零）；一切安全检查尽量前移到编译期，并主动为 SSA 优化器创造 `noalias` 等优化前提。
-2. **安全性（第二优先）**：在不牺牲底层性能的前提下，用静态类型与控制流规则（`unsafe` 边界、确定性初始化、`linear` 显式消费、XOR 独占借用、默认边界检查）尽早拦截内存与并发缺陷。
-3. **掌控力（第三优先）**：对内存布局（`#[packed]`/`#[align(N)]`）、分配来源（显式 `Allocator`）、节区/ABI、中断与 MMIO/原子序保持清晰、直接的硬件级掌控。
-4. **简洁（第四优先）**：保持编译器最小可信内核与双前端自举可维护性，不引入全局生命周期求解器等不可控复杂度。
-5. **人体工程学（第五优先）**：便利性服从于前四项——宁可多写一行显式 `defer`/`errdefer` 或显式传参 `alloc`，也不为少敲几个字符引入隐式控制流、隐藏分配或安全漏洞。
+---
+
+## 3. Evolution: From Minimal Bootstrap to Systems Language
+
+### Stage 1: Foundation & Fixed-Point Bootstrap (2026-10–11, ADR-0001–0011)
+C11 zero-dependency host frontend, `AST → TAC IR → assembly` pipeline, external assembler/linker reuse, `Backend` vtable isolation, `{ptr, len}` `String` fat pointer, and byte-identical `stdin/stdout` fixed-point bootstrap.
+
+### Stage 2: Governance & Four-Layer Organization (2026-11–12, ADR-0016–0020, 0042–0046)
+Replaced single-file module renaming (ADR-0005) with the orthogonal **Package / Module / Namespace / Symbol** model (ADR-0016), split `::` (qualified names) from `.` (member access) (ADR-0017), and added zero-dependency `matum.toml`/`matum.lock` SemVer resolution.
+
+### Stage 3: Bare Metal — BIOS / OS / UEFI & Cross-Platform (2026-11–12, ADR-0014–0015, 0021–0025, 0031, 0040–0041, 0051–0055)
+16-bit `8086-rom`, CRT-free Win64 via Tatum, `x64-freestanding`, `uefi`, `#[naked]`/`#[interrupt]`, `volatile`/`atomic`, `extern let`, `#[packed]`/`#[align(N)]`, `#[panic_handler]`, `#[section]`/`#[export_name]`/`extern "<abi>"`, Linux ELF64, macOS Mach-O, and unified UTF-8 `std.sys`.
+
+### Stage 4: Modern Safety & Type-System Foundation (2026-12, ADR-0026, 0028, 0030, 0032–0039, 0048, 0050, 0056–0057)
+Three turning points: (1) `unsafe` and dual-track refs (`ref`/`mut ref`, `pointer(immut T)`, `const`, local escape check); (2) explicit `Allocator` trait replacing global heap hooks (superseding ADR-0027) with `core`/`alloc`/`std` layering; (3) monomorphized generics, payload enums, `match`, `?`, `defer` LIFO, `#[cfg]`, and interned `TypeId`/`TypeTable`.
+
+### Stage 5: Memory Model & Next-Gen SSA Blueprint (2026-12-30+, planned/in progress)
+- **Destruction (C1)**: POD free drop + `linear` explicit consumption + `defer`/`errdefer` (zero drop flags).
+- **Access (XOR + B1 + V1 + R1 + G1–G3)**: exclusive mutable borrows (`noalias`), second-class non-escaping refs (no `'a`), non-escaping `Slice`/`Str` views, implicit return-borrow tying, `unsafe`/sync-isolated globals.
+- **Allocation (A1 + 4-layer pyramid + Arena-1/2 + N1)**: explicit `Allocator`, no hidden global heap, `NonBlockingAllocator`.
+
+### Stage 6 (Long-Term Exploration): `tatum + matum` Co-Design
+1. Structured inline assembly carrying type offsets, sizes, alignments, and register constraints.
+2. Lightweight decidable contracts (`requires`/`ensures`) feeding SSA range analysis to eliminate redundant checks.
+3. Lightweight machine-level static checks via Tatum (e.g., ISR register symmetry, 16B stack alignment, banning accidental SSE in IRQ paths).
 
 ---
 
-## 3. 演进脉络：从最小自举编译器到 OS / BIOS / UEFI 系统语言
+## 4. Long-Term Non-Negotiable Exclusions
 
-Matum 并非从第一天就照搬某门成熟语言的说明书，而是在**真实自举编译与裸机内核实践**中，通过五次关键转折逐步长成今天的形态。
-
-### 3.0 演进方法论：由简入繁，由宏入微
-
-Matum 的演进不走“纸上一步到位”的路线，而是坚持**由简入繁，由宏入微**：先跑通最小自举闭环，再随内核（Atalanta）与固件（BIOS/UEFI）的真实需求逐层下沉与精化。每一次演进都经过四维检视——**目标清晰、逻辑自洽、设计合理、实践可行**——在理想架构与工程现实之间，最终实现**完美与妥协的对立统一**。
-
-### 阶段 1：立身与固定点自举（2026-10～11，ADR-0001～0011）
-
-- **出发点**：先证明“一门小型系统语言能干净地编译自己”。确立 C11 零依赖宿主前端（ADR-0002）、`AST → TAC IR → 汇编` 三层降级（ADR-0003）、复用外部汇编链接器（ADR-0006）、`Backend` vtable 平台隔离（ADR-0007）、`String` 胖指针 `{ptr, len}`（ADR-0008）以及 `stdin/stdout` 固定点自举验收（ADR-0004）。
-- **思想沉淀**：这一阶段把**确定性**和**管线单向解耦**刻进了基因——宁可牺牲早期特性丰富度，也要先守住“stage1 与 stage2 逐字节一致”的铁律。
-
-### 阶段 2：工程化治理与四层代码组织模型（2026-11～12，ADR-0016～0020、0042～0046）
-
-- **遇到的墙**：早期文件级模块 + 符号前缀重命名（ADR-0005）无法支撑多包协作、依赖隔离与版本复现。
-- **关键转折**：推翻 ADR-0005 的单一文件模块假设，确立 **Package / Module / Namespace / Symbol 四层正交模型**（ADR-0016），定案 `::` 限定命名空间、`.` 访问成员（ADR-0017），并补齐零依赖 `matum.toml`/`matum.lock` 与 SemVer 确定性版本求解（ADR-0018～0020、0042～0046）。
-
-### 阶段 3：下沉裸机——BIOS / OS 内核 / UEFI 与跨平台（2026-11～12，ADR-0014～0015、0021～0025、0031、0040～0041、0051～0055）
-
-- **遇到的墙**：面向宿主态 CRT 的编译器无法运行在无 OS 的裸机与固件环境。
-- **关键转折**：
-  - 探针 16 位 8086 实模式 ROM（ADR-0014/0015），验证后端架构可移植性；
-  - Windows x64 剥离 CRT 并对接 Tatum 工具链（ADR-0021），新增 `--target=x64-freestanding`（ADR-0022）与 `--target=uefi`（ADR-0031）；
-  - 补齐裸机必备底层原语：中断帧 `#[naked]`/`#[interrupt]`（ADR-0023）、`volatile_read`/`volatile_write`（ADR-0024）、原子操作与内存屏障（ADR-0025）、`extern let`（ADR-0047）、`#[packed]`/`#[align(N)]`（ADR-0049）、`#[panic_handler]`（ADR-0051）、`#[section]`/`#[export_name]`/`extern "<abi>"`（ADR-0053）；
-  - 扩展至 Linux ELF64（ADR-0040/0041）与 macOS x86_64 Mach-O（ADR-0054），收敛 `std.sys` 与 UTF-8 单一文本契约（ADR-0055）。
-
-### 阶段 4：现代安全抽象与类型系统底座升级（2026-12，ADR-0026、0028、0030、0032～0039、0048、0050、0056～0057）
-
-- **遇到的墙**：裸指针打天下无法静态区分“只读借用”与“可算术裸地址”；全局 `malloc`/`free` 钩子（ADR-0027）无法表达内核多分配器与零隐藏堆；位掩码 `VarType` 无法承载复杂泛型与名义类型。
-- **三次标志性自我推翻**：
-  1. **引入 `unsafe` 与双轨引用**（ADR-0032/0033）：推翻早期“只保留 `pointer(T)`、不设引用”的旧设计，引入 `ref(T)`/`mut ref(T)`、`pointer(immut T)`、`const` 与局部逃逸分析（TC-0181），为后续借用独占检查预留语法形状；
-  2. **显式 `Allocator` trait 取代全局堆钩子**（ADR-0034/0035）：将 ADR-0027 标为 `Superseded`，转向静态单态化分配器契约 + Sized Free + `core`/`alloc`/`std` 三层标准库（ADR-0030）；
-  3. **错误传播与类型池底座落地**：单态化泛型（ADR-0028）、带负载枚举 + `match` + `?` + `defer` LIFO（ADR-0036～0039、0048）、`#[cfg]` 条件编译（ADR-0056）以及 interned `TypeId`/`TypeTable`（ADR-0057）全面落地，为下一代内存模型与 SSA 扫清了类型系统瓶颈。
-
-### 阶段 5：完整内存模型与下一代 SSA 蓝图（2026-12-30 起，规划中，未实现）
-
-- **蓝图定位**：基于 `TypeTable`（ADR-0057）与 Block-Argument SSA（ADR-0029），正式确立「带着镣铐跳舞」的完整内存管理、访问与分配模型（详见 [plan/memory-model-plan.md](../plan/memory-model-plan.md) 与 [technology-selection.md](../technology-selection.md) §7）：
-  - **销毁（C1）**：POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，彻底不做隐式 Drop 与 Drop Flag；
-  - **访问（XOR + B1 + V1 + R1 + G1～G3）**：安全区强制可变即独占（`noalias`）、非逃逸第二类引用（无 `'a`）、内置非逃逸 `Slice`/`Str` 视图、返回借用隐式绑定、全局可变状态 `unsafe`/同步原语隔离；
-  - **分配（A1 + 四层金字塔 + Arena-1/2 + N1）**：彻底显式 `Allocator`、淘汰隐式全局堆、`NonBlockingAllocator` 静态防阻塞约束。
-- **起步切片**：前置切片 M1（确定性初始化 + `errdefer`）已起草为 [ADR-0058](../adr/0058-definite-init-and-errdefer.md)（`Proposed`）。
-
-### 阶段 6（远期探索）：`tatum + matum` 高低级协同与轻量级契约（规划中，未实现）
-
-借鉴现代“高级语言规范直通低级机器码”的综合设计思路（如 Anthropic Rattle 所验证的方向），但坚持 Matum「不做银弹、强调务实、简洁优先」原则——**明确不引入全功能依值类型与重型定理证明助手，也不破坏 `matum` 与 `tatum` 的清晰解耦（I-04）**——发挥自研 `tatum + matum + atalanta` 全栈可控的独特优势，远期规划三条高性价比协同方向：
-
-1. **`matum ↔ tatum` 结构化内联汇编协同**：在 ADR-0013（`tatum` 原生内联汇编子集）基础上，将高级类型信息（结构体字段偏移、大小、对齐、寄存器读写约束）穿透到内联汇编边界，消灭“黑盒字符串汇编”带来的 ABI 破坏与优化屏障。
-2. **轻量级契约（`requires` / `ensures`）+ SSA 优化联动**：引入可判定的轻量前置/后置契约（如范围、长度、非空、对齐）；Debug/验证期自动断言抓错，Release 期喂给 Block-Argument SSA（ADR-0029）值域分析，消除循环内冗余切片越界检查与判空，以静态契约换取更高运行时性能。
-3. **基于 `tatum` 的轻量机器级静态自检**：利用 `tatum` 对 x86-64 指令的精确解析能力，在门禁/工具链层增加低成本机器级不变量核查（如 `#[interrupt]`/`#[naked]` 函数压栈与出栈寄存器对称性、16 字节 ABI 栈对齐、内核中断路径禁用意外 SSE/浮点指令）。
+Introducing any of the following requires an L3 ADR and charter review:
+- Garbage collection (GC) or managed runtime;
+- Implicit Drop or runtime drop flags (C1);
+- C++-style exceptions and stack unwinding;
+- Rust-style first-class lifetime annotations (`'a`) and global lifetime solvers (B1);
+- Source-level C/C++ syntax compatibility (ABI/`extern` interop only);
+- Decorative syntax detached from real systems engineering needs.
 
 ---
 
-## 4. 长期红线与务实边界
+## 5. Related Documents
 
-基于「不做银弹、不追求完美、强调务实」的定位，以下边界属于长期明确排除项（引入任一项均须 L3 ADR 并正面复审宪章）：
-
-- **不引入垃圾回收（GC）与托管运行时**；
-- **不引入隐式 Drop 与运行期 Drop Flag**（销毁机制定案 C1）；
-- **不引入 C++ 式异常处理与栈展开（Unwinding）**；
-- **不引入 Rust 式一等生命周期标注系统（`'a`）与全局生命周期约束求解器**（引用模型定案 B1）；
-- **不追求与 C/C++ 源码级语法兼容**（仅保留 ABI / `extern` 边界互操作）；
-- **不做脱离真实系统开发需求的“展示型”语法堆砌**（始终服务于「让人用的语言，而不是让人看的语言」）。
-
----
-
-## 5. 关联文档
-
-- 最高工程约束与不变量：[docs/charter.md](../charter.md)
-- 技术选型结论（含 §7 内存模型选型）：[docs/technology-selection.md](../technology-selection.md)
-- 内存模型演进计划与可行性评估：[docs/plan/memory-model-plan.md](../plan/memory-model-plan.md)
-- 下一代架构蓝图：[docs/design/next-gen-architecture.md](./next-gen-architecture.md)
-- 全部架构决策索引：[docs/adr/README.md](../adr/README.md)
+- Charter & invariants: [docs/charter.md](../charter.md)
+- Technology selection (§7 memory model): [docs/technology-selection.md](../technology-selection.md)
+- Memory model plan: [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md)
+- ADR index: [docs/adr/README.md](../adr/README.md)
