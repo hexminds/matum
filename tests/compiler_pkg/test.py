@@ -1604,9 +1604,18 @@ def main() -> int:
                 add_check("compiler_pkg/bug159_u8_ptr_store_width", "run", "3x byte,1x word,0x qword", f"rc={rc_159} {out_159.strip()}", False, str(bug159_src))
             else:
                 asm_159 = bug159_asm.read_text(encoding="utf-8", errors="replace")
-                n_byte = asm_159.count("mov byte ptr [rcx], al")
-                n_word = asm_159.count("mov word ptr [rcx], ax")
-                n_qword = asm_159.count("mov qword ptr [rcx], rax")
+                if is_posix:
+                    # TC-0364 / BUG-172 同族：POSIX（Linux/macOS）Tatum 语法无 `ptr`，extern 为
+                    # `extern sym` 行；断言强度不变（3 字节 / 1 字 / 0 四字存储 + 单条 extern）。
+                    n_byte = asm_159.count("mov byte [rcx], al")
+                    n_word = asm_159.count("mov word [rcx], ax")
+                    n_qword = asm_159.count("mov qword [rcx], rax")
+                    n_ext_u8 = len(re.findall(r"(?m)^extern get_u8_ptr$", asm_159))
+                else:
+                    n_byte = asm_159.count("mov byte ptr [rcx], al")
+                    n_word = asm_159.count("mov word ptr [rcx], ax")
+                    n_qword = asm_159.count("mov qword ptr [rcx], rax")
+                    n_ext_u8 = asm_159.count("EXTERN get_u8_ptr:PROC")
                 ok_159 = (n_byte == 3 and n_word == 1 and n_qword == 0)
                 add_check(
                     "compiler_pkg/bug159_u8_ptr_store_width",
@@ -1616,7 +1625,6 @@ def main() -> int:
                     ok_159,
                     str(bug159_src),
                 )
-                n_ext_u8 = asm_159.count("EXTERN get_u8_ptr:PROC")
                 add_check(
                     "compiler_pkg/bug160_extern_decl_dedup",
                     "run",

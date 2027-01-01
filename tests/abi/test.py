@@ -37,8 +37,11 @@ import test_runner as tr  # noqa: E402
 CAPS = tr.get_host_caps()
 # Tatum Mach-O 节名上限 15 字节（OB003）：COFF64 保留原长节名，其余宿主取 13 字节等价节名
 DOTTED_DATA_SEC = ".data.ro_after_init" if CAPS["object_format"] == "coff64" else ".data.ro_init"
-# 负例要测「非默认 ABI」：与宿主默认 ABI 反向选择（Win64 宿主测 sysv64，SysV 宿主测 win64）
-NON_DEFAULT_ABI = "win64" if CAPS["default_abi"] == "sysv64" else "sysv64"
+# 负例要测「非默认 ABI」：与前端实际默认 ABI 反向选择。C11 取宿主目标默认 ABI
+# （Win64 宿主测 sysv64，SysV 宿主测 win64）；matumc 按 ADR-0053 决策 11 保持 Win64 模型
+# （TC-0364：Linux 宿主上 matumc 的 win64 即默认 ABI，不应被当作非默认）。
+FRONTEND_DEFAULT_ABI = "win64" if IS_L2 else CAPS["default_abi"]
+NON_DEFAULT_ABI = "win64" if FRONTEND_DEFAULT_ABI == "sysv64" else "sysv64"
 
 results = []
 passed = 0
@@ -103,14 +106,20 @@ def find_func_def(asm, name):
 
 
 def has_data_label(asm, sym):
+    # TC-0364：matumc Linux POSIX 转换输出为 `<sym>: dq 5`（Tatum 小写数据指令）。
     return (f"\n{sym}:\n" in asm or asm.startswith(f"{sym}:\n")
             or f"\n{sym} DQ " in asm or f"\n{sym} DB " in asm
-            or f"\n{sym} DD " in asm or f"\n{sym} DW " in asm)
+            or f"\n{sym} DD " in asm or f"\n{sym} DW " in asm
+            or f"\n{sym}: dq " in asm or asm.startswith(f"{sym}: dq ")
+            or f"\n{sym}: db " in asm or asm.startswith(f"{sym}: db ")
+            or f"\n{sym}: dd " in asm or asm.startswith(f"{sym}: dd ")
+            or f"\n{sym}: dw " in asm or asm.startswith(f"{sym}: dw "))
 
 
 def find_global_def(asm, name):
     for pat in (f"\nmatum_g_{name}:\n", f"\n{name}:\n", f"\n{name} DQ ", f"\n{name} DB ",
-                f"\n{name} DD ", f"\n{name} DW "):
+                f"\n{name} DD ", f"\n{name} DW ", f"\n{name}: dq ", f"\n{name}: db ",
+                f"\n{name}: dd ", f"\n{name}: dw "):
         pos = asm.find(pat)
         if pos >= 0:
             return pos

@@ -214,9 +214,15 @@ def main() -> int:
         },
         True: {  # L2 (full file; Windows MASM vs POSIX Tatum; POSIX 基线随 BUG-102 LF 换行及 TC-0238 Darwin .bss 恢复重算)
             "hw": "7CAC0CD65541626ACEEA82DBCB9A199D3797630D89CF12114B35E7FA446D3B39"
-                  if host_os == "windows" else "74A89D654306524F88A85A7CE93A3E79C653D66942DE25A2D602FD7126C4658D",
+                  if host_os == "windows"
+                  else "CA8F594FEBE0A8EAE22D4866E9558A2C4D74C8A0CE14040D3721F906C56D48D4"
+                  if host_os == "linux"
+                  else "74A89D654306524F88A85A7CE93A3E79C653D66942DE25A2D602FD7126C4658D",
             "multi": "BE5A33014A519F38885135DB6C3F75CD21B555990CBE920A966F875692B3113E"
-                     if host_os == "windows" else "5E15848E9CFBDC4C5EB55FB019CA9D3A1DA6429B9B407671BA813E7C03D6E938",
+                     if host_os == "windows"
+                     else "5EAE51F0C51C4DDFE6E4EE0F4F0B41C07B055AAC7C1C4B381CE340F520F2C0A9"
+                     if host_os == "linux"
+                     else "5E15848E9CFBDC4C5EB55FB019CA9D3A1DA6429B9B407671BA813E7C03D6E938",
         },
     }
     user_procs = {
