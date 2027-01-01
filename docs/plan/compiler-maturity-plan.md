@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.45
+version: 0.46
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -42,7 +42,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | P3 | **CM-14** | Hardware packed bitfields (`packed struct` bitfields) | ADR approved | **Done** (`ADR-0076` Accepted; S1 `TC-0345`, S2 `TC-0346` Done; `BUG-161`/`BUG-162` fixed) | [ADR-0076](../adr/0076-packed-struct-bitfields.md), [TC-0345](../../.ai/task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md), [TC-0346](../../.ai/task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) |
 | P3 | **CM-15** | Zero-heap `dyn Trait` (`{ data_ptr, vtable_ptr }`) | Review ADR-0028/0034 | **Done** (`ADR-0077` Accepted; S1 `TC-0347`, S2 `TC-0349` Done) | [ADR-0077](../adr/0077-zero-heap-dyn-trait.md), [TC-0347](../../.ai/task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md), [TC-0349](../../.ai/task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) |
 | P3 | **CM-16** | CPU feature gating (`-march`), modern scalar ops (`cmov*`/`popcnt`/`tzcnt`/`lzcnt`), explicit SIMD/AVX2-FMA | CM-09b, ADR approved | Pending (**T3 long-term**) | ADR TBD |
-| P3 | **CM-21** | Contextual literal typing + nominal `CStr`/`c"..."` literals | ADR approved | Approved (**Atalanta T1 expedited**; [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) `Accepted`, S1 card TBD) | [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) |
+| P3 | **CM-21** | Contextual literal typing + nominal `CStr`/`c"..."` literals | ADR approved | In Progress (**S1 `TC-0352` Done**; S2 `CStr`/`c"..."` pending; [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) `Accepted`) | [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md), [TC-0352](../../.ai/task-cards/TC-0352-cm21-s1-contextual-literal-typing.md) |
 | P3 | **CM-22** | Kernel naked/interrupt attributes (`#[naked]`/`#[interrupt]`) & SMP constraints + L2 `dereference(pointer(u8))` write-width audit | ADR approved | Pending (write-width audit **T0**; attrs **T2**) | Audit / ADR TBD |
 
 ---

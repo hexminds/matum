@@ -97,6 +97,44 @@ export unsafe function clit_parse_int_span(buf: pointer(byte), off: i32, len: i3
     return v;
 }
 
+export unsafe function clit_parse_uint_span_u64(buf: pointer(byte), off: i32, len: i32,
+                                                out_ok: pointer(i32)): u64 {
+    let base: u64 = 10;
+    let i: i32 = 0;
+    if (len >= 2 && cast(i32, dereference(buf + off)) == 48) {
+        let p: i32 = cast(i32, dereference(buf + (off + 1)));
+        if (p == 120 || p == 88) { base = 16; i = 2; }
+        elseif (p == 98 || p == 66) { base = 2; i = 2; }
+        elseif (p == 111 || p == 79) { base = 8; i = 2; }
+    }
+    let umax: u64 = 0xFFFFFFFFFFFFFFFF;
+    let lim: u64 = umax / base;
+    let v: u64 = 0;
+    let digits: i32 = 0;
+    let ok: i32 = 1;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + (off + i)));
+        if (c == 95) { i = i + 1; continue; }
+        let d: i32 = -1;
+        if (c >= 48 && c <= 57) { d = c - 48; }
+        elseif (c >= 97 && c <= 102) { d = 10 + (c - 97); }
+        elseif (c >= 65 && c <= 70) { d = 10 + (c - 65); }
+        if (d >= 0 && cast(u64, d) < base) {
+            let ud: u64 = cast(u64, d);
+            if (v > lim || (v == lim && ud > (umax - v * base))) {
+                ok = 0;
+            } else {
+                v = v * base + ud;
+            }
+            digits = digits + 1;
+        }
+        i = i + 1;
+    }
+    if (digits == 0) { ok = 0; }
+    if (out_ok != null) { dereference(out_ok) = ok; }
+    return v;
+}
+
 export unsafe function clit_hex_digit_val(c: i32): i32 {
     if (c >= 48 && c <= 57) { return c - 48; }
     if (c >= 97 && c <= 102) { return c - 87; }

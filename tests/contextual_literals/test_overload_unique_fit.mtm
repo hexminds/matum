@@ -1,0 +1,12 @@
+function foo(x: i8): i32 {
+    return 1;
+}
+
+function foo(x: u64): i32 {
+    return 2;
+}
+
+function main(): i32 {
+    // 256 does not fit in i8, so only foo(u64) matches.
+    return foo(256);
+}

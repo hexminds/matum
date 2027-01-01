@@ -1,0 +1,11 @@
+function foo(x: i32): i32 {
+    return 1;
+}
+
+function foo(x: u64): i32 {
+    return 7;
+}
+
+function main(): i32 {
+    return foo(cast(u64, 8));
+}

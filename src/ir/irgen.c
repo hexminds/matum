@@ -1299,6 +1299,178 @@ static int ast_is_unsuffixed_int_lit(ASTNode *node) {
     return 1;
 }
 
+static int parse_uint_literal_u64(const char *text, unsigned long long *out) {
+    char clean[128];
+    size_t n = 0;
+    if (!text)
+        return 0;
+    for (const char *p = text; *p && n < sizeof(clean) - 1; p++) {
+        if (*p != '_')
+            clean[n++] = *p;
+    }
+    clean[n] = '\0';
+    int base = 10;
+    const char *digits = clean;
+    if (clean[0] == '0' && (clean[1] == 'x' || clean[1] == 'X')) {
+        base = 16;
+        digits = clean + 2;
+    } else if (clean[0] == '0' && (clean[1] == 'o' || clean[1] == 'O')) {
+        base = 8;
+        digits = clean + 2;
+    } else if (clean[0] == '0' && (clean[1] == 'b' || clean[1] == 'B')) {
+        base = 2;
+        digits = clean + 2;
+    }
+    if (!digits[0])
+        return 0;
+    errno = 0;
+    char *end = NULL;
+    unsigned long long v = strtoull(digits, &end, base);
+    if (errno == ERANGE || end == digits || (end && *end != '\0'))
+        return 0;
+    if (out)
+        *out = v;
+    return 1;
+}
+
+static int is_contextual_int_type(VarType t) {
+    t = type_strip_const(t);
+    return type_is_integer(t) && t != TYPE_BOOL && !is_128bit_type(t);
+}
+
+static const char *int_type_label(VarType t) {
+    t = type_strip_const(t);
+    switch (t) {
+    case TYPE_I8:
+        return "i8";
+    case TYPE_I16:
+        return "i16";
+    case TYPE_I32:
+        return "i32";
+    case TYPE_INT:
+        return "int";
+    case TYPE_I64:
+        return "i64";
+    case TYPE_ISIZE:
+        return "isize";
+    case TYPE_U8:
+        return "u8";
+    case TYPE_U16:
+        return "u16";
+    case TYPE_U32:
+        return "u32";
+    case TYPE_U64:
+        return "u64";
+    case TYPE_USIZE:
+        return "usize";
+    default:
+        return "int";
+    }
+}
+
+static int ast_is_contextual_int_lit(ASTNode *node, ASTNode **out_num, int *out_neg,
+                                     int *out_bitnot) {
+    if (!node)
+        return 0;
+    if (ast_is_unsuffixed_int_lit(node)) {
+        if (out_num)
+            *out_num = node;
+        if (out_neg)
+            *out_neg = 0;
+        if (out_bitnot)
+            *out_bitnot = 0;
+        return 1;
+    }
+    if (node->type == AST_UNARY && node->unary_op && node->unary_expr &&
+        ast_is_unsuffixed_int_lit(node->unary_expr)) {
+        if (strcmp(node->unary_op, "-") == 0) {
+            if (out_num)
+                *out_num = node->unary_expr;
+            if (out_neg)
+                *out_neg = 1;
+            if (out_bitnot)
+                *out_bitnot = 0;
+            return 1;
+        }
+        if (strcmp(node->unary_op, "~") == 0) {
+            if (out_num)
+                *out_num = node->unary_expr;
+            if (out_neg)
+                *out_neg = 0;
+            if (out_bitnot)
+                *out_bitnot = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int int_lit_fits_type(ASTNode *node, VarType target, int emit_err) {
+    ASTNode *num = NULL;
+    int neg = 0, bitnot = 0;
+    if (!ast_is_contextual_int_lit(node, &num, &neg, &bitnot))
+        return 1;
+    target = type_strip_const(target);
+    if (!is_contextual_int_type(target))
+        return 1;
+    unsigned long long mag = 0;
+    int ok = parse_uint_literal_u64(num->value, &mag);
+    int fits = 0;
+    if (ok) {
+        int bits = type_size(target) * 8;
+        int is_signed = is_signed_integer_type(target);
+        if (bitnot) {
+            if (bits >= 64) {
+                fits = 1;
+            } else {
+                unsigned long long umax = (1ULL << bits) - 1ULL;
+                fits = (mag <= umax);
+            }
+        } else if (is_signed) {
+            unsigned long long smax =
+                (bits >= 64) ? 0x7FFFFFFFFFFFFFFFULL : ((1ULL << (bits - 1)) - 1ULL);
+            unsigned long long smin_mag = (bits >= 64) ? (1ULL << 63) : (1ULL << (bits - 1));
+            fits = neg ? (mag <= smin_mag) : (mag <= smax);
+        } else {
+            unsigned long long umax =
+                (bits >= 64) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << bits) - 1ULL);
+            fits = (!neg && mag <= umax);
+        }
+    }
+    if (!fits && emit_err) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "integer literal out of range for '%s'", int_type_label(target));
+        irgen_error_at(node, msg);
+    }
+    return fits;
+}
+
+static int eval_contextual_int_lit_bits(ASTNode *node, VarType target, long long *out_bits) {
+    ASTNode *num = NULL;
+    int neg = 0, bitnot = 0;
+    if (!ast_is_contextual_int_lit(node, &num, &neg, &bitnot))
+        return 0;
+    target = type_strip_const(target);
+    unsigned long long mag = 0;
+    if (!parse_uint_literal_u64(num->value, &mag))
+        return 0;
+    unsigned long long val = mag;
+    if (neg)
+        val = 0ULL - mag;
+    else if (bitnot) {
+        int bits = type_size(target) * 8;
+        unsigned long long inv = ~mag;
+        if (bits < 64 && !is_signed_integer_type(target))
+            inv &= (1ULL << bits) - 1ULL;
+        val = inv;
+    }
+    if (out_bits)
+        *out_bits = (long long)val;
+    return 1;
+}
+
+static IrOperand lower_expr_expected(GenCtx *cx, ASTNode *node, VarType expected);
+
 /* ADR-0069：解析 Range(T) / RangeInclusive(T) 端点类型并按需实例化泛型结构体 */
 static int range_resolve_cx(GenCtx *cx, ASTNode *node, const char *expected_struct,
                             VarType *out_elem_type, const char **out_sname, int emit_err) {
@@ -2329,6 +2501,20 @@ static ASTNode *instantiate_generic_function(GenCtx *cx, GenericTemplate *gt, co
     return inst;
 }
 
+static int is_io_print_name(const char *name) {
+    if (!name)
+        return 0;
+    if (strcmp(name, "print") == 0 || strcmp(name, "println") == 0)
+        return 1;
+    const char *sep = strrchr(name, '_');
+    if (sep && sep > name && sep[-1] == '_') {
+        const char *base = sep + 1;
+        if (strcmp(base, "print") == 0 || strcmp(base, "println") == 0)
+            return 1;
+    }
+    return 0;
+}
+
 static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
     ASTNode *single_match = NULL;
     int overload_count = 0;
@@ -2357,6 +2543,16 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
     ASTNode *match = NULL;
     int best_score = INT_MAX;
     int best_matches = 0;
+    int has_contextual_lit = 0;
+    int is_io_print_fn = is_io_print_name(call->call_name);
+    if (!is_io_print_fn) {
+        for (int arg = 0; arg < call->arg_count; arg++) {
+            if (ast_is_contextual_int_lit(call->args[arg], NULL, NULL, NULL)) {
+                has_contextual_lit = 1;
+                break;
+            }
+        }
+    }
     for (int i = 0; i < g_function_count; i++) {
         ASTNode *decl = g_functions[i].decl;
         if (strcmp(decl->func_name, call->call_name) != 0 || decl->param_count != call->arg_count)
@@ -2372,6 +2568,14 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
             if (actual_array != expected_array) {
                 exact_match = 0;
                 break;
+            }
+            if (!is_io_print_fn && ast_is_contextual_int_lit(call->args[arg], NULL, NULL, NULL) &&
+                is_contextual_int_type(expected_type)) {
+                if (!int_lit_fits_type(call->args[arg], expected_type, 0)) {
+                    exact_match = 0;
+                    break;
+                }
+                continue;
             }
             if (actual_type == expected_type) {
                 if (!type_is_pointer(actual_type) && type_is_struct(actual_type)) {
@@ -2419,10 +2623,20 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
 
     if (best_matches == 1)
         return match;
-    if (best_matches > 1)
-        irgen_error_at(call, "ambiguous overloaded function call");
-    else
+    if (best_matches > 1) {
+        if (has_contextual_lit) {
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "ambiguous call to overloaded function '%s' for integer literal; "
+                     "specify explicit type with cast(...)",
+                     call->call_name ? call->call_name : "?");
+            irgen_error_at(call, msg);
+        } else {
+            irgen_error_at(call, "ambiguous overloaded function call");
+        }
+    } else {
         irgen_error_at(call, "no matching overload for function call");
+    }
     return NULL;
 }
 
@@ -3232,7 +3446,9 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             if (ssa_ok && !ssa_value_valid(cx->ssa_last))
                 *ssa_ok = 0;
         } else {
-            IrOperand val = lower_expr(cx, arg);
+            IrOperand val = (decl && pidx >= 0 && pidx < decl->param_count)
+                                ? lower_expr_expected(cx, arg, expected_type)
+                                : lower_expr(cx, arg);
             val = emit_conv(cx, val, expected_type, IRC_CALL_ARG);
             arglist_add(out, val, expected_type, IR_ARG_GP);
             if (ssa_args)
@@ -3876,19 +4092,46 @@ static IrOperand lower_binary(GenCtx *cx, ASTNode *node) {
     /* 整数/枚举路径 */
     int wide = is_64bit_type(ft);
     int is_shift = strcmp(op, "<<") == 0 || strcmp(op, ">>") == 0;
+    int l_lit = ast_is_contextual_int_lit(node->left, NULL, NULL, NULL);
+    int r_lit = ast_is_contextual_int_lit(node->right, NULL, NULL, NULL);
+    VarType exp_l = TYPE_VOID;
+    VarType exp_r = TYPE_VOID;
+    if (!is_shift) {
+        if (l_lit && !r_lit && is_contextual_int_type(right_type) &&
+            type_size(type_strip_const(right_type)) >= 4) {
+            exp_l = type_strip_const(right_type);
+            ft = (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 || strcmp(op, "<") == 0 ||
+                  strcmp(op, "<=") == 0 || strcmp(op, ">") == 0 || strcmp(op, ">=") == 0)
+                     ? ft
+                     : exp_l;
+            wide = is_64bit_type(exp_l);
+        } else if (!l_lit && r_lit && is_contextual_int_type(left_type) &&
+                   type_size(type_strip_const(left_type)) >= 4) {
+            exp_r = type_strip_const(left_type);
+            ft = (strcmp(op, "==") == 0 || strcmp(op, "!=") == 0 || strcmp(op, "<") == 0 ||
+                  strcmp(op, "<=") == 0 || strcmp(op, ">") == 0 || strcmp(op, ">=") == 0)
+                     ? ft
+                     : exp_r;
+            wide = is_64bit_type(exp_r);
+        }
+    }
     int unsigned_op;
     if (is_shift)
         unsigned_op = is_64bit_type(left_type) ? is_unsigned_64_type(left_type)
                                                : is_unsigned_32_type(left_type);
     else if (wide)
-        unsigned_op = (is_64bit_type(left_type) && is_unsigned_64_type(left_type)) ||
+        unsigned_op = (exp_l != TYPE_VOID && !is_signed_integer_type(exp_l)) ||
+                      (exp_r != TYPE_VOID && !is_signed_integer_type(exp_r)) ||
+                      (is_64bit_type(left_type) && is_unsigned_64_type(left_type)) ||
                       (is_64bit_type(right_type) && is_unsigned_64_type(right_type));
     else
-        unsigned_op = is_unsigned_32_type(left_type) || is_unsigned_32_type(right_type);
+        unsigned_op = (exp_l != TYPE_VOID && !is_signed_integer_type(exp_l)) ||
+                      (exp_r != TYPE_VOID && !is_signed_integer_type(exp_r)) ||
+                      is_unsigned_32_type(left_type) || is_unsigned_32_type(right_type);
 
-    IrOperand a = lower_expr(cx, node->left);
+    IrOperand a = lower_expr_expected(cx, node->left, exp_l);
     SsaValue ssa_a = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand b = lower_expr(cx, node->right);
+    IrOperand b = lower_expr_expected(cx, node->right, exp_r);
     SsaValue ssa_b = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrOperand dst = ir_new_temp(cx->fn, ft);
     IrInstr *in = ir_emit(cx->fn, IR_BINOP);
@@ -6506,6 +6749,25 @@ static void check_static_assert(ASTNode *node) {
     }
 }
 
+static IrOperand lower_expr_expected(GenCtx *cx, ASTNode *node, VarType expected) {
+    if (!node)
+        return ir_imm(0, TYPE_I32);
+    VarType exp_t = type_strip_const(expected);
+    if (is_contextual_int_type(exp_t) && ast_is_contextual_int_lit(node, NULL, NULL, NULL)) {
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_invalid();
+        int_lit_fits_type(node, exp_t, 1);
+        long long bits = 0;
+        if (eval_contextual_int_lit_bits(node, exp_t, &bits)) {
+            if (cx->ssa_on && ssa_scalar_ok(exp_t))
+                cx->ssa_last =
+                    ssa_value_imm(g_ssa_prog, exp_t, bits, node->value ? node->value : "0");
+            return ir_imm(bits, exp_t);
+        }
+    }
+    return lower_expr(cx, node);
+}
+
 static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     if (!node)
         return ir_imm(0, TYPE_I32);
@@ -7810,7 +8072,7 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
     if (node->var_init) {
         VarType init_t = expr_type_cx(cx, node->var_init);
         check_str_rune_implicit_conv(node, init_t, node->var_type, node->var_init);
-        IrOperand val = lower_expr(cx, node->var_init);
+        IrOperand val = lower_expr_expected(cx, node->var_init, node->var_type);
         val = convert_to(cx, val, init_t, node->var_type);
         if (cx->ssa_on && ssa_scalar_ok(node->var_type))
             ssa_bind_local(cx, node->var_name, cx->ssa_last);
@@ -7939,7 +8201,7 @@ static void lower_assign(GenCtx *cx, ASTNode *node) {
 
     VarType rhs_t = expr_type_cx(cx, node->assign_expr);
     check_str_rune_implicit_conv(node, rhs_t, target_vt, node->assign_expr);
-    IrOperand val = lower_expr(cx, node->assign_expr);
+    IrOperand val = lower_expr_expected(cx, node->assign_expr, target_vt);
     val = convert_to(cx, val, rhs_t, target_vt);
     if (cx->ssa_on) {
         if (av && !av->is_array && ssa_scalar_ok(target_vt)) {
@@ -8044,7 +8306,7 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
         return;
     }
 
-    IrOperand val = lower_expr(cx, node->field_value);
+    IrOperand val = lower_expr_expected(cx, node->field_value, ft);
     val = convert_to(cx, val, expr_type_cx(cx, node->field_value), ft);
     SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
@@ -8083,7 +8345,7 @@ static void lower_deref_assign(GenCtx *cx, ASTNode *node) {
     }
     IrOperand ptr = lower_expr(cx, node->deref_target);
     SsaValue ssa_addr = cx->ssa_on ? cx->ssa_last : ssa_invalid();
-    IrOperand val = lower_expr(cx, node->deref_value);
+    IrOperand val = lower_expr_expected(cx, node->deref_value, value_type);
     val = convert_to(cx, val, expr_type_cx(cx, node->deref_value), value_type);
     SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_IND);
@@ -8131,7 +8393,7 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
             cx->ssa_func->incomplete = 1;
         return;
     }
-    IrOperand val = lower_expr(cx, node->array_assign_expr);
+    IrOperand val = lower_expr_expected(cx, node->array_assign_expr, elem_t);
     val = convert_to(cx, val, expr_type_cx(cx, node->array_assign_expr), elem_t);
     SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();
     IrInstr *in = ir_emit(cx->fn, IR_STORE_ARR);
@@ -8633,7 +8895,7 @@ static void lower_return(GenCtx *cx, ASTNode *node) {
             return;
         }
         check_str_rune_implicit_conv(node, ret_expr_t, cx->ret_type, node->expr);
-        IrOperand val = lower_expr(cx, node->expr);
+        IrOperand val = lower_expr_expected(cx, node->expr, cx->ret_type);
         val = convert_to(cx, val, ret_expr_t, cx->ret_type);
         if (cx->ssa_on && cx->ssa_cur && cx->ssa_cur->term.kind == SSA_TERM_UNREACHABLE)
             ssa_term_return(cx->ssa_cur, cx->ssa_last, ssa_value_valid(cx->ssa_last));
@@ -11474,6 +11736,13 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     if (init->type == AST_STRING && is_string) {
         g->init_kind = IR_INIT_STRING;
         g->init_str = ir_add_string(P, init->value);
+    } else if (ast_is_contextual_int_lit(init, NULL, NULL, NULL) &&
+               is_contextual_int_type(stmt->var_type)) {
+        int_lit_fits_type(init, stmt->var_type, 1);
+        long long bits = 0;
+        eval_contextual_int_lit_bits(init, stmt->var_type, &bits);
+        g->init_kind = IR_INIT_INT;
+        g->init_int = bits;
     } else if (init->type == AST_NUMBER) {
         g->init_kind = IR_INIT_INT;
         g->init_int = parse_int_literal(init->value);

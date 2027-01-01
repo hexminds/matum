@@ -1,0 +1,45 @@
+struct PageEntry {
+    raw: u64;
+}
+
+function add_u64(a: u64, b: u64): u64 {
+    return a + b;
+}
+
+function ret_u8(): u8 {
+    return 255;
+}
+
+function main(): i32 {
+    let base: u64 = 0x20000000;
+    let cap: u64 = base + 0x200000;
+    let flags: u64 = 0;
+    let mask: u64 = ~0;
+    if ((flags & 1) != 0) { return 1; }
+    if (base >= cap) { return 2; }
+    if ((mask & 0xFF) != 0xFF) { return 3; }
+
+    let s: PageEntry;
+    s.raw = 0;
+    s.raw = s.raw + 10;
+    if (s.raw != 10) { return 4; }
+
+    let v: u64 = 0;
+    unsafe {
+        let p: pointer(u64) = address(v);
+        dereference(p) = 0x1F7;
+    }
+    if (v != 0x1F7) { return 5; }
+
+    let sum: u64 = add_u64(30, 12);
+    if (sum != 42) { return 6; }
+
+    let b: u8 = ret_u8();
+    if (b != 255) { return 7; }
+
+    let shifted: u64 = 1;
+    shifted = shifted << 4;
+    if (shifted != 16) { return 8; }
+
+    return cast(i32, sum);
+}

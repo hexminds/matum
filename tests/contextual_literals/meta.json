@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "整数字面量上下文推导与范围校验",
+    "description": "ADR-0079 / CM-21 S1：无后缀整数字面量的上下文类型推导、编译期范围校验与重载歧义严格拒绝（双前端）"
+  },
+  "en": {
+    "name": "Contextual Integer Literal Typing and Range Checks",
+    "description": "ADR-0079 / CM-21 S1: contextual typing for unsuffixed integer literals, compile-time range checking, and strict overload ambiguity rejection (dual-frontend)"
+  },
+  "order": 61
+}

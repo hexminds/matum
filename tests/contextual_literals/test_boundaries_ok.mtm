@@ -1,0 +1,16 @@
+function main(): i32 {
+    let a: u8 = 0;
+    let b: u8 = 255;
+    let c: i8 = -128;
+    let d: i8 = 127;
+    let e: u16 = 65535;
+    let f: i16 = -32768;
+    let g: u32 = 4294967295;
+    let h: u64 = 0xFFFFFFFFFFFFFFFF;
+    if (a != 0 || b != 255) { return 1; }
+    if (c != -128 || d != 127) { return 2; }
+    if (e != 65535 || f != -32768) { return 3; }
+    if (g != 4294967295) { return 4; }
+    if (h != ~0) { return 5; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+function main(): i32 {
+    let a: u8 = 256;
+    return cast(i32, a);
+}

@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 291 份：当前 35 份，归档 256 份。
+> 收录 292 份：当前 36 份，归档 256 份。
 
-### 2027-01（15 份）
+### 2027-01（16 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-16` | Convert tracked non-test `.mtm` SPDX copyright headers to `/* ... */` (`ADR-0078`, committed as `e7… | [SESSION-20270101-16.md](SESSION-20270101-16.md) |
 | 2027-01-01 | `SESSION-20270101-15` | Complete the remaining batches of `TC-0350`: translate `docs/traceability.md`, `docs/technology-sel… | [SESSION-20270101-15.md](SESSION-20270101-15.md) |
 | 2027-01-01 | `SESSION-20270101-14` | Align `matum` public-repo documentation with international English-as-source-of-truth standards, re… | [SESSION-20270101-14.md](SESSION-20270101-14.md) |
 | 2027-01-01 | `SESSION-20270101-13` | GitHub Actions macOS 迁移、ADR-0054 arm64 修订与 BUG-165/BUG-166 修复收口 | [SESSION-20270101-13.md](SESSION-20270101-13.md) |
