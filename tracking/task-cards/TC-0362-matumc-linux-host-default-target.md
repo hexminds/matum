@@ -78,15 +78,17 @@ matumc 在 Linux 宿主上未接入宿主探测与默认目标：无显式 `--ta
 - 实施与 §1/§2 计划一致，无白名单外改动：`compiler/src/driver.mtm`（+`g_host_linux`/`host_is_linux()`/
   `path_sep_byte`/临时清理/`assemble_freestanding_one` Linux 分支/UEFI 链接分支/manifest `.s` 命名/宿主默认目标）
   与 `compiler/src/backend_8086.mtm`（+`set_host_linux()`/`b86_run_nasm` 直调分支），合计 +79/-9。
-- 偏差 1（新发现，登记 `BUG-172`）：compiler_pkg 余 3 例（cm18_s2_strength_reduce、cm19_s1_leaf_loop_opt、
-  cm19_s2_callee_saved_xmm）——优化在 SysV 路径生效（exit 42/42、确定性通过、O1 行数 1733→1541），
-  但断言按 Win64/MASM 文本标记（`test_i32 PROC`/`idiv rcx`/`EXTERN sym:PROC`）匹配，Linux 路径发射
-  Tatum 语法后匹配不上。属 BUG-170 同族夹具缺口，被 BUG-171 失败掩盖至今；不在本卡白名单，另修。
+- 偏差 1（新发现，登记 `BUG-172`，已随本卡追加修复）：compiler_pkg 余 3 例（cm18_s2_strength_reduce、
+  cm19_s1_leaf_loop_opt、cm19_s2_callee_saved_xmm）——优化在 SysV 路径生效（exit 42/42、确定性通过、
+  O1 行数 1733→1541），但断言按 Win64/MASM 文本标记匹配。修复：三处提取/断言按 `is_linux` 分档
+  （Linux 用 `name:` 标签提取 + 实测 Tatum 语法模式：`shl rax,`/`shr rax,`/`sar rax,`/`and rax,`；
+  cm19_s1 reg_cache 改测 `xmm2`；cm19_s2 改断言无 `movdqu` 保存序列——SysV xmm 全 caller-saved）。
+  残项：SysV 循环内 `[rbp - 16]` spill（Win64 无），属分配器质量差距，随 CM-19 后续跟踪。
 - Windows 验证时 git 套件复现 msys `0xC0000022` 间歇 flake（本日 22:20 曾 8/8 全绿、代码未动；
   22:52 全量 1/8、22:57 单套 2/8 后续崩）。与 BUG-170/171 同族环境问题的间歇形态，已录
   build-environment-requirements §3 的已知问题面，最终验证以复跑为准。
 - 自举定点：Windows `03DAFD27F00FDEF91CBC29A25F0DC4C33974BBA174390343064ECB027B605A29`、
   Linux `C568A638FBE1FF28D2F3E01E06DB3EEB1AD0011CD0CAEFBCABD1FDF106E2DFC2`（各自 stage2==stage3）。
 - Linux 实测（ubuntu，`PATH=/usr/local/nasm/bin:$PATH`）：gates + build (stage0) + bootstrap 全 PASS，
-  stage0 失败 28 → **10**（compiler_pkg 15→3 即 BUG-172 三例；os_primitives_l2 5→0；tatum abi 4 + uefi 3 为跨仓缺口；
-  nasm 环境例经 PATH 前置转绿）。
+  stage0 失败 28 → **7**（BUG-172 三例追加修复后 compiler_pkg 43/43、os_primitives_l2 5→0；
+  余 7 例全部为 tatum 跨仓缺口：abi 4 + uefi 3，交接单待回执）。

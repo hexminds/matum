@@ -2361,11 +2361,12 @@
 - **关联**：`TC-0362`、`ADR-0053`、`ADR-0081`、`CM-03`、`NP-15`
 
 ### BUG-172 compiler_pkg cm18/cm19 优化断言按 Win64/MASM 文本形态检查，Linux 宿主路径断言失效
-- **状态**：Open（登记于 TC-0362 Linux 实测；2027-01-01T22:56:00+08:00）
+- **状态**：Fixed（`TC-0362` 追加；2027-01-01T23:25:00+08:00，工作树已修待授权提交）
 - **发现时间**：2027-01-01T22:52:00+08:00
-- **位置**：`tests/compiler_pkg/test.py`（cm18_s2_strength_reduce 约 1388-1400、cm19_s1_leaf_loop_opt 约 1458 起、cm19_s2_callee_saved_xmm 约 1523 起）
-- **现象**：TC-0362 接线后 Linux 宿主 stage0 全量余 3 例：cm18_s2_strength_reduce、cm19_s1_leaf_loop_opt、cm19_s2_callee_saved_xmm。三例运行结果正确（exit 42/42、双次编译确定性通过、O1 行数 1733→1541），但断言按 MASM 文本标记提取与匹配：`test_i32 PROC`/`main ENDP` 提取函数体、`idiv rcx`/`div rcx`/`imul rax, rcx`/`shl rax,`/`EXTERN sym:PROC` 精确串。Linux 宿主 matumc `-S` 发射 Tatum 语法（`test_i32:` 无 PROC/ENDP、lea 带 `[rel ...]`），全部匹配不上。
+- **位置**：`tests/compiler_pkg/test.py`（cm18_s2_strength_reduce、cm19_s1_leaf_loop_opt、cm19_s2_callee_saved_xmm 三处提取与断言）
+- **现象**：`TC-0362` 接线后 Linux 宿主 stage0 全量余 3 例：cm18_s2_strength_reduce、cm19_s1_leaf_loop_opt、cm19_s2_callee_saved_xmm。三例运行结果正确（exit 42/42、双次编译确定性通过、O1 行数 1733→1541），但断言按 MASM 文本标记提取与匹配：`test_i32 PROC`/`main ENDP` 提取函数体、`idiv rcx`/`div rcx`/`imul rax, rcx`/`shl rax,`/`EXTERN sym:PROC` 精确串。Linux 宿主 matumc `-S` 发射 Tatum 语法（`test_i32:` 无 PROC/ENDP、lea 带 `[rel ...]`），全部匹配不上。
 - **判定**：测试夹具跨平台缺陷（BUG-170 同族，Win64/MASM 文本形态假设），非编译器缺陷——优化在 SysV 路径同样生效（运行值与确定性均正确）。此前被 BUG-171 的 `cmd: not found`/AS156 失败掩盖。
-- **建议修法**：三例检查按宿主/产物语法分档：Linux 档用 `test_i32:`/`main:` 标记提取，除法/乘法/移位模式按 Tatum 语法实测值登记（需在 ubuntu 上实测 O1 产物确认具体指令串，如 `idiv rcx` 是否被 `sar`/`and` 序列替代后仍存在 residual div）。
-- **验证**：修复后 Linux `tools/test.py -c compiler_pkg --compiler build/release/matumc-stage0` 43/43。
+- **修复（`TC-0362` 追加）**：三处提取按 `is_linux` 分档（Linux 用 `name:` 标签，函数体边界 `test_i32:`→`main:`、`leaf_loop:`→`add_via_ptr:`、`leaf_fp_many:`→`main:`）；断言按 Linux 实测（ubuntu `build/compiler_pkg_test` O1 产物）分档：cm18_s2 移位序列 `shl rax,`/`shr rax,`/`sar rax,`/`and rax,`；cm19_s1 reg_cache 改测 `xmm2`（SysV 循环体实测仅占 xmm0-xmm4，标量留内存，r8/r9 缓存为 Win64 形态）；cm19_s2 改断言产物无 `movdqu` callee-saved 保存序列（SysV xmm0-15 全 caller-saved，无须保存/恢复，Win64 的 xmm6 保存断言仅 Windows 分档要求）。
+- **残项（跟踪）**：SysV 路径循环内存在 `[rbp - 16]` spill（Win64 循环无 spill）——SysV 寄存器分配器质量差距，属优化质量非正确性缺陷，随 CM-19 后续工作跟踪；本次不新增 BUG 编号，在 cm19_s2 Linux 分档注释中注明。
+- **验证**：ubuntu `python3 tools/test.py -c compiler_pkg --compiler build/release/matumc-stage0` → **43/43**；Windows（matumc.exe）→ **43/43**（Win64 断言形态原样，零回归）；Linux 全量 stage0 失败 10 → **7**（余全部为 tatum 跨仓：abi 4 + uefi 3）。
 - **关联**：`TC-0362`、`BUG-170`、`BUG-171`、`CM-18`、`CM-19`、`CM-03`
