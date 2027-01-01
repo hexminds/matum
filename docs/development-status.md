@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.201
+version: 0.202
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -34,7 +34,7 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 - **Linux host full language suite (`RISK-02` / `NP-13`)**: C11/Tatum hosted targets, `x64-freestanding` ELF64 (TC-0129), and ADR-0070 TinyCC bootstrap (TC-0288/0289) are verified on Linux, but the full 63-suite run is not yet automated on Linux CI/host (`sys_linux.mtm`, `i128/u128` SysV ABI, Linux `panic`/`#[cfg]` branches pending).
 - **`matumc` Linux default ABI drift (ADR-0053 decision 11)**: `matumc` `--target=linux-x64` still defaults to Win64 ABI via `convert_masm_to_linux`; native SysV runtime and default flip await an ADR slice.
 - **SSA fallback paths**: `src/ir/irgen.c` retains 62 `ssa_func->incomplete = 1` sites on paths not expressible in SSA (e.g. 128-bit↔float casts), which fall back to non-SSA lowering. SSA register allocation is wired (`--ssa-regalloc-codegen`, default at `-O1`).
-- **Local-only commits / working tree**: `master` is ahead of `origin/master` by 2 (`3e1db8c`, `7bf6214`) and the `TC-0359` + doc-sync working tree is uncommitted; GitHub Actions `build-macos` on `macos-latest` has not run for these yet.
+- **Post-push CI**: commits through `afb72ad` are pushed to `origin/master`; the GitHub Actions `build-macos` result on `macos-latest` for them has not been observed locally yet.
 
 ## 3. Reproduction Commands
 

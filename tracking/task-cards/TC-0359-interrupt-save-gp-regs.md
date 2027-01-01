@@ -83,5 +83,6 @@ Restore the `ADR-0023` Decision 1 contract for x64 `#[interrupt]` functions: on 
   - `bootstrap (stage1→2→3)` PASS: 28 modules, `matumc-stage2.exe == matumc-stage3.exe -> matumc.exe`, SHA-256 `053589E3E8849953527627BBFB8B68AA17193333EA801D318F89E6856B14A295` (stage1 38.57s, stage2 21.10s, stage3 20.21s, total 79.88s).
   - `test (stage0)`: 63 suites, `1196/1196 passed`, 0 failed (`freestanding` 29/29).
   - `test (self-hosted)`: 63 suites, `927/927 passed`, 0 failed (`freestanding` 21/21).
-- Docs/records: `tracking/bug-log.md` `BUG-168` → Fixed; `docs/plan/compiler-maturity-plan.md` (`0.49`) CM-22 row records TC-0359; `docs/development-status.md` (`0.201`) latest baseline updated; `gen_docs_site.py` regenerated; `gen_ai_index.py` refreshed.
+- Docs/records: `tracking/bug-log.md` `BUG-168` → Fixed; `docs/plan/compiler-maturity-plan.md` (`0.49`) CM-22 row records TC-0359; `docs/development-status.md` (`0.201`, then `0.202` post-push CI note) latest baseline updated; `gen_docs_site.py` regenerated; `gen_ai_index.py` refreshed.
+- Commits: `df4e300` (`fix(backend): BUG-168 ...`), `afb72ad` (`style(tools): TC-0359 align ...`), pushed to `origin/master`.
 - Deviation / out-of-card user request: `tools/test.py` line formatting widened dynamically (`cat_width = max([18] + suite name lengths)`) so `contextual_literals` (19 chars) no longer overflows the 18-char column; verified `cstr`/`contextual_literals`/`x64_os` rows all 44 columns wide. This is a direct user request, not part of `BUG-168` code semantics.
