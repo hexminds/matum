@@ -2370,3 +2370,23 @@
 - **残项（跟踪）**：SysV 路径循环内存在 `[rbp - 16]` spill（Win64 循环无 spill）——SysV 寄存器分配器质量差距，属优化质量非正确性缺陷，随 CM-19 后续工作跟踪；本次不新增 BUG 编号，在 cm19_s2 Linux 分档注释中注明。
 - **验证**：ubuntu `python3 tools/test.py -c compiler_pkg --compiler build/release/matumc-stage0` → **43/43**；Windows（matumc.exe）→ **43/43**（Win64 断言形态原样，零回归）；Linux 全量 stage0 失败 10 → **7**（余全部为 tatum 跨仓：abi 4 + uefi 3）。
 - **关联**：`TC-0362`、`BUG-170`、`BUG-171`、`CM-18`、`CM-19`、`CM-03`
+
+### BUG-173 C11 Linux 平台层链接命令未向 `tatum-link` 透传 `-g`，`matumc -g` 的 ELF64 宿主可执行不含 `.debug_*`/`.symtab`
+- **发现时间**：2027-01-01T23:38:00+08:00
+- **位置**：`src/platform/linux/linux_asm.c:75`（`linux_assemble_link_many` 固定拼 `tatum-link -e _start -o <exe>`，未按 `g_debug_info` 追加 `-g`）；对照 `src/platform/macos/macos_asm.c:136-148` 同样未传（Mach-O 当前不支持 `--emit-symtab`）
+- **现象**：ubuntu 上 `build/release/matumc-stage0 -O0 -g -o dbg dbg.mtm` 与不带 `-g` 的产物逐字节相同（均 4756 B）。分步验证：`tatum --syntax=tatum -f elf64 -g dbg.asm -o dbg_g.o` 产出含 `.debug_abbrev/.debug_info/.debug_line/.debug_aranges/.rela.debug_*` 的 72600 B 对象；再执行平台层同款 `tatum-link -e _start -o exe dbg_g.o`（无 `-g`）仍得 4756 B，调试节被丢弃。`tatum-link --help` 显示 `-g, --emit-symtab` 为 opt-in（仅静态 ELF64/PE 输出支持），需显式传入才会合并 `.debug_*` 与 `.symtab/.strtab`。
+- **判定**：matum 代码缺陷。`ADR-0071` 决策 4 的「平台层向 tatum 转发 `-g`」只覆盖了汇编阶段（`linux_assemble_freestanding` 与 `linux_assemble_link_many` 的 `tatum` 调用），漏掉链接阶段的 `tatum-link`。既有 `tests/ir_ssa` 的 `-g` 用例只断言 `%line` 标记与程序退出码，未断言 ELF 节存在，故未暴露。
+- **状态**：Open（依赖 `BUG-174`：在 tatum 修复 `tatum-link -g` 的 ELF64 `.bss` 布局问题前，直接补 `-g` 会使所有含 `.data`/`.bss` 的宿主程序链接报 `LK011`；修复由 CM-10 Linux 验证卡承接）
+- **关联**：`ADR-0071`、`TC-0336`、`TC-0337`、`CM-10`、`BUG-174`
+
+### BUG-174 外部 `tatum-link` ELF64：NOBITS `.bss` 的 `file_off` 对齐填充写入文件流，默认输出节头表错位且 `-g` 链接报 `LK011`
+- **发现时间**：2027-01-01T23:38:00+08:00
+- **位置**：外部 `tatum` `src/link/link_elf_out.c`（`f8b47ca2`，本地 master `c28e6e01` 同）：`set_section_offsets` rw 循环为 `.bss` 写 `file_off` 并按对齐推进；`link_elf_build` / `link_elf_build_debug` 的可分配节输出循环对 `bss` 同样执行 `put_zero(out, s->file_off - out->len)` 对齐填充
+- **现象**：最小复现 `repro.asm`（`.text` 返回 42、`.data` 3 字节 `db 1,2,3`、`.bss` `resb 16`），ubuntu 源码全新构建 `f8b47ca2`：
+  - `tatum --syntax=tatum -f elf64 repro.asm -o repro.o && tatum-link -e main -o repro_nog repro.o` → rc=0、可运行，但 `readelf -S` 报 `Size of section 1 is larger than the entire file!`、`Reading 120259084288 bytes extends past end of file`，节头字段整体错位（`.data` 末尾 4099，`.bss` 对齐到 4104，多填的 5 字节把关后所有偏移挤偏）。
+  - `tatum --syntax=tatum -f elf64 -g repro.asm -o repro_g.o && tatum-link -g -e main -o repro_g repro_g.o` → `repro_g: error[LK011]: cannot build ELF image`（rc=1）。临时副本插桩确认：`rw_file_end=4099`、`.bss off=4104`、`.debug_abbrev off=4099`，写调试节前 `out->len=4104 > 4099` 触发 `goto fail`。
+  - 对照：去掉 `section .bss` 的 `repro2.asm`，默认与 `-g` 链接均成功且 `readelf -S` 干净。
+  - matum 宿主 ELF 必中：运行时 `.data` 307 B（结尾 4403）+ 8 对齐 `.bss`（起 4408）。
+- **判定**：外部依赖 `tatum` 代码缺陷（matum 不修改 tatum，红线 11）。已向 `tatum/.ai/inbox/` 发交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`（含复现、插桩证据、修复与回归建议，并提示 ubuntu `tatum/build/release/bin` 二进制过期——2026-12-27 构建自 `aeb7dd0b`，源码已是 `f8b47ca2`）。
+- **状态**：Open（tatum 处理中；`CM-10` Linux GDB 源码行验证被其阻塞）
+- **关联**：`ADR-0071`、`CM-10`、`BUG-173`、交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`

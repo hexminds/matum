@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.205
+version: 0.206
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -49,6 +49,7 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 ## 2. Unverified Surfaces & Open Items
 
 - **Linux host full language suite (`RISK-02` / `NP-13`)**: First full 63-suite run executed on Linux host 2027-01-01 (`TC-0360`): build/bootstrap green, stage0 tests 1126/1154. Remaining 28 failures fully classified — L2 compiler Linux host branch (`BUG-171`, 20 cases, `CM-12` S2), tatum elf64 section attrs/branch relaxation + UEFI subsystem (7 cases, cross-repo handoff pending), host nasm (1 case). `sys_linux.mtm`, `i128/u128` SysV ABI, Linux `panic`/`#[cfg]` branches pending.
+- **CM-10 Linux GDB source-line verification blocked (`BUG-173` / `BUG-174`, measured 2027-01-01 on ubuntu with `gdb 17.1`)**: `matumc-stage0 -O0 -g` hosted ELF64 executable is byte-identical to the no-`-g` one (4756 B) because `src/platform/linux/linux_asm.c` never forwards `-g` to `tatum-link` (`BUG-173`, Open). Manually linking the `-g` object with `tatum-link -g` fails `error[LK011]: cannot build ELF image` whenever `.bss` follows a `.data` whose end is not 8-aligned (minimal repro `.text` + 3-byte `.data` + `resb 16` `.bss`, fresh Release build of tatum `f8b47ca2`; instrumented copy: `rw_file_end=4099`, `.bss off=4104`, `.debug_abbrev off=4099`); the same layout defect shifts the default non-`-g` output's section headers (`readelf -S` errors, binary still runs). Cross-repo handoff sent: `tatum/.ai/inbox/MATUM-20270101-tatum-link-elf64-bss-layout.md` (`BUG-174`). Note: ubuntu `tatum/build/release/bin/*` binaries are stale (built 2026-12-27, source at `f8b47ca2`) — rebuild before re-verifying. CM-10 stays In Progress until the tatum fix + `-g` link forwarding land and GDB breakpoint/backtrace smoke passes.
 - **`matumc` Linux default ABI drift (ADR-0053 decision 11)**: `matumc` `--target=linux-x64` still defaults to Win64 ABI via `convert_masm_to_linux`; native SysV runtime and default flip await an ADR slice.
 - **SSA fallback paths**: `src/ir/irgen.c` retains 62 `ssa_func->incomplete = 1` sites on paths not expressible in SSA (e.g. 128-bit↔float casts), which fall back to non-SSA lowering. SSA register allocation is wired (`--ssa-regalloc-codegen`, default at `-O1`).
 - **Post-push CI**: commits through `afb72ad` are pushed to `origin/master`; the GitHub Actions `build-macos` result on `macos-latest` for them has not been observed locally yet.
