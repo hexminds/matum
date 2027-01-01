@@ -1,10 +1,10 @@
 ---
 title: Matum 项目里程碑记录
 doc_id: MILESTONES
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -13,15 +13,15 @@ source_of_truth: false
 本文件只记录项目演进中**真正值得纪念的关键里程碑**（突破内容、证据链接与阶段复盘评价）。
 
 - **规划与门禁**：见 [roadmap.md](./roadmap.md)
-- **当前实测快照**：见 [status.md](./status.md)
-- **日常实测流水归档**：见 [development-log.md](./development-log.md)
+- **当前实测快照**：见 [status.md](../development-status.md)
+- **日常实测流水归档**：见 [development-log.md](../development-log.md)
 
 ---
 
 ## 2026-12-31 — 迈出 Reproducible Builds 与全源码可信自举第一步（ADR-0070 S1 / S2）
 
 - **关联决策**：[ADR-0070](../adr/0070-full-source-bootstrap-strategy.md)（路线 A：`stage0-posix` / `TinyCC`）
-- **实测依据**：`.ai/task-cards/TC-0288-adr0070-tinycc-s1-probe.md`、`.ai/task-cards/TC-0289-adr0070-tinycc-s2-full-chain.md`、[development-log.md](./development-log.md)
+- **实测依据**：`.ai/task-cards/TC-0288-adr0070-tinycc-s1-probe.md`、`.ai/task-cards/TC-0289-adr0070-tinycc-s2-full-chain.md`、[development-log.md](../development-log.md)
 - **关键突破**：
   1. **S1（`matum` stage0）**：在 Linux x86-64（Ubuntu 26.04.1 LTS）上，使用 TinyCC `0.9.28rc` 零修改编译并链接 `matum` C11 stage0（`src/` 全部 **33/33** 个源文件通过，零报错、零告警）。
   2. **S2（全链路 TinyCC 闭环）**：使用既有开关 `-DTATUM_STATIC_LINK=OFF`，零修改以 TinyCC `0.9.28rc` 构建最新 `tatum` & `tatum-link`（`c8302c62`，**109/109** 通过，零报错，仅 2 条非阻塞告警已发跨仓交接单），实现 **`tcc` 版 `matumc` + `tcc` 版 `tatum` + `tcc` 版 `tatum-link`** 脱离 GCC / binutils 跑通 L2 12 模块三阶段固定点自举。

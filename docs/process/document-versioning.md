@@ -1,16 +1,16 @@
 ---
 title: Matum 文档版本与提交锁规范
 doc_id: DOC-VERSION
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
 # 文档版本与提交锁（Document Version Lock）
 
-**权威依据**：`01-charter.md` I-08、ADR-0010。本文件是"版本号怎么升、什么时候必须提交"的唯一出处。
+**权威依据**：`charter.md` I-08、ADR-0010。本文件是"版本号怎么升、什么时候必须提交"的唯一出处。
 
 > **一句话规则**：文档 `version` 升一次 → 内容改完 → `git commit` → 才允许再升下一次。
 
@@ -18,12 +18,12 @@ source_of_truth: true
 
 | 范围 | 受版本锁 | 说明 |
 | --- | --- | --- |
-| `docs/**/*.md`（含 ADR、计划、流程、参考，不含 `docs/zh-Hans/`） | ✅ | 必须带 frontmatter `version`；新增双语文档以英文为唯一事实源 |
+| `docs/**/*.md`（含 ADR、计划、流程、参考，不含 `docs/zh-Hans/`） | ✅ | 必须带 frontmatter `version`；所有新增受控文档默认以英文为唯一事实源（存量历史中文文档不动） |
 | `docs/zh-Hans/**/*.md`（中文译文镜像） | ❌ | 豁免版本锁；中英文 `doc_id`/`adr_id` 统一以英文为准，只改中文译文无需升版，直接对齐英文源的 `version` 与 `last_reviewed` |
 | `AGENTS.md` | ✅ | 同 `docs/**` |
 | `.ai/sessions/*`、`.ai/task-cards/*`、`.ai/bug-log.md` | ❌ | 靠文件名与提交历史追溯 |
 | 根 `README.md`、`CONTRIBUTING.md`、`CHANGELOG.md`、`docs/index.html` | ❌ | 派生摘要/入口，受同步约束但不承载契约 |
-| `tools/*`、`src/*`、`tests/*` | ❌ | 由 git 与 `plan/status.md` 管理 |
+| `tools/*`、`src/*`、`tests/*` | ❌ | 由 git 与 `development-status.md` 管理 |
 | `docs/**/*.html`（历史副本） | ❌ | 已 `Deprecated`，不维护（ADR-0011） |
 
 新增受控文档必须从 `version: 0.1` 起。
@@ -59,7 +59,7 @@ source_of_truth: true
 python tools/doc_version.py --check
 
 # 1. 一次性升级本轮要改的所有受控文档（一次提交只调用一次）
-python tools/doc_version.py --bump docs/03-requirements.md docs/07-traceability.md
+python tools/doc_version.py --bump docs/requirements.md docs/traceability.md
 
 # 2. 修改正文；新增文档手工写 version: 0.1
 

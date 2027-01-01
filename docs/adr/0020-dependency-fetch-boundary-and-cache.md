@@ -1,10 +1,10 @@
 ---
 title: ADR-0020 依赖获取的编排边界与缓存布局
 adr_id: ADR-0020
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -13,7 +13,7 @@ source_of_truth: false
 ## 状态
 
 **Accepted（2026-12-11，funnyddq 批准）**。变更级别 **L3**：本 ADR 决定「编译器要不要联网、要不要调外部工具、
-依赖源码落在哪里」，触及 `04-tech-selection.md` 的外部工具白名单与 `08-security-privacy.md` 的供应链边界，
+依赖源码落在哪里」，触及 `technology-selection.md` 的外部工具白名单与 `security-privacy.md` 的供应链边界，
 并新增 `git.exe` 这一运行期外部依赖。不改不变量本身、不动 `matumc.mtm` 自举前端。
 
 **批准只冻结决策，不表示已实现。** 下列事实在实现卡落地前仍是目标态：三类依赖源都还不能获取；
@@ -28,7 +28,7 @@ ADR-0019 落地后，T-16 ① 的只读链路已闭环（清单、锁、spec、�
 **到不了本地**：`path:` 依赖没有编译入口，`registry:` 与 `git:` 完全是纸面语法。要往下走必须先回答四个问题：
 
 1. **谁联网**——`matumc` 自己实现 HTTP，还是调外部工具？C11 标准库无 HTTP/TLS，自研违背
-   `04-tech-selection.md` §1.2「工具链复用优于自研」，且会把「编译器正确性」与「网络栈正确性」耦合。
+   `technology-selection.md` §1.2「工具链复用优于自研」，且会把「编译器正确性」与「网络栈正确性」耦合。
 2. **源码落哪**——复制到项目内、复制到用户目录、还是原地引用？三种选择对确定性、可复现性、
    跨机协作的影响完全不同。
 3. **取完怎么验**——0019 D3 已冻结源树摘要口径，但没说「什么时候算、不匹配怎么办、失败要不要清理」。
@@ -36,11 +36,11 @@ ADR-0019 落地后，T-16 ① 的只读链路已闭环（清单、锁、spec、�
 
 ## 约束
 
-- **C1**：`04-tech-selection.md` §1.1「编译器本体零第三方依赖」不变——不引入 libcurl/libgit2/OpenSSL。
+- **C1**：`technology-selection.md` §1.1「编译器本体零第三方依赖」不变——不引入 libcurl/libgit2/OpenSSL。
   外部可执行文件（非库）的调用沿用 `nasm` / `bochs` 的先例（§4「外部工具：不打包、只调命令行」）。
-- **C2**：`08-security-privacy.md` §5「禁止从网络下载工具」指的是**工具**，不是**被编译的依赖源码**；
+- **C2**：`security-privacy.md` §5「禁止从网络下载工具」指的是**工具**，不是**被编译的依赖源码**；
   本 ADR 必须把这条边界写清楚，否则实现者会拿它当禁令、或者反过来当成许可证。
-- **C3**：确定性（`05-high-level-design.md` §6）。同一 manifest + 同一 lock，在任何机器上必须取到
+- **C3**：确定性（`high-level-design.md` §6）。同一 manifest + 同一 lock，在任何机器上必须取到
   字节相同的源码树——这要求缓存键只由 manifest/lock 内容决定，不含时间戳、主机名、绝对路径。
 - **C4**：ADR-0019 D5 的其余非目标仍然有效：不写锁、不做范围求解、不做签名、不执行包内脚本。
 - **C5**：格式与边界一旦 Accepted，改动只能靠新 ADR。
@@ -172,15 +172,15 @@ ADR-0019 落地后，T-16 ① 的只读链路已闭环（清单、锁、spec、�
   registry 名不副实的问题被显式承认（本地镜像），而不是假装能联网。
 - **负面**：
   - 新增运行期外部依赖 `git.exe`（x86-64 编译链路本身不需要它，只在 `--fetch` 时用）。
-    `04-tech-selection.md` §3/§4 需同步登记，`09-operations.md` 需写「无 git 时 fetch 不可用」。
+    `technology-selection.md` §3/§4 需同步登记，`operations.md` 需写「无 git 时 fetch 不可用」。
   - 本地 registry 镜像需要用户自己维护目录结构，体验弱于真正的 registry。
   - 全局 git 配置可影响远端（D5 已记风险），checksum 是唯一兜底。
   - 缓存不共享，多项目重复下载。
 - **中性 / 后续义务**：
-  - 已同批同步：`adr/README.md`、`00-index.md`、`07-traceability.md`（FR-29）、`plan/roadmap.md`（T-16 ①）、
-    `04-tech-selection.md`（外部工具表加 `git`）、`08-security-privacy.md` §5（区分「工具」与「依赖源码」）、
+  - 已同批同步：`adr/README.md`、`index.md`、`traceability.md`（FR-29）、`plan/roadmap.md`（T-16 ①）、
+    `technology-selection.md`（外部工具表加 `git`）、`security-privacy.md` §5（区分「工具」与「依赖源码」）、
     `plan/risks.md`（RISK-18 全局 git 配置）。
-  - 待实现卡落地后再补：`09-operations.md` 的「无 `git.exe` 时 `--fetch` 不可用」运维口径（现在写等于描述未实现的行为）。
+  - 待实现卡落地后再补：`operations.md` 的「无 `git.exe` 时 `--fetch` 不可用」运维口径（现在写等于描述未实现的行为）。
   - 实现顺序建议：①`path:` + 缓存骨架（无网络，可完全离线测试）→ ②`git:`（需外部工具，测试需可跳过）
     → ③registry 本地镜像 → ④依赖树递归（需新 ADR）。
 
@@ -208,8 +208,8 @@ ADR-0019 落地后，T-16 ① 的只读链路已闭环（清单、锁、spec、�
 
 - 需求：FR-29（Package 分发与依赖，目标态）；ADR-0016 D2。
 - 前置：ADR-0018（清单格式与解析边界）、ADR-0019（spec 与锁格式；D5 非目标由本 ADR 解禁「获取」一项）。
-- 文档：`../04-tech-selection.md`（外部工具白名单）、`../08-security-privacy.md` §5、
-  `../09-operations.md`（git 缺失的运维口径）、`../plan/risks.md`、`../plan/roadmap.md` T-16 ①。
+- 文档：`../technology-selection.md`（外部工具白名单）、`../security-privacy.md` §5、
+  `../operations.md`（git 缺失的运维口径）、`../plan/risks.md`、`../plan/roadmap.md` T-16 ①。
 - 任务：T-16 ① 的获取切片（实现卡待批准后开）。
 
 ## 变更记录

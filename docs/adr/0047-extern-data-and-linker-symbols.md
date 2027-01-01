@@ -1,10 +1,10 @@
 ---
 title: ADR-0047 外部数据符号声明（extern let）与未来链接模型演进
 adr_id: ADR-0047
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -134,7 +134,7 @@ extern let __bss_end: byte;
 | **S1（最小闭环，与 S4 同卡 TC-0162）** | 顶层 `extern let name: Type;`、类型/无初值/重复冲突检查、`unsafe` 读写检查、`IRGlobal.is_extern`、Windows COFF64 + Linux ELF64 发射、8086-rom 显式拒绝；覆盖正常读写、取址、`extern let` 链接脚本边界、`unsafe` 负例与类型冲突负例 | L2 | ADR 已批准（2026-12-25），已由 TC-0162 与 S4 同步交付 |
 | **S2（安全强化与链接脚本，TC-0168）** | `extern let immut name: Type;`（对接 ADR-0033 只读语义，静态禁止写入）与 `#[linker_symbol] extern let name: Type;`（静态禁读写值、仅允许 `address()`）；`#[link_name("real_sym")]` 仍留待后续 | L2 | 2026-12-26 用户裁定语法并由 TC-0168 实施 |
 | **S3（高级链接与 ABI）** | `#[weak]` 弱符号、`#[section("...")]` 自定义段（同时适用于定义性 `let`）、`#[thread_local]`（TLS）、ELF64 PIC/GOT 与 Windows `dllimport`（`__imp_` 间接寻址） | L2/L3 | 引入动态库加载、SMP 每核变量或 PIE 目标 |
-| **S4（L2 对齐并入 TC-0162；UEFI 目标另行开卡）** | L2 自举前端（`compiler/src/*.mtm`）在 TC-0162 与 S1 同卡完整对齐 S1（遵循 `docs/06-low-level-design.md` §12 契约）；UEFI 目标接入留后续独立任务卡 | L2 | L2 S1 部分随 TC-0162 触发；UEFI 部分随 ADR-0031 目标落地触发 |
+| **S4（L2 对齐并入 TC-0162；UEFI 目标另行开卡）** | L2 自举前端（`compiler/src/*.mtm`）在 TC-0162 与 S1 同卡完整对齐 S1（遵循 `docs/low-level-design.md` §12 契约）；UEFI 目标接入留后续独立任务卡 | L2 | L2 S1 部分随 TC-0162 触发；UEFI 部分随 ADR-0031 目标落地触发 |
 
 ## 理由
 
@@ -153,7 +153,7 @@ extern let __bss_end: byte;
   - 增加 AST/IR/后端一类新的全局符号状态（`is_extern`），所有遍历全局变量的 pass（如死代码消除、初始化发射、L2 `sr.sym_*` 审计）都必须显式区分 `is_extern`；
   - S1 与 S4 已由 TC-0162 同卡双前端同步落地，未产生 C11 先行、L2 后补的阶段性差异。
 - **中性 / 后续义务**：
-  - 契约链同步（随 ADR-0047 批准批次完成）：`docs/03-requirements.md`（新增 FR-35）、`docs/05-high-level-design.md`（双前端能力对照）、`docs/06-low-level-design.md`（语法、IR、后端与诊断契约）、`docs/07-traceability.md`（FR-35 行）、`docs/design/keywords.md`（`extern` 用法表）。
+  - 契约链同步（随 ADR-0047 批准批次完成）：`docs/requirements.md`（新增 FR-35）、`docs/high-level-design.md`（双前端能力对照）、`docs/low-level-design.md`（语法、IR、后端与诊断契约）、`docs/traceability.md`（FR-35 行）、`docs/design/keywords.md`（`extern` 用法表）。
 
 ## 不变量合规检查
 
@@ -183,4 +183,4 @@ extern let __bss_end: byte;
 
 - 需求：FR-35（外部数据符号 `extern let`）、FR-13、FR-30
 - 关联 ADR：ADR-0006（外部工具链）、ADR-0014（8086 能力门禁）、ADR-0022（`x64-freestanding`）、ADR-0024（`volatile`）、ADR-0025（`atomic`）、ADR-0031（UEFI）、ADR-0032（`unsafe` 边界）、ADR-0033（引用与 `const`/`immut`）、ADR-0040（Linux `x64-freestanding`）、ADR-0044（Atalanta 静态程序）
-- 文档：`docs/06-low-level-design.md` §2/§5/§6/§12、`docs/design/keywords.md`、`docs/07-traceability.md`
+- 文档：`docs/low-level-design.md` §2/§5/§6/§12、`docs/design/keywords.md`、`docs/traceability.md`

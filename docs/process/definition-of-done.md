@@ -1,10 +1,10 @@
 ---
 title: Matum 完成定义（DoD）
 doc_id: DOD
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -30,7 +30,7 @@ source_of_truth: false
 - [ ] 提交信息符合 `<type>(<scope>): <简述> [FR-xx / ADR-NNNN / T-xx]`
 - [ ] 开发中发现的缺陷已记入 `.ai/bug-log.md`（现象/根因/修复/验证/教训/ID）
 - [ ] 会话交接记录已写（含偏离项、未决问题、测试证据）
-- [ ] 未引入 `04-tech-selection.md` §5 的暂不引入项
+- [ ] 未引入 `technology-selection.md` §5 的暂不引入项
 - [ ] 未触碰 `AGENTS.md` 红区（不变量、Non-goals、门禁口径）
 
 ## 2. 迭代级 DoD
@@ -49,18 +49,18 @@ source_of_truth: false
 - [ ] 追踪矩阵覆盖率 100%，参与本里程碑的 FR 均为 `Verified`
 - [ ] ADR 状态合法、索引与实际文件一致、无悬空引用
 - [ ] 风险登记册已复审并更新等级
-- [ ] `plan/status.md` 的数字由命令实测
+- [ ] `development-status.md` 的数字由命令实测
 - [ ] Gate 通过的提示音已播放
 
 ## 4. 文档同步检查表
 
 | 变更类型 | 必须同步 |
 | --- | --- |
-| 新增语言特性 | `03-requirements.md`、`design/keywords.md`、`07-traceability.md`、相关 ADR |
+| 新增语言特性 | `requirements.md`、`design/keywords.md`、`traceability.md`、相关 ADR |
 | 新增 ADR | `adr/README.md` 索引、追踪矩阵、受影响设计章节 |
-| 改 IR / 调用约定 / 类型布局 | `06-low-level-design.md`、`design/architecture.md`、追踪矩阵、ADR |
-| 改依赖或工具 | `04-tech-selection.md` §3–§5、`09-operations.md`、ADR（L2） |
-| 改测试契约 | `06-low-level-design.md` §9、`process/tdd-policy.md`、ADR |
+| 改 IR / 调用约定 / 类型布局 | `low-level-design.md`、`design/architecture.md`、追踪矩阵、ADR |
+| 改依赖或工具 | `technology-selection.md` §3–§5、`operations.md`、ADR（L2） |
+| 改测试契约 | `low-level-design.md` §9、`process/tdd-policy.md`、ADR |
 | 改门禁口径 | `tools/*`、`process/document-versioning.md`、`AGENTS.md` §9、ADR |
 | 改任何受控文档 | `--bump`（+0.1）、`last_reviewed`、与本次改动同批提交（见 `AGENTS.md` §9.1） |
 

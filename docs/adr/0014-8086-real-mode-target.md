@@ -1,10 +1,10 @@
 ---
 title: ADR-0014 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定
 adr_id: ADR-0014
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-18
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -17,7 +17,7 @@ source_of_truth: false
 使用者给出方向「全面补充 16 位 8086 汇编能力，改造 BIOS 源码并用 matum 编译」，
 并选定起步方式为「S1 最小可启动 ROM 探针」、BIOS 源码走「clean-room 自写兼容子集」、验证手段为 Bochs。
 按 `process/change-control.md` 分级为 **L3**（新增目标平台 = 改宪章 §3.1 范围与 §3.2 的 Non-goals 条目）。
-接受时已同步修订 `01-charter.md` §3.1 / §3.2 / §8 的平台条款（0.2 → 0.3）与 `07-traceability.md`（FR-28）。
+接受时已同步修订 `charter.md` §3.1 / §3.2 / §8 的平台条款（0.2 → 0.3）与 `traceability.md`（FR-28）。
 
 ## 背景
 
@@ -85,7 +85,7 @@ source_of_truth: false
    并把卡住的具体现象写进 `plan/risks.md`。
 2. `8086-rom` 目标需要拒绝的语言特性累计超过 3 个（不含已列的 4 项）→ 重议子集边界。
 3. 任一时刻需要改动 `src/ir/` 才能完成 16 位发射（即违反 I-02）→ 本 ADR 作废，改为"独立前端"级别的新提案。
-4. 8086 指令覆盖率达到 100% 之前，不得在 `03-requirements.md` 里把 FR 标为"已实现"。
+4. 8086 指令覆盖率达到 100% 之前，不得在 `requirements.md` 里把 FR 标为"已实现"。
 
 ## 不变量合规检查
 
@@ -99,7 +99,7 @@ source_of_truth: false
 
 ## 关联
 
-- 需求：FR-28「16 位 8086 实模式目标（NASM flat ROM）」（**接受时补入 `03-requirements.md` 与 `07-traceability.md`**；
+- 需求：FR-28「16 位 8086 实模式目标（NASM flat ROM）」（**接受时补入 `requirements.md` 与 `traceability.md`**；
   编号按现有表尾顺延，登记前以本 ADR 为准）。NFR-05（诊断不得静默降级）在本目标上同样适用。
 - 起草中的任务卡：S1 最小可启动 ROM 探针（TC-0018）。
 - 相关 ADR：ADR-0006（外部汇编器与链接器）、ADR-0007（`Backend` vtable）。

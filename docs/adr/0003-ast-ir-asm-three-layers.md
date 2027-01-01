@@ -1,10 +1,10 @@
 ---
 title: ADR-0003 代码生成分三层：AST → 三地址码 → x86-64 汇编
 adr_id: ADR-0003
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -27,7 +27,7 @@ Accepted（回溯自提交 `b156b2a`「提取目标后端层」与 2026-10-30 �
 
 - 语言行为不得改变（改造必须与旧后端等价）；固定点必须保持（`bootstrap` 套件）。
 - 平台与方言差异不得进入语义层（I-02）。
-- 不得引入 LLVM 等外部 IR（`04-tech-selection.md` §5）。
+- 不得引入 LLVM 等外部 IR（`technology-selection.md` §5）。
 - 必须能 dump 中间表示，供测试报告与调试使用。
 
 ## 备选方案
@@ -47,7 +47,7 @@ Accepted（回溯自提交 `b156b2a`「提取目标后端层」与 2026-10-30 �
 2. `src/ir/irgen.c` 完成**全部语义解析**（符号、类型推断、重载打分、方法查找、字段偏移、元素大小、指针缩放），输出平台无关的三地址码；
 3. `src/backend/x64_ir.c` 按 IR 发射汇编（栈槽、调用落位、指令选择），方言差异经 `Backend` 数据与钩子（ADR-0007）。
 
-IR 指令集见 `06-low-level-design.md` §2；`mangle_*` 一律推迟到发射阶段。
+IR 指令集见 `low-level-design.md` §2；`mangle_*` 一律推迟到发射阶段。
 
 ## 理由
 
@@ -60,7 +60,7 @@ IR 指令集见 `06-low-level-design.md` §2；`mangle_*` 一律推迟到发射�
 
 - **正面**：`codegen.c` 从 3530 行降到约 40 行；新增后端只需 `backend/` 文件；`--tokens/--ast/--ir` 三段可观察；为将来加优化遍留出位置（IR 层）。
 - **负面**：多一层数据结构与内存管理（`ir.c` 的构造/释放）；`irgen.c` 约 2000 行、`x64_ir.c` 约 1770 行，单文件偏大；IR 目前**没有优化遍**，性能与旧实现相当而非更好。
-- **中性 / 后续义务**：新增语言特性必须同时考虑 IR 指令与发射模板；`06-low-level-design.md` §2 的指令集变更需 ADR。
+- **中性 / 后续义务**：新增语言特性必须同时考虑 IR 指令与发射模板；`low-level-design.md` §2 的指令集变更需 ADR。
 
 ## 不变量合规检查
 
@@ -81,5 +81,5 @@ IR 指令集见 `06-low-level-design.md` §2；`mangle_*` 一律推迟到发射�
 ## 关联
 
 - 需求：FR-05、FR-06、FR-07、FR-10、FR-13、FR-22
-- 文档：`05-high-level-design.md` §2 §4、`06-low-level-design.md` §2、`implementation/tac-ir-codegen.md`、`design/architecture.md` §7
+- 文档：`high-level-design.md` §2 §4、`low-level-design.md` §2、`implementation/tac-ir-codegen.md`、`design/architecture.md` §7
 - 追踪矩阵：上述 FR 的「设计」列

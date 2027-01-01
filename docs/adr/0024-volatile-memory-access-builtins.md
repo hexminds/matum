@@ -1,10 +1,10 @@
 ---
 title: ADR-0024 volatile 读写内建（volatile_read / volatile_write）
 adr_id: ADR-0024
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -67,7 +67,7 @@ source_of_truth: false
 
 - **正面**：内核与驱动可用带类型检查、宽度推导的表达式写 MMIO；未来 M4 优化遍有明确的不可动标记；freestanding 用户无需 import 任何库。
 - **负面**：`volatile_read`/`volatile_write` 成为保留的调用名（用户不能定义同名普通函数）；`IRF_VOLATILE` 需在两套后端与 IR dump 中被认知（忽略即可但不该被误改）。
-- **中性 / 后续义务**：同步 `06-low-level-design.md`（IR 契约 + 内建表）、`03-requirements.md`（FR-30 或新 FR 的验收口径）、`07-traceability.md`、`docs/plan/roadmap.md`（T-19 进度）与 `status.md`；新增测试套件/用例与 L2 自举前端对齐验证。
+- **中性 / 后续义务**：同步 `low-level-design.md`（IR 契约 + 内建表）、`requirements.md`（FR-30 或新 FR 的验收口径）、`traceability.md`、`docs/plan/roadmap.md`（T-19 进度）与 `status.md`；新增测试套件/用例与 L2 自举前端对齐验证。
 
 ## 不变量合规检查
 
@@ -94,6 +94,6 @@ source_of_truth: false
 
 - 需求：FR-30（x64 裸机目标与 OS 原语）
 - ADR：ADR-0023（MMIO/端口原语契约 §决策 2）、ADR-0022（x64-freestanding）
-- 文档：`docs/06-low-level-design.md` §2（IR 契约）、§7
-- 追踪矩阵：`docs/07-traceability.md` FR-30 行（实现后更新）
+- 文档：`docs/low-level-design.md` §2（IR 契约）、§7
+- 追踪矩阵：`docs/traceability.md` FR-30 行（实现后更新）
 - 任务卡：T-19 切片（待建，编号接续 `TC-0092`）

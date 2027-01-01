@@ -1,16 +1,16 @@
 ---
 title: Matum 工具链与自举能力现状
 doc_id: REF-TOOLCHAINS
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
 # Matum 工具链与自举能力现状
 
-> 本文盘点 Matum 多工具链自举能力的**当前保留状态**：哪些历史路径仍在、哪些已关闭、默认链路是什么。它是 [bootstrap-guide.md](./bootstrap-guide.md) 的能力总览补充；本文不承载运行数字（运行数字只写在 [status.md](../plan/status.md)）。
+> 本文盘点 Matum 多工具链自举能力的**当前保留状态**：哪些历史路径仍在、哪些已关闭、默认链路是什么。它是 [bootstrap-guide.md](./bootstrap-guide.md) 的能力总览补充；本文不承载运行数字（运行数字只写在 [status.md](../development-status.md)）。
 
 ## 1. 历史脉络
 
@@ -62,8 +62,8 @@ Matum 的自举路径经历四次演进，均与「换汇编器 / 换平台」�
 早期「用 MSYS2 GNU as 汇编旧 GAS 输出」的路径已被**主动关闭**，不作为交付目标、不声称可用：
 
 - [roadmap.md](../plan/roadmap.md) M3：旧 GAS 路径曾按范围收缩关闭；GAS 门禁走「明确写下不支持」分支——FR-20 改为只承诺 MASM，T-06 关闭为不做，RISK-02 关闭。
-- [status.md](../plan/status.md) 2026-11-17 范围收缩记录：`src/backend/backend_gas.c` 与 `src/platform/linux/` **保留在树里继续参与编译，但不作为交付目标、不声称可用**；GAS 生成物语法与内联汇编 GAS 渲染仅作历史证据。
-- [01-charter.md](../01-charter.md) §1：`backend_gas.c` 是**历史文件名**，当前由 Tatum 原生语法生成 ELF64，不代表 GNU as 方言或 macOS 支持。
+- [status.md](../development-status.md) 2026-11-17 范围收缩记录：`src/backend/backend_gas.c` 与 `src/platform/linux/` **保留在树里继续参与编译，但不作为交付目标、不声称可用**；GAS 生成物语法与内联汇编 GAS 渲染仅作历史证据。
+- [charter.md](../charter.md) §1：`backend_gas.c` 是**历史文件名**，当前由 Tatum 原生语法生成 ELF64，不代表 GNU as 方言或 macOS 支持。
 
 结论：GCC 目前只用于 Linux stage0；GAS 语法兼容不再是能力项，只以历史证据形式留存。
 
@@ -79,11 +79,11 @@ Matum 的自举路径经历四次演进，均与「换汇编器 / 换平台」�
 ## 6. 未验证面
 
 - Linux 全量语言套件尚未验证（[T-06](../plan/roadmap.md) 状态说明：「这不是 Linux 全量语言套件或 macOS 支持声明」）。
-- macOS / Mach-O 后端未支持（[01-charter.md](../01-charter.md) §1）。
+- macOS / Mach-O 后端未支持（[charter.md](../charter.md) §1）。
 
 ## 7. 关联文档
 
 - [bootstrap-guide.md](./bootstrap-guide.md) —— 自举操作指南
 - [roadmap.md](../plan/roadmap.md) —— 阶段与任务（M3、T-06、门禁 G2）
-- [status.md](../plan/status.md) —— 实测状态与运行数字
+- [status.md](../development-status.md) —— 实测状态与运行数字
 - [ADR-0021](../adr/0021-win64-crt-free-and-tatum-bootstrap.md)、[ADR-0040](../adr/0040-linux-x64-freestanding.md)、[ADR-0041](../adr/0041-linux-tatum-native-bootstrap.md)

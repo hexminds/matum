@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.43
+version: 0.44
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -12,7 +12,7 @@ source_of_truth: false
 
 本文件面向跨会话持续开发，记录 `matum` 从「语义完整、可自举的等价降级器」演进为「高质量、可调试、易维护、三平台一致的系统编译器」的分阶段执行计划与进度清单。
 
-> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁以 [plan/roadmap.md](./roadmap.md) 为准，最新运行数字与实测基线以 [plan/status.md](./status.md) 为准，缺陷以 [.ai/bug-log.md](../../.ai/bug-log.md) 为准。
+> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁以 [plan/roadmap.md](./roadmap.md) 为准，最新运行数字与实测基线以 [development-status.md](../development-status.md) 为准，缺陷以 [.ai/bug-log.md](../../.ai/bug-log.md) 为准。
 
 ---
 
@@ -20,10 +20,10 @@ source_of_truth: false
 
 | 阶段 | 切片 ID | 主题 | 前置 | 状态 | 对应任务卡 / ADR |
 | --- | --- | --- | --- | --- | --- |
-| P0 | **CM-01** | Windows 本机全量基线复核 + 同步 `status.md` | — | **Done**（2026-12-31） | 见 [plan/status.md](./status.md) |
+| P0 | **CM-01** | Windows 本机全量基线复核 + 同步 `status.md` | — | **Done**（2026-12-31） | 见 [development-status.md](../development-status.md) |
 | P0 | **CM-02** | 消费 `tatum` `TC-503` 回执，Ubuntu `tcc 0.9.28rc` 复验 109/109 零告警 | `tatum` 提交 `TC-503` | Pending | 跨仓回执 `.ai/inbox/2026-12-31-tatum-to-matum-tinycc-s2-receipt.md` |
 | P0 | **CM-03** | `NP-13` Linux 全量语言套件打通（关闭 `RISK-02`） | — | Pending | 待开卡 |
-| P0 | **CM-04** | 同步过期受控文档（`01-charter.md` §3.2、`next-phase-plan.md`） | — | **Done**（2026-12-31，`ADR-0074` Accepted，不变量 `I-01`～`I-12` 不变） | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
+| P0 | **CM-04** | 同步过期受控文档（`charter.md` §3.2、`next-phase-plan.md`） | — | **Done**（2026-12-31，`ADR-0074` Accepted，不变量 `I-01`～`I-12` 不变） | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
 | P1 | **CM-05** | P1-a 第 1 批：清零 `irgen.c` 指针/函数 `lea` 相关 `incomplete = 1`（`L2365`/`L3422`/`L3446`） | CM-01 | **Done**（2026-12-31） | [TC-0290](../../.ai/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a 第 2 批：清零 `irgen.c` 一元/二元/下标/字段/结构体赋值剩余 `incomplete = 1` | CM-05 | **Done**（2026-12-31，注：`TYPE_STR .len` 暂留兜底） | [TC-0291](../../.ai/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
 | P1 | **CM-07** | P1-a 第 3 批：清零 `irgen.c` 枚举/`match`/`?`/方法调用/边界检查/`sret`/`return` 剩余 `incomplete = 1` | CM-06 | **Done**（2026-12-31，已完成 19 处审计与全部可表达路径双发射：`get_unchecked`/`set_unchecked`、`lower_panic`、枚举构造与负载写入、`sret` 入口参数与常规 `return`、`?` 错误传播、枚举 `match`；仅留 `emit_bounds_panic` 防御兜底与 `AST_ASM` 不可表达边界） | [TC-0292](../../.ai/task-cards/TC-0292-cm07-ssa-arr-unchecked.md)、[TC-0293](../../.ai/task-cards/TC-0293-cm07-ssa-panic.md)、[TC-0329](../../.ai/task-cards/TC-0329-cm07-ssa-enum-construct.md)、[TC-0330](../../.ai/task-cards/TC-0330-cm07-ssa-sret-return.md)、[TC-0331](../../.ai/task-cards/TC-0331-cm07-ssa-question.md)、[TC-0332](../../.ai/task-cards/TC-0332-cm07-ssa-match.md) |
@@ -37,7 +37,7 @@ source_of_truth: false
 | P2 | **CM-17** | L2-opt-a：L2 接入 `-O0`/`-O1` 优化档位开关与基准护栏（`benchmarks/pi` 等） | CM-09 | **Done**（2026-12-31） | [TC-0308](../../.ai/task-cards/TC-0308-cm17-l2-opt-level-o0-o1.md) |
 | P2 | **CM-18** | L2-opt-b：L2 局部窥孔与强度削减（冗余栈搬运/自拷贝、`cmp x, 0`→`test x, x`、2 的幂乘除改移位、宽拷贝） | CM-17, CM-11 | **Done**（2026-12-31，S1 + S2：`asm_peephole.mtm` 基本块窥孔 + 2 的幂乘除模强度削减 + `BUG-153` 32 位零扩展修复 + `codegen_target.mtm` `HeapReAlloc`/`FindNextFileA` 宽拷贝） | [TC-0314](../../.ai/task-cards/TC-0314-cm18-l2-asm-peephole.md)、[TC-0315](../../.ai/task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
 | P2 | **CM-19** | L2-opt-c：L2 标量寄存器缓存与热循环优化（消除 `push/pop` 与冗余 `[rbp - N]` 往返） | CM-18 | **Done**（2026-12-31，S1 + S2：基本块栈暂存/嵌套 FP 栈消除 + 纯叶子函数 `r8`～`r11`/`xmm2`～`xmm13` 按需保存恢复 + `Rule 14` 冗余 `movsd` 折叠；`benchmarks/pi` 确认热循环零栈槽访问后已受串行 `divsd`→`addsd` 延迟链限制，`l2_stage3 -O1` `959.98ms` vs `-O0` `1384.42ms`，进一步追平 C/Rust 需多累加器/展开或 `CM-16` SIMD） | [TC-0316](../../.ai/task-cards/TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md)、[TC-0317](../../.ai/task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) |
-| P2 | **CM-20** | L2-opt-d：评估 L2 是否引入独立轻量 IR / SSA 层（与 C11 `src/ir/ssa.c` 能力对齐决策） | CM-11, CM-12, ADR 批准 | **Done**（2026-12-31，`ADR-0073` Accepted：现行 Option A AST 直降 + `asm_peephole.mtm`，Option B 轻量 TAC/SSA 触发式延后；已同步 `05-high-level-design.md` §3） | [ADR-0073](../adr/0073-l2-ir-and-ssa-strategy.md) |
+| P2 | **CM-20** | L2-opt-d：评估 L2 是否引入独立轻量 IR / SSA 层（与 C11 `src/ir/ssa.c` 能力对齐决策） | CM-11, CM-12, ADR 批准 | **Done**（2026-12-31，`ADR-0073` Accepted：现行 Option A AST 直降 + `asm_peephole.mtm`，Option B 轻量 TAC/SSA 触发式延后；已同步 `high-level-design.md` §3） | [ADR-0073](../adr/0073-l2-ir-and-ssa-strategy.md) |
 | P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | **Done**（`ADR-0075` Accepted；S1 `TC-0341` + S2 `TC-0343` + S3 `TC-0344` Done） | [ADR-0075](../adr/0075-restricted-comptime-and-static-assert.md)、[TC-0341](../../.ai/task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md)、[TC-0343](../../.ai/task-cards/TC-0343-cm13-s2-scalar-comptime.md)、[TC-0344](../../.ai/task-cards/TC-0344-cm13-s3-comptime-array-tables.md) |
 | P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | **Done**（`ADR-0076` Accepted；S1 `TC-0345` + S2 `TC-0346` Done，`BUG-161`/`BUG-162` 已修复） | [ADR-0076](../adr/0076-packed-struct-bitfields.md)、[TC-0345](../../.ai/task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md)、[TC-0346](../../.ai/task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) |
 | P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | **Done**（`ADR-0077` Accepted；S1 `TC-0347` + S2 `TC-0349` Done） | [ADR-0077](../adr/0077-zero-heap-dyn-trait.md)、[TC-0347](../../.ai/task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md)、[TC-0349](../../.ai/task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) |
@@ -51,12 +51,12 @@ source_of_truth: false
 
 ### P0：稳固基线与消除漂移
 
-- **CM-01（已完成）**：Windows 本机 `python tools/verify.py --bootstrap` 全绿（退出码 `0`），实测数字与 L2 固定点 SHA256 已写入 [plan/status.md](./status.md)。
+- **CM-01（已完成）**：Windows 本机 `python tools/verify.py --bootstrap` 全绿（退出码 `0`），实测数字与 L2 固定点 SHA256 已写入 [development-status.md](../development-status.md)。
 - **CM-02**：在 `tatum` 提交 `TC-503` 并同步至 Linux 宿主后，执行 `tcc 0.9.28rc` + `-DTATUM_STATIC_LINK=OFF` 构建 `tatum` 与 `tatum-link`。
   - **验收**：109/109 0 报错 0 告警；删除 `.ai/inbox/2026-12-31-tatum-to-matum-tinycc-s2-receipt.md`。
-- **CM-03（`NP-13`）**：在 Linux 宿主跑通全量非 Windows 专属测试套件，修复暴露出的 SysV ABI 或路径差异，更新 [plan/risks.md](./risks.md) 中的 `RISK-02` 与 [plan/status.md](./status.md)。
+- **CM-03（`NP-13`）**：在 Linux 宿主跑通全量非 Windows 专属测试套件，修复暴露出的 SysV ABI 或路径差异，更新 [plan/risks.md](./risks.md) 中的 `RISK-02` 与 [development-status.md](../development-status.md)。
   - **验收**：Linux 宿主 `python3 tools/verify.py --bootstrap` 退出码 `0`（Windows 专属项显式标注跳过原因）。
-- **CM-04**：对齐 [01-charter.md](../01-charter.md) §3.2 与 [plan/next-phase-plan.md](./next-phase-plan.md) 中已落地的能力标注（`NP-07`、`ADR-0067`～`0070` 等）。
+- **CM-04**：对齐 [charter.md](../charter.md) §3.2 与 [plan/next-phase-plan.md](./next-phase-plan.md) 中已落地的能力标注（`NP-07`、`ADR-0067`～`0070` 等）。
   - **验收**：`python tools/verify.py --gates-only` 通过；涉及宪章正文语义调整的项须先获用户批准并走 L3 ADR。
 
 ### P1：SSA 后端默认化与寄存器分配（头号技术优先级）
@@ -100,7 +100,7 @@ source_of_truth: false
 - **CM-20（L2-opt-d：L2 轻量 IR / SSA 架构决策）**：完成 `CM-11` 拆分与 `CM-12` 边界定案后，先起草 ADR 评估两条路线：
   - 路线 A：保持 AST 直降 + 增强窥孔/寄存器缓存（低成本、低固定点风险）；
   - 路线 B：在 `compiler/src/` 引入轻量三地址码/SSA 层（移植 C11 `TC-0290`～`TC-0306` 已验证的设计，支撑常量折叠、DCE、内联、边界消除与 `noalias`）。
-  - **验收**：产出 `Accepted` ADR 并在 `docs/05-high-level-design.md` §3 同步双前端能力矩阵。
+  - **验收**：产出 `Accepted` ADR 并在 `docs/high-level-design.md` §3 同步双前端能力矩阵。
 
 ### P3：底层表达原语（按实战需求逐项立项）
 
@@ -147,4 +147,4 @@ source_of_truth: false
 1. 每次新开对话先读本文件 §1 看板，找到第一个 `Next` 或 `Pending` 且前置已满足的切片。
 2. 开工前按 [AGENTS.md](../../AGENTS.md) §2 与 [process/task-card.md](../process/task-card.md) 建对应 `.ai/task-cards/TC-XXXX-*.md` 任务卡（写明五要素设计方案与白名单文件）。
 3. 改完代码严格执行收口验证（只改 C11 跑 `python tools/verify.py`；改 `compiler/src/` 或双前端跑 `python tools/verify.py --bootstrap`）。
-4. 收口时同步更新本文件 §1 状态列、`docs/plan/status.md`（若产生新的全量基线数字）与 `.ai/sessions/SESSION-*.md`，并升版本文件（`python tools/doc_version.py --bump docs/plan/compiler-maturity-plan.md`）。
+4. 收口时同步更新本文件 §1 状态列、`docs/development-status.md`（若产生新的全量基线数字）与 `.ai/sessions/SESSION-*.md`，并升版本文件（`python tools/doc_version.py --bump docs/plan/compiler-maturity-plan.md`）。

@@ -1,10 +1,10 @@
 ---
 title: 零堆不可变 str 切片与独立 Unicode 标量 rune（NP-10 / T3b）
 adr_id: ADR-0065
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -186,7 +186,7 @@ function bad_surrogate(): rune {
 | I-08 | 是 | 本 ADR 初始版本 `0.1`，索引文件同步 `+0.1` |
 | I-09 | 否 | 无生成物作事实源 |
 | I-10 | 是 | L3 变更，ADR 先行（本 ADR） |
-| I-11 | 是 | 批准并实施时同步 `docs/03-requirements.md`、`docs/06-low-level-design.md` 与 `docs/07-traceability.md` |
+| I-11 | 是 | 批准并实施时同步 `docs/requirements.md`、`docs/low-level-design.md` 与 `docs/traceability.md` |
 | I-12 | 否 | 后端代码零平台分支侵入 |
 
 ## 复审触发条件

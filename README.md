@@ -1,20 +1,24 @@
 # Matum
 
-**Matum** is a self-hosting systems programming language and compiler with explicit semantics and deterministic output. It provides a C11 host frontend (`src/`) and a self-hosted frontend written in Matum itself (`matumc.mtm`), lowering source code into Three-Address Code (TAC IR) and x86-64 / 8086 assembly, then assembling and linking executables or flat ROM images via platform toolchains (MSVC `ml64`/`link`, Tatum `tatum`/`tatum-link`, or NASM).
+[English](README.md) | [简体中文](README.zh-Hans.md)
+
+**Matum** is a self-hosting systems programming language and compiler with explicit semantics and deterministic output. It provides a C11 host frontend (`src/`) and a 12-module self-hosted frontend written in Matum (`compiler/src/`), lowering source code into Three-Address Code (TAC IR) and x86-64 / 8086 assembly, then assembling and linking executables or flat ROM images via platform toolchains (Tatum `tatum`/`tatum-link`, MSVC `ml64`/`link`, or NASM).
 
 ---
 
 ## Key Features
 
-- **Deterministic Compilation**: Identical source code and compiler version produce byte-for-byte identical assembly, verified via stage1/stage2 fixed-point bootstrapping.
+- **Deterministic Compilation**: Identical source code and compiler version produce byte-for-byte identical output, verified via stage1/stage2 fixed-point bootstrapping.
 - **Explicit Semantics**: Fixed-width integers, no implicit integer conversions, explicit memory management, and fat-pointer `String` (`{ptr, len}`).
-- **Four-Layer Unidirectional Pipeline**: `lexer -> parser -> module -> irgen -> backend -> platform`, with the IR layer completely decoupled from target platforms.
-- **Dual-Frontend Parity**: Maintained side-by-side with the C11 host frontend and `matumc.mtm` self-hosted frontend.
+- **Unidirectional Pipeline**: `lexer -> parser -> module -> irgen -> backend -> platform`, with the IR layer completely decoupled from target platforms.
+- **Dual-Frontend Parity**: Maintained side-by-side with the C11 host frontend (L1, `src/`) and the 12-module Matum self-hosted frontend (L2, `compiler/src/`).
 - **Targets & Toolchains**:
-  - Windows x64 (MASM assembly, supporting MSVC `ml64`/`link` and CRT-free `tatum`/`tatum-link`)
+  - Windows x64 (Tatum native syntax / MASM, supporting CRT-free `tatum`/`tatum-link` and MSVC `ml64`/`link`)
+  - Linux x64 (Tatum native syntax, ELF64 / SysV AMD64)
+  - macOS x86-64 hosted target (`ADR-0054`)
+  - `x64-freestanding` and UEFI (`--target=uefi`)
   - 16-bit 8086 real-mode ROM (NASM `-f bin` flat image)
-  - Linux x64 / GAS (kept experimentally in tree; not a primary release target)
-- **Standard Library**: Prebuilt modules in `src/lib/` (`stdio`, `memory`, `buffer`, `fileio`, `jsonc`, etc.).
+- **Three-Tier Standard Library**: Prebuilt modules in `src/lib/` (`core`, `alloc`, `std`).
 
 ---
 
@@ -22,92 +26,82 @@
 
 ```text
 matum/
-├── src/                  # C11 host compiler source code and standard library
-│   ├── ir/               # Target-independent Three-Address Code (TAC IR)
-│   ├── backend/          # x86-64 (MASM/GAS) and 8086 backends
+├── src/                  # C11 host compiler (L1) and standard library
+│   ├── ir/               # Target-independent Three-Address Code (TAC IR) & SSA
+│   ├── backend/          # x86-64 and 8086 backends
 │   ├── platform/         # OS abstractions and assembler/linker drivers
 │   ├── lib/              # Matum standard library (.mtm)
 │   └── ...               # Lexer, parser, AST, module, package management, utils
-├── matumc.mtm            # Self-hosted compiler frontend written in Matum
+├── compiler/src/         # 12-module self-hosted compiler frontend (L2)
 ├── examples/             # Example programs
-├── tests/                # PowerShell test suites and generated reports
-├── tools/                # Doc gates, version lock, and static site generators
-├── docs/            # Controlled project documentation (charter, specs, ADRs, plans)
+├── tests/                # Python 3 test suites
+├── tools/                # Build, test, bootstrap, doc gates, and site generator
+├── docs/                 # Controlled documentation (English source of truth)
+│   └── zh-Hans/          # Simplified Chinese mirror translations
 ├── .ai/                  # Task cards, bug log, and session handoff notes
-├── .githooks/            # Local Git hooks (pre-commit)
+├── .githooks/            # Local Git hooks (pre-commit, commit-msg)
 ├── CMakeLists.txt        # CMake build configuration
-├── build.ps1             # Incremental build and test wrapper
-├── test.ps1              # Test suite runner
-├── bootstrap.ps1         # Fixed-point self-hosting bootstrap script
-├── verify.ps1            # Pre-delivery full verification gate (docs + build + tests)
 ├── AGENTS.md             # Development protocol for AI and human collaborators
-└── CONTRIBUTING.md       # Contribution workflow and standards
+└── CONTRIBUTING.md       # Contribution workflow and language policy
 ```
 
 ---
 
-## Quick Start (Windows)
+## Quick Start
+
+All build, test, bootstrap, and documentation-gate entry points use pure Python 3 standard library scripts under `tools/`.
 
 ### 1. Prerequisites
 
-- MSVC toolchain (Visual Studio / Build Tools) and Windows SDK
-- CMake and Ninja
-- Python 3.10+ (required for build, test, bootstrap, and documentation gates)
-- Node.js 22+ (for HTML test report generation)
-- See [docs/09-operations.md](docs/09-operations.md) for exact versions and troubleshooting.
+- **Python 3.10+**, **CMake 3.21+**, and **Ninja**
+- Windows: **MSVC** (Visual Studio / Build Tools, loaded automatically via `vswhere` + `Launch-VsDevShell.ps1`) and Windows SDK
+- Linux / macOS: **GCC** or **Clang**
+- Sibling [`tatum`](https://github.com/hexminds/tatum) toolchain (`tatum` / `tatum-link`, auto-detected by `tools/env_config.py`)
+- See [docs/getting-started.md](docs/getting-started.md) and [docs/operations.md](docs/operations.md) for setup details and troubleshooting.
 
-### 2. Initialize Hooks and Environment
+### 2. Initialize Hooks and Check Environment
 
-CMake configure (including `.\build.ps1`) automatically sets `git config --local core.hooksPath .githooks` when unset (disable with `-DMATUM_INSTALL_GIT_HOOKS=OFF`). For doc-only setups before running CMake, use `tools/setup_hooks.py`:
-
-```powershell
-python tools/doctor.py                # Diagnose MSVC/SDK, tatum, hooks, and optional tools
-python tools/setup_hooks.py           # or: python tools/setup_hooks.py --check
+```sh
+python tools/setup_hooks.py           # Enable .githooks/ (pre-commit + commit-msg)
+python tools/doctor.py                # Diagnose compiler, SDK, tatum, and hooks
 ```
 
-### 3. Build and Test
+### 3. Build, Test, and Verify
 
-```powershell
-# Incremental build and run the full test suite
-.\build.ps1
+```sh
+# Incremental build (Debug by default; use -c release for Release)
+python tools/build.py
 
-# Build only (skip tests)
-.\build.ps1 -SkipTest
+# Run a single test suite (T1) or fast regression (T2)
+python tools/test.py -c arrays
+python tools/test.py --fast
 
-# Run all tests or a single category
-.\test.ps1
-.\test.ps1 -Category basics
+# Run full verification gate (T3: doc gates + build + C11 full suite)
+python tools/verify.py
 
-# Run the full verification gate (doc checks + version lock + site check + build + tests)
-.\verify.ps1
-```
-
-### 4. Self-Hosting Bootstrap
-
-```powershell
-# Two-stage fixed-point bootstrap using the default Tatum toolchain
-.\bootstrap.ps1
-
-# Two-stage fixed-point bootstrap using the MSVC toolchain
-.\bootstrap.ps1 -NoClean -Toolchain msvc
+# Run T4 including L2 fixed-point bootstrap and L2 full suite
+python tools/verify.py --bootstrap
 ```
 
 ---
 
-## Documentation
+## Documentation & Language Policy
 
-All controlled project facts live under `docs/`. See [docs/00-index.md](docs/00-index.md) for the full map:
+All **new** documents, ADRs, task cards, session handoff notes, commit messages, and code comments default to **English as the single source of truth**. Historical Chinese archives under `docs/` are preserved as-is. Optional Simplified Chinese translations live under `docs/zh-Hans/` at matching relative paths.
 
-- [Charter](docs/01-charter.md) — Vision, non-goals, engineering principles, and architectural invariants
-- [Requirements](docs/03-requirements.md) — Functional (FR) and non-functional (NFR) requirements
-- [High-Level Design](docs/05-high-level-design.md) / [Low-Level Design](docs/06-low-level-design.md) — Architecture, IR contract, and CLI specs
+See [docs/index.md](docs/index.md) for the full documentation map:
+
+- [Getting Started](docs/getting-started.md) ([中文](docs/zh-Hans/getting-started.md)) — 15-minute setup and L1/L2 source map
+- [Tri-Repo Overview](docs/reference/tri-repo-overview.md) ([中文](docs/zh-Hans/reference/tri-repo-overview.md)) — `tatum` → `matum` → `atalanta` stack and commands
+- [Charter](docs/charter.md) — Vision, non-goals, engineering principles, and architectural invariants
+- [Requirements](docs/requirements.md) — Functional (FR) and non-functional (NFR) requirements
+- [High-Level Design](docs/high-level-design.md) / [Low-Level Design](docs/low-level-design.md) — Architecture, IR contract, and CLI specs
 - [ADRs](docs/adr/README.md) — Architecture Decision Records
-- [Roadmap](docs/plan/roadmap.md) / [Status](docs/plan/status.md) — Milestones and current measured baseline
+- [Roadmap](docs/plan/roadmap.md) / [Status](docs/development-status.md) — Milestones and current measured baseline
 
 ---
 
 ## Contributing and License
 
 - Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before making changes.
-- **Implemented vs. Target Design**: The current implementation targets Windows x64 (MASM / Tatum) with file-level modules; the four-layer package model and `matum::*` stdlib namespace are target designs tracked in [docs/plan/roadmap.md](docs/plan/roadmap.md) and [docs/01-charter.md](docs/01-charter.md) §3.3.
 - Licensed under the [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE)).

@@ -1,10 +1,10 @@
 ---
 title: Matum 设计、评审、开发与测试一体化流程手册
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 本手册汇总并固化 Matum 经过工程实测与优化后的**设计 → 评审 → 开发 → 分层测试 → 收口提交**端到端工作流，以及跨工具/跨 PowerShell 版本的环境与性能约束，供人类与 AI 协作者直接对照执行。
 
-> 定位：`source_of_truth: false`（操作手册）。架构不变量以 [01-charter.md](../01-charter.md) 为准，TDD 规则以 [tdd-policy.md](./tdd-policy.md) 为准，AI 协作与 DoD 以 [ai-workflow.md](./ai-workflow.md) / [definition-of-done.md](./definition-of-done.md) 为准，实测数字以 [plan/status.md](../plan/status.md) 为准。
+> 定位：`source_of_truth: false`（操作手册）。架构不变量以 [charter.md](../charter.md) 为准，TDD 规则以 [tdd-policy.md](./tdd-policy.md) 为准，AI 协作与 DoD 以 [ai-workflow.md](./ai-workflow.md) / [definition-of-done.md](./definition-of-done.md) 为准，实测数字以 [development-status.md](../development-status.md) 为准。
 
 ---
 
@@ -43,7 +43,7 @@ flowchart LR
    - 用一句话说清「谁、在什么场景、要什么行为、可判定验收是什么」，显式列举边界与错误路径。
    - 按 `L0`（措辞/格式）/ `L1`（单文件内部实现）/ `L2`（跨模块、公开契约、IR/CLI）/ `L3`（不变量、语言/ABI/架构重构）判级；判不准取高一级。
 2. **上下文按需加载**（[ai-workflow.md](./ai-workflow.md) §4）：
-   - 必读：`AGENTS.md`、`.ai/STATUS.md`（自动状态看板，≤ 6 KB）、最新 `.ai/sessions/` 及相关 ADR/设计章节（单次建议 ≤ 6 份；`docs/plan/status.md` 为里程碑快照，按需读取而非每次整读）。
+   - 必读：`AGENTS.md`、`.ai/STATUS.md`（自动状态看板，≤ 6 KB）、最新 `.ai/sessions/` 及相关 ADR/设计章节（单次建议 ≤ 6 份；`docs/development-status.md` 为里程碑快照，按需读取而非每次整读）。
 3. **ADR 先行（L2/L3 强制）**：
    - 复制 [docs/adr/0000-template.md](../adr/0000-template.md) 起草 `Proposed` 状态 ADR，必须包含：≥2 个备选与否决理由、负面后果、可观测复审触发条件、不变量 `I-01`～`I-12` 合规检查。
    - AI 不得自行将自己起草的 ADR 改为 `Accepted`。
@@ -78,7 +78,7 @@ flowchart LR
    - 先在对应套件新增覆盖**正常路径、边界条件、错误路径**的用例；
    - 跑定向套件确认红阶段失败原因符合预期并记录；
    - 实现代码保持小步可编译，跑通定向套件转绿，再做必要清理。
-2. **L2 自举前端额外护栏**（[06-low-level-design.md](../06-low-level-design.md) §12）：
+2. **L2 自举前端额外护栏**（[low-level-design.md](../low-level-design.md) §12）：
    - 写入全局状态（如 `diag`）的字节切片必须值拷贝，禁止持有 `cg.src` 等临时源缓冲指针；
    - 共享表新增枚举值/标志位（如 `sym_kind`）必须全仓 `grep` 全部读取点并显式过滤；
    - 跨模块合并的泛型模板表禁止裸按名返回首个命中，查找必须带可见性谓词。
@@ -175,7 +175,7 @@ flowchart LR
 1. **第一段（代码冻结与唯一一次全量验证）**：
    - 代码与受控技术文档改动冻结后，跑 **1 次** `python tools/verify.py`（改 L2/双前端时加 `--bootstrap`），记录真实实测数字；通过后自动写入 gitignored `.verify_stamp.json`。
 2. **第二段（Handoff 同步与秒级门禁复验，严禁重跑全量）**：
-   - 更新任务卡验收段、补写 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 并将未修问题记入 `.ai/bug-log.md`；**日常任务不再手工改写 [plan/status.md](../plan/status.md) 或 `development-log.md`**（仅大阶段里程碑切换或发版时更新）；
+   - 更新任务卡验收段、补写 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 并将未修问题记入 `.ai/bug-log.md`；**日常任务不再手工改写 [development-status.md](../development-status.md) 或 `development-log.md`**（仅大阶段里程碑切换或发版时更新）；
    - 对改动的受控文档用 `python tools/doc_version.py --bump <files>` 升版 `+0.1`（同批提交，禁止连升两级）；
    - 运行 `python tools/gen_ai_index.py` 自动刷新 `.ai/*/INDEX.md` 与 `.ai/STATUS.md`；若存在本地 `docs/site/`，执行 `python tools/gen_docs_site.py`；
    - 运行 `python tools/verify.py --gates-only`（秒级复验全部文档/版本锁/索引/预算/站点门禁，退出码 `0`）；即使再次执行 `python tools/verify.py`，只要代码/测试与上游工具链指纹未变也会自动打印 `[SKIP]` 复用结果；

@@ -1,10 +1,10 @@
 ---
 title: 内存模型 M4a：MaybeUninit(T) 与确定性初始化规则收紧
 adr_id: ADR-0061
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -123,7 +123,7 @@ source_of_truth: false
   - 安全区中依赖 `address(uninit)` 充当出参的存量代码与测试须迁移（改为 `MaybeUninit(T)`、整体赋值或包裹 `unsafe`）；
   - 双前端 `check_definite_init` 需新增 `unsafe` 深度感知与最小字段初始化追踪，并重验 L2 13 模块固定点。
 - **中性 / 后续义务**：
-  - 批准为 `Accepted` 后开实施卡（L3），双前端同步落地并更新 `docs/03-requirements.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md` 与 `tests/`，收口必跑 `python tools/verify.py --bootstrap`。
+  - 批准为 `Accepted` 后开实施卡（L3），双前端同步落地并更新 `docs/requirements.md`、`docs/low-level-design.md`、`docs/traceability.md` 与 `tests/`，收口必跑 `python tools/verify.py --bootstrap`。
 
 ## 不变量合规检查
 

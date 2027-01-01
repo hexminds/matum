@@ -1,10 +1,10 @@
 ---
 title: Matum 分支与提交策略
 doc_id: BRANCHING
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -16,13 +16,13 @@ source_of_truth: false
 
 | 项 | 现状 |
 | --- | --- |
-| 远端 | **无**（`git remote -v` 为空） |
-| 主分支 | `master`（唯一分支，也是默认分支） |
-| CI | **未启用**（无 `.github/workflows`；触发条件见 `09-operations.md` §5） |
-| 门禁 | 本地：`python tools/verify.py` + `.githooks/pre-commit`（远端 CI 见 `09-operations.md` §5） |
+| 远端 | **已配置**（`origin`: `https://github.com/hexminds/matum.git`） |
+| 主分支 | `master`（唯一默认分支） |
+| CI | **已启用**（`.github/workflows/ci.yml`；说明见 `operations.md` §5） |
+| 门禁 | 本地：`python tools/verify.py` + `.githooks/pre-commit`；远端：GitHub Actions CI |
 | 合并权限 | 单人维护；合并主分支属红区动作（`AGENTS.md` §4） |
 
-**如实记录**：在无远端、无 CI 的期间，"提交前必跑 verify"是唯一技术强制关卡，不能依赖"CI 会拦住"。
+**当前口径**：虽已启用远端与 CI，目前仍为单人维护期，「提交前必跑 `verify.py`」依旧是本地第一道强制关卡；开放社区前再补齐分支保护、`CODEOWNERS` 与 PR/Issue 模板。
 
 ## 2. 分支命名
 
@@ -34,14 +34,14 @@ source_of_truth: false
 
 规则：一律从最新 `master` 拉取；短命（合并即删）；一张任务卡一个分支；分支名带编号以便与提交、任务卡对应。
 
-**单人维护期的例外**：允许在 `master` 上直接改动，但必须满足：一次提交对应一张任务卡、提交前 `verify.py` 通过、不 force push、不跳过 hook。引入第二名提交者时立即启用分支 + PR（`09-operations.md` §5）。
+**单人维护期的例外**：允许在 `master` 上直接改动，但必须满足：一次提交对应一张任务卡、提交前 `verify.py` 通过、不 force push、不跳过 hook。引入第二名提交者时立即启用分支 + PR（`operations.md` §5）。
 
 ## 3. PR 要求（启用远端后生效）
 
 | 项 | 要求 |
 | --- | --- |
 | 关联编号 | 标题/正文含任务卡与 FR/ADR/T |
-| 提交信息 | `<type>(<scope>): <简述> [FR-xx / ADR-NNNN / T-xx]` |
+| 提交信息 | `<type>(<scope>): <ANCHOR> <subject>`（英文，锚点紧跟冒号后） |
 | 门禁 | `verify.py` 全绿 |
 | 版本锁 | 受控文档升版对应独立提交，PR 内不得连升两级 |
 | 粒度 | 一卡一提交；跨模块拆卡 |

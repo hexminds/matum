@@ -1,14 +1,16 @@
 ---
 title: Matum 语言指针与引用类型设计规范
 doc_id: DESIGN-PTRREF
-version: 0.2
+version: 0.1
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
 # Matum 语言指针与引用类型设计规范 (v1.0)
+
+> 本文件为 [`docs/design/pointer-and-reference-design.md`](../../design/pointer-and-reference-design.md) 的中文译文镜像；英文文档为唯一事实源，只改本镜像无需升级版本号。
 
 **适用领域**：操作系统内核开发、UEFI 固件与应用开发\
 **设计目标**：高效（零抽象开销）、现代（类型安全与清晰语法）、实用（贴合硬件掌控力与 C/UEFI ABI 互操作）

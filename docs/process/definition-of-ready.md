@@ -1,10 +1,10 @@
 ---
 title: Matum 就绪定义（DoR）
 doc_id: DOR
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -29,13 +29,13 @@ DoR 通过 ≠ 允许改白名单外的文件。
 | # | 检查项 | 判据 | 证据 |
 | --- | --- | --- | --- |
 | 1 | 任务卡已确认且白名单明确 | `status: Confirmed`；白名单与禁止项已填 | `.ai/task-cards/` |
-| 2 | 关联 FR 验收标准原文引用 | 从 `03-requirements.md` 逐字复制 | 任务卡"依据" |
+| 2 | 关联 FR 验收标准原文引用 | 从 `requirements.md` 逐字复制 | 任务卡"依据" |
 | 3 | 变更级别与是否需 ADR 已判定 | L0–L3 写入卡；判断不清按高一级 | `AGENTS.md` §5 |
 | 4 | ADR 状态为 `Accepted` | L2/L3 必须有 Accepted 编号 | `ai-workflow.md` §3 |
 | 5 | 上下文矩阵已记录 | 列出实际读过的文档（≤ 6 份） | 任务卡"加载的上下文" |
 | 6 | 测试计划含行为红用例 | 用例名、期望失败形态、红阶段命令 | `tdd-policy.md` |
 | 7 | 固定点是否受影响 | 明确"是/否"；为"是"时必须计划跑 `bootstrap` | ADR-0004 |
-| 8 | 环境就绪 | `python tools/build.py` 可成功；`python tools/check_docs.py` 可运行 | `09-operations.md` §1 |
+| 8 | 环境就绪 | `python tools/build.py` 可成功；`python tools/check_docs.py` 可运行 | `operations.md` §1 |
 | 9 | 人工确认已留痕 | 黄区以上事前确认；L3 须 funnyddq 批准 | 任务卡与交接记录 |
 
 ## 3. 按级别的裁剪
@@ -63,7 +63,7 @@ DoR 通过 ≠ 允许改白名单外的文件。
 | 上下文缺失 | 按 §4 矩阵补读并记录 |
 | 缺红用例 | 先写用例与用例名，再写实现 |
 | 固定点影响未评估 | 补评估；涉及发射的改动必须计划跑 `bootstrap` |
-| 环境不可构建 | 按 `09-operations.md` §4 排查；不得"先改代码再说" |
+| 环境不可构建 | 按 `operations.md` §4 排查；不得"先改代码再说" |
 | 确认未留痕 | 回到确认环节 |
 
 4. **重新逐项勾选**：补齐后由人工再次确认方可开工。
@@ -78,7 +78,7 @@ DoR 通过 ≠ 允许改白名单外的文件。
 - 关联：FR-xx / ADR-NNNN / T-xx
 - 确认人：____   日期：YYYY-MM-DD   结论：通过 / 退回（原因：____）
 - [ ] 1 任务卡 Confirmed，白名单与禁止项已填
-- [ ] 2 FR 验收标准原文引用（03-requirements.md）
+- [ ] 2 FR 验收标准原文引用（requirements.md）
 - [ ] 3 变更级别已判定，需 ADR 与否已标注
 - [ ] 4 L2/L3 ADR 为 Accepted（编号：____）
 - [ ] 5 上下文已记录（≤ 6 份）

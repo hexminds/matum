@@ -1,10 +1,10 @@
 ---
 title: ADR-0016 采用四层代码组织模型（Package / Module / Namespace / Symbol）
 adr_id: ADR-0016
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -57,7 +57,7 @@ source_of_truth: false
 - **C1**：I-01 编译管线单向、I-04 目标码经外部汇编器与链接器落地、I-05 自举固定点 stage1 = stage2，均不得违反。
 - **C2**：自举前端 `matumc.mtm` 目前不支持 `module`/`import`/`export`（ADR-0004、FR-20 对照表）。任何新语法若进入自举链，须先解决双前端一致性。
 - **C3**：根模块的 `main`、`print` 等符号必须保持原名，否则预置库入口与运行时失效（ADR-0005 决策 4）。
-- **C4**：术语表（`02-glossary.md`）是术语唯一出处；新增 Package / Namespace / Symbol 概念须先改术语表并给出「禁止用法」。
+- **C4**：术语表（`glossary.md`）是术语唯一出处；新增 Package / Namespace / Symbol 概念须先改术语表并给出「禁止用法」。
 - **C5**：零第三方依赖（P-06、ADR-0002）；编译器本体只用 C11 + 平台 API。清单文件解析若 TOML 需自写或改用已有标准库能力，不得引入依赖。
 - **C6**：源码语法沿用现状——后缀 `.mtm`、`function` / `let`（**无 `var` 关键字**）、类型标注 `name: Type`，
   权威出处为 `design/keywords.md` §3。提案中的 `fn` / `var` / `->` / `usize: address` / `.mat` 示例
@@ -195,7 +195,7 @@ source_of_truth: false
   - Standard Library 与 Runtime 分离会使预置库注入方式重写，影响 `src/lib` 边界与所有入口符号（C3）。
 - **中性 / 后续义务**：
   - 本 ADR 生效时已完成（2026-12-10 全量文档同步）：术语表新增 Package / Namespace / Symbol 条目；
-    需求与追踪矩阵补行；路线图新增实施任务 T-16；`design/模块设计.md` 草案收敛并被替代。
+    需求与追踪矩阵补行；路线图新增实施任务 T-16；`design/module-design-deprecated.md` 草案收敛并被替代。
   - 每个落地切片仍按 `process/change-control.md` 单独判级、开卡、同步文档、跑门禁。
 
 ## 不变量合规检查
@@ -229,7 +229,7 @@ source_of_truth: false
 - 需求：FR-17、FR-18（模块与库搜索路径）；需新增四层模型相关 FR 行。
 - 受影响的既有 ADR：ADR-0002（零依赖）、ADR-0004（自举 I/O）、ADR-0005（模块模型，拟 Superseded）、
   ADR-0006（外部汇编器与链接器）、ADR-0013（内联汇编 tatum 子集）。
-- 文档：`../01-charter.md` §3.2、§5；`../02-glossary.md`；`../03-requirements.md`；
-  `../05-high-level-design.md`；`../06-low-level-design.md`；`../07-traceability.md`；
-  `../design/模块设计.md`（Draft）；`../design/keywords.md` §3；`../plan/roadmap.md` T-09。
-- 追踪矩阵：`../07-traceability.md` 需为 FR-17 / FR-18 增补映射行。
+- 文档：`../charter.md` §3.2、§5；`../glossary.md`；`../requirements.md`；
+  `../high-level-design.md`；`../low-level-design.md`；`../traceability.md`；
+  `../design/module-design-deprecated.md`（Draft）；`../design/keywords.md` §3；`../plan/roadmap.md` T-09。
+- 追踪矩阵：`../traceability.md` 需为 FR-17 / FR-18 增补映射行。

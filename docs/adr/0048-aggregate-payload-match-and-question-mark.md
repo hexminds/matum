@@ -1,10 +1,10 @@
 ---
 title: Result 推广扩展：聚合负载的绑定、聚合臂结果与 ? 传播
 adr_id: ADR-0048
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -184,8 +184,8 @@ Result 形状识别、诊断出口等）继续有效。批准后在两份 ADR �
     更长生命周期，需要重新审视生命周期规则。
 - **中性 / 后续义务**：
   - 不改 ADR-0037 布局与既有标量路径；`alloc.mtm` 的 `Result` struct 别名迁移仍属 S4；
-  - 需同步 `docs/06-low-level-design.md`（如类型/诊断契约有引用）、追踪矩阵 FR-34、
-    `docs/09-operations.md` 无需变；`tests/generics` 套件与双前端固定点复验；
+  - 需同步 `docs/low-level-design.md`（如类型/诊断契约有引用）、追踪矩阵 FR-34、
+    `docs/operations.md` 无需变；`tests/generics` 套件与双前端固定点复验；
   - ADR-0038/0039 的状态段与索引补注「聚合负载限制由 ADR-0048 扩展」。
 
 ## 不变量合规检查
@@ -202,7 +202,7 @@ Result 形状识别、诊断出口等）继续有效。批准后在两份 ADR �
 | I-08 | 是 | 新增/修改受控文档按 +0.1 升版 |
 | I-09 | 否 | 生成物只是派生产物 |
 | I-10 | 是 | 本 ADR 即语言行为变更的授权记录（需 `Accepted` 后方可实施） |
-| I-11 | 是 | 更新 `07-traceability.md` 的 FR-34 行与任务卡 |
+| I-11 | 是 | 更新 `traceability.md` 的 FR-34 行与任务卡 |
 | I-12 | 否 | 无平台相关代码进入 `ir/`/非平台目录 |
 
 ## 复审触发条件
@@ -257,4 +257,4 @@ Result 形状识别、诊断出口等）继续有效。批准后在两份 ADR �
 - 计划：`docs/plan/type-system-and-utf8-plan.md` §5 T0 ①、§8 T1b
 - ADR：ADR-0030（三层标准库）、ADR-0032（`unsafe` 边界）、ADR-0036（`Result` 推广总契约）、
   ADR-0037（带负载枚举布局与构造）、ADR-0038（S2 `match`）、ADR-0039（S3 `?`）
-- 追踪矩阵：`docs/07-traceability.md` FR-34 行
+- 追踪矩阵：`docs/traceability.md` FR-34 行

@@ -1,10 +1,10 @@
 ---
 title: ADR-0025 原子操作与内存屏障内建（seq_cst 最小集）
 adr_id: ADR-0025
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -92,7 +92,7 @@ source_of_truth: false
 
 - **正面**：内核/驱动可在表达式内写原子计数、自旋锁（CAS）、标志发布，并有显式 `memory_barrier()`；freestanding 不引入任何库调用；`--ir` 可审计原子与屏障语义，为 M4 优化遍预留不可动标记；后续 SMP/中断共享逐步有原语可用。
 - **负面**：六个名字成为保留调用名（用户不能定义同名普通函数/全局）；统一 seq_cst 在 x86 上意味着每次 `atomic_store` 都有锁总线/缓存行开销，热路径可能偏慢（后续可加 relaxed/acquire/release 变体）；`atomic_load` 在 x64 上只是普通 `mov`，硬件原子性依赖自然对齐与缓存架构，错误使用（未对齐、与非原子访问混用）不会在编译期报错。
-- **中性 / 后续义务**：实现时同步 `06-low-level-design.md` §2（IR 契约/标志/内建表）、`03-requirements.md` FR-30、`07-traceability.md`、`plan/roadmap.md`（T-19 进度）与 `status.md`；新增 `tests/os_primitives/` 用例（语义、宽度、`--ir` 标记、`-S` 指令审计、6+ 条 `compile_error`、双前端与 freestanding）；8086-rom 明确不支持且不在本轮范围。
+- **中性 / 后续义务**：实现时同步 `low-level-design.md` §2（IR 契约/标志/内建表）、`requirements.md` FR-30、`traceability.md`、`plan/roadmap.md`（T-19 进度）与 `status.md`；新增 `tests/os_primitives/` 用例（语义、宽度、`--ir` 标记、`-S` 指令审计、6+ 条 `compile_error`、双前端与 freestanding）；8086-rom 明确不支持且不在本轮范围。
 
 ## 不变量合规检查
 
@@ -124,6 +124,6 @@ source_of_truth: false
 
 - 需求：FR-30（x64 裸机目标与 OS 原语）
 - ADR：ADR-0024（volatile 读写内建，不隐含原子性/屏障）、ADR-0023（OS 中断/MMIO 原语契约）、ADR-0022（x64-freestanding）、ADR-0013（内联汇编 tatum 子集）
-- 文档：`docs/06-low-level-design.md` §2（IR 契约）、§7；`docs/03-requirements.md`；`docs/07-traceability.md`
-- 追踪矩阵：`docs/07-traceability.md` FR-30 行（实现后更新）
+- 文档：`docs/low-level-design.md` §2（IR 契约）、§7；`docs/requirements.md`；`docs/traceability.md`
+- 追踪矩阵：`docs/traceability.md` FR-30 行（实现后更新）
 - 任务卡：T-19 切片（待建，编号接续 `TC-0092` 后的下一张卡）

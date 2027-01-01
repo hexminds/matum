@@ -1,7 +1,7 @@
 ---
 title: Matum 项目宪章
 doc_id: CHARTER
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -64,7 +64,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 | --- | --- | --- |
 | P-01 | 确定性优先于便利 | 同一源码 + 同一编译器版本 + 同一目标平台必须产出逐字节相同的汇编；不同目标平台的方言与目标格式允许不同。任何引入目标内不确定性的改动（哈希序、时间戳、路径绝对化）不得合入 |
 | P-02 | 语义显式 | 位宽、符号性、溢出、截断全部写进文档与测试；禁止"跟宿主 C 编译器一致"这种定义 |
-| P-03 | 自举诚实 | C 前端与自举前端的能力差异必须逐项写明（`05-high-level-design.md` §3），不得用"已支持"一词掩盖差异 |
+| P-03 | 自举诚实 | C 前端与自举前端的能力差异必须逐项写明（`high-level-design.md` §3），不得用"已支持"一词掩盖差异 |
 | P-04 | 文档即事实 | 文档只描述已实现能力；未实现项必须显式标注为未实现，不得以目标设计口吻混写 |
 | P-05 | 诊断可定位 | 每条编译错误至少给出文件、行号与可执行的原因描述，不接受裸错误码 |
 | P-06 | 不引入不必要依赖 | 编译器本体只用 C11 + 平台 API；测试与门禁只用 Python 3 标准库 |
@@ -85,7 +85,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 | I-08 | 受控文档每次实质修改 `version` 恰好 +0.1，且升版与提交绑定 | `tools/doc_version.py` / pre-commit |
 | I-09 | 生成物（`tests/test_reports/*`、`docs/site/*`、`docs/**/*.html` 历史副本）不是事实源 | 索引登记 + 评审 |
 | I-10 | 语言行为、跨模块契约、后端接口的变更必须先有 `Accepted` ADR | `check_docs.py` 引用校验 + 评审 |
-| I-11 | 每条 FR 可追到设计章节、ADR、模块与测试套件/用例 | `07-traceability.md` + `check_docs.py` 覆盖率 |
+| I-11 | 每条 FR 可追到设计章节、ADR、模块与测试套件/用例 | `traceability.md` + `check_docs.py` 覆盖率 |
 | I-12 | 平台相关代码只出现在 `src/platform/**` 与 `src/backend/**`；新增平台不改 `ir/` | 目录审查 + ADR-0007 |
 
 ## 6. 单一事实源
@@ -95,18 +95,18 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 | 事实类别 | 唯一出处 | 允许存在的派生 | 冲突时 |
 | --- | --- | --- | --- |
 | 范围、原则、不变量 | 本文件 | `AGENTS.md` 摘要 | 以本文件为准 |
-| 术语含义 | `02-glossary.md` | 无（其他文档只引用） | 以术语表为准 |
-| 需求与验收标准 | `03-requirements.md` | 追踪矩阵、任务卡引用 | 以需求文档为准 |
+| 术语含义 | `glossary.md` | 无（其他文档只引用） | 以术语表为准 |
+| 需求与验收标准 | `requirements.md` | 追踪矩阵、任务卡引用 | 以需求文档为准 |
 | 架构决策与理由 | `adr/` 中 `Accepted` 的 ADR | 设计文档中的引用链接 | 以 ADR 为准 |
-| 技术选型结论 | `04-tech-selection.md` | `CMakeLists.txt`、脚本注释 | 以选型文档为准 |
-| 分层与数据流 | `05-high-level-design.md` | README 一段话概述 | 以 HLD 为准 |
+| 技术选型结论 | `technology-selection.md` | `CMakeLists.txt`、脚本注释 | 以选型文档为准 |
+| 分层与数据流 | `high-level-design.md` | README 一段话概述 | 以 HLD 为准 |
 | 语言行为（语法/语义/关键字） | `design/keywords.md`、`design/design.md` | `architecture.md` §6 摘要 | 以关键字与类型文档为准 |
 | 模块系统现状态与库搜索路径 | `design/architecture.md` §2.3–2.4 | ADR-0005（`Superseded`，仍描述当前实现） | 以 architecture 为准 |
 | 四层代码组织模型（目标态） | `adr/0016-four-layer-package-architecture.md` | 本文件 §3.3、术语表新增条目 | 以 ADR-0016 为准；未实现部分不得写成现状 |
 | 内部结构与算法 | `design/architecture.md`、`implementation/*.md` | 代码注释 | 代码与文档冲突时先定设计再改一方 |
-| 追踪关系 | `07-traceability.md` | 无 | 以矩阵为准 |
+| 追踪关系 | `traceability.md` | 无 | 以矩阵为准 |
 | 阶段、任务与门禁 | `plan/roadmap.md` | 任务卡引用 | 以路线图为准 |
-| 当前状态与运行数字 | `plan/status.md` | 无 | 以状态页（实测数字）为准 |
+| 当前状态与运行数字 | `development-status.md` | 无 | 以状态页（实测数字）为准 |
 | 协作流程与权限 | `process/*` | `AGENTS.md` 摘要 | 以流程文档为准 |
 | 某次任务的授权范围 | `.ai/task-cards/*` | 无 | 以任务卡为准 |
 | 缺陷记录 | `.ai/bug-log.md` | 交接记录只写 ID | 以台账为准 |
@@ -117,7 +117,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 | --- | --- | --- |
 | 自举固定点 | stage1 与 stage2 汇编 SHA256 一致，每次改动后复验 | `python tools/bootstrap.py` |
 | 测试全绿 | 全部套件 0 失败；失败即为不可交付 | `python tools/test.py` |
-| 语言行为一致性 | C 前端与自举前端的差异项全部登记，无"隐形差异" | `05-high-level-design.md` §3 对照表 |
+| 语言行为一致性 | C 前端与自举前端的差异项全部登记，无"隐形差异" | `high-level-design.md` §3 对照表 |
 | 文档门禁 | `python tools/check_docs.py` 0 error；无未登记文档 | pre-commit |
 | 版本锁 | 无"改动未升版"或"一次升两级" | `tools/doc_version.py` |
 | 可移植性 | 新增后端只新增 `backend/` 文件，`ir/` 零改动 | ADR-0007 复审 |
@@ -127,12 +127,12 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 - **许可**：采用 Apache-2.0 开源协议，权利人为 `Hexminds Technology Co., Ltd.`（海客汇智科技有限公司）；详见根 [LICENSE](../LICENSE) 与 [NOTICE](../NOTICE)（[ADR-0078](./adr/0078-apache2-license-and-spdx.md)）。
 - **依赖**：编译器本体零第三方依赖；测试期工具（CMake、Python、Node）不得成为运行时依赖。
 - **无网络**：编译器、测试与门禁均不发起网络请求；无遥测、无账号。
-- **生成代码的可信边界**：编译器不执行用户程序；`asm { ... }` 原文透传意味着用户可写入任意汇编，这是设计上的已知边界（`08-security-privacy.md` §3）。
+- **生成代码的可信边界**：编译器不执行用户程序；`asm { ... }` 原文透传意味着用户可写入任意汇编，这是设计上的已知边界（`security-privacy.md` §3）。
 - **平台**：Windows x64 为主目标平台；Linux x86-64 C11 前端支持普通用户态目标与 `x64-freestanding` ELF64（ADR-0040）；**macOS x86_64 hosted 目标已落地（ADR-0054，`MAC-01`～`14`）**；**UEFI 目标 `--target=uefi` 已落地（ADR-0031，`TC-0284`）**；另有 **16 位 8086 实模式 ROM 目标**（ADR-0014，2026-11-18 接受，仍处探针阶段，未达可交付状态）。Linux L1/L2 自举支持范围由 ADR-0041 / ADR-0072 约束。
 
 ## 9. 文档规则
 
-- 所有 `docs/**/*.md` 与 `AGENTS.md` 必须带 frontmatter（`title/doc_id/version/status/owner/last_reviewed/source_of_truth`），格式见 `00-index.md` §4。
+- 所有 `docs/**/*.md` 与 `AGENTS.md` 必须带 frontmatter（`title/doc_id/version/status/owner/last_reviewed/source_of_truth`），格式见 `index.md` §4。
 - `Accepted` 文档的实质修改必须走 `process/change-control.md` 并 `+0.1` 升版、更新 `last_reviewed`（I-08）。
 - 新增受控文档从 `version: 0.1` 起；`.ai/sessions/*`、`.ai/task-cards/*` 与 README 不属于受控文档。
 - **派生文档**（根 `README.md`、`docs/index.html`）不承载契约，且必须区分「当前已实现」与「目标设计」两段。

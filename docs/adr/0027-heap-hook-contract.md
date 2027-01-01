@@ -1,10 +1,10 @@
 ---
 title: x64 裸机堆钩子契约（malloc/realloc/free 保留符号与 new/delete 接线）
 adr_id: ADR-0027
-version: 0.2
+version: 0.3
 status: Superseded
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -84,7 +84,7 @@ T-19 的「语言原语」清单最后一项是「`freestanding` 下自定义 `m
   - `malloc`/`realloc`/`free` 三个名字成为语言保留符号，占用用户命名空间；任何在 freestanding 下误用这三个名字定义非分配器函数者会被当作分配器接线。
   - 双前端都要加「分配器符号存在性检查」，语义检查面扩大。
 - **中性 / 后续义务**：
-  - `06-low-level-design.md` 需登记保留符号表与 `new`/`delete`/`String` 的接线约定；`03-requirements.md` FR-11/FR-28 行补堆钩子用例；`07-traceability.md` 对应更新。
+  - `low-level-design.md` 需登记保留符号表与 `new`/`delete`/`String` 的接线约定；`requirements.md` FR-11/FR-28 行补堆钩子用例；`traceability.md` 对应更新。
   - 新增测试：`tests/freestanding/`（或 `tests/os_primitives/`）正例（用户定义 `malloc`/`free` 后 `new`/`delete`/`String` 正常）、负例（用堆未提供分配器 → `compile_error` 断言诊断片段）；双前端固定点复验。
   - 实现前更新 `roadmap.md` T-19 状态，并开任务卡。
 
@@ -110,6 +110,6 @@ T-19 的「语言原语」清单最后一项是「`freestanding` 下自定义 `m
 ## 关联
 
 - 需求：FR-11（`new`/`delete`）、FR-13（函数与调用约定，`malloc`/`realloc`/`free` 签名 ABI）、FR-28（8086-rom 拒绝）、FR-30（x64 裸机与 OS 原语）
-- 文档：`06-low-level-design.md`（保留符号表 + 接线约定）、`plan/os-language-plan.md` §3 A1
+- 文档：`low-level-design.md`（保留符号表 + 接线约定）、`plan/os-language-plan.md` §3 A1
 - ADR：ADR-0022（x64 裸机目标与无运行时契约）、ADR-0007（后端 vtable 抽象）
 - 追踪矩阵：FR-11/FR-28 行补堆钩子用例；`roadmap.md` T-19 状态推进（本项收口后 T-19 ① 语言原语清单全部落地）

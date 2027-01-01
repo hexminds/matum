@@ -1,10 +1,10 @@
 ---
 title: Matum 跨开发者环境可复现与分发规范
 doc_id: ENV-REPRO
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 本文记录 Matum 针对「项目分发后不同开发者机器上环境变量、Shell 版本、行尾设置与工具链路径不一致」问题的**五层防线设计、已落地实现与后续演进路线**。
 
-> 定位：`source_of_truth: false`（工程实践与规范记录）。日常运行命令以 [09-operations.md](../09-operations.md) 为准，四档验证流程以 [dev-test-playbook.md](./dev-test-playbook.md) 为准，实测数字以 [plan/status.md](../plan/status.md) 为准。
+> 定位：`source_of_truth: false`（工程实践与规范记录）。日常运行命令以 [operations.md](../operations.md) 为准，四档验证流程以 [dev-test-playbook.md](./dev-test-playbook.md) 为准，实测数字以 [development-status.md](../development-status.md) 为准。
 
 ---
 

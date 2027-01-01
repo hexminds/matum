@@ -1,10 +1,10 @@
 ---
 title: 内存模型 M2：linear 线性资源标记、三态消费检查与跨边界原语
 adr_id: ADR-0059
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -14,7 +14,7 @@ source_of_truth: false
 
 `Accepted`（2026-12-30 用户批准，L3；待开任务卡实施）
 
-本 ADR 对应 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §4 与 [docs/04-tech-selection.md](../04-tech-selection.md) §7.8 规划的 **切片 M2**，是 Matum 销毁与所有权模型（C1）的核心契约，承接已落地的 M1（[ADR-0058](./0058-definite-init-and-errdefer.md) / `TC-0260`）。
+本 ADR 对应 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §4 与 [docs/technology-selection.md](../technology-selection.md) §7.8 规划的 **切片 M2**，是 Matum 销毁与所有权模型（C1）的核心契约，承接已落地的 M1（[ADR-0058](./0058-definite-init-and-errdefer.md) / `TC-0260`）。
 
 **范围边界**：本 ADR **只覆盖** `linear` 类型标记语法与传染性规则、在 M1 两态初始化检查上扩展的三态消费检查（`Uninit` / `Init` / `Consumed`）、分支/循环汇合消费一致性、`defer`/`errdefer` 线性消费终点联动、以及零指令跨边界原语 `linear_into_raw` / `linear_from_raw`；**不含** `mut ref(T)` 独占性检查、B1/V1/R1、结构体非重叠字段拆分借用与 G1～G3 全局隔离（归 M3）、**不含** `NonBlockingAllocator`、`Arena-1/2` 与 `MaybeUninit(T)`（归 M4）、**不含** 隐式 Drop、运行期 Drop Flag 或栈展开（已由选型 C1 永久排除）。
 
@@ -23,7 +23,7 @@ source_of_truth: false
 以下均为已核实事实，不含结论：
 
 1. [ADR-0058](./0058-definite-init-and-errdefer.md)（`TC-0260`）已在 C11 与 L2 双前端落地 M1：局部变量的确定性初始化检查（`check_definite_init` 两态前向 CFG）与共享 LIFO 栈的 `errdefer` 错误早退清理；双前端固定点与全量测试均已通过。
-2. [docs/04-tech-selection.md](../04-tech-selection.md) §7.2 与 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.1 已定案采用 **C1（POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，零 Drop Flag、无隐式 Drop）**。
+2. [docs/technology-selection.md](../technology-selection.md) §7.2 与 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.1 已定案采用 **C1（POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，零 Drop Flag、无隐式 Drop）**。
 3. 当前双前端对持有堆缓冲、页表、锁守卫、DMA 映射、文件句柄等资源的类型没有任何编译期消费约束，无法静态拦截资源泄漏、重复释放（Double-Free）或所有权移交后的再次使用（Use-After-Move）。
 4. `src/types.h` 已落地 interned `TypeId` / `TypeTable`（[ADR-0057](./0057-typeid-type-table.md)），当前 `TypeDesc` 仅含 `kind`、`inner`、`index`、`len`、`name`，尚无线性属性字段。
 5. 已核实双前端词法表（`src/tokens.h`、`compiler/src/tokens.mtm`）目前均未占用 `linear` 关键字。
@@ -163,7 +163,7 @@ source_of_truth: false
   - 程序员在条件分支消费与循环内消费上受到更严格约束，需主动平衡分支或使用 `defer`/`errdefer`；
   - 双前端 lexer / parser / types / irgen(codegen) 需同步修改并重验 12 模块固定点。
 - **中性 / 后续义务**：
-  - 批准后须同步：`docs/03-requirements.md`（登记 FR）、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/design/keywords.md`、`docs/design/design.md`、`docs/design/special-syntax.md`；
+  - 批准后须同步：`docs/requirements.md`（登记 FR）、`docs/low-level-design.md`、`docs/traceability.md`、`docs/design/keywords.md`、`docs/design/design.md`、`docs/design/special-syntax.md`；
   - 实施时需开任务卡并新增 `tests/linear/` 测试套件（覆盖传染性、泄漏、重复消费、覆盖赋值、分支不一致、循环、`defer`/`errdefer` 联动、`linear_into_raw`/`linear_from_raw` 汇编零指令与 `unsafe` 越界拒绝），通过 `python tools/verify.py --bootstrap`。
 
 ## 不变量合规检查
@@ -180,7 +180,7 @@ source_of_truth: false
 | I-08 | 是 | 本 ADR 初始版本 `0.1`，索引文件同步 `+0.1` |
 | I-09 | 否 | 不涉及生成物作为事实源 |
 | I-10 | 是 | 本 ADR 即为 M2 语言规则变更（L3）的前置决策提案 |
-| I-11 | 是 | 批准并开卡实施时同步 FR 与 `docs/07-traceability.md` |
+| I-11 | 是 | 批准并开卡实施时同步 FR 与 `docs/traceability.md` |
 | I-12 | 否 | 后端代码零改动 |
 
 ## 复审触发条件
@@ -191,6 +191,6 @@ source_of_truth: false
 
 ## 关联
 
-- 规划与选型依据：[docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.1、§2.3、§4、[docs/04-tech-selection.md](../04-tech-selection.md) §7.2、§7.6、§7.8
+- 规划与选型依据：[docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.1、§2.3、§4、[docs/technology-selection.md](../technology-selection.md) §7.2、§7.6、§7.8
 - 前置 ADR：[ADR-0032](./0032-unsafe-boundary.md)（`unsafe` 边界）、[ADR-0034](./0034-explicit-allocator-trait.md)（显式分配器）、[ADR-0039](./0039-result-s3-question-mark.md)（`?` 与 `defer`）、[ADR-0057](./0057-typeid-type-table.md)（`TypeId`/`TypeTable`）、[ADR-0058](./0058-definite-init-and-errdefer.md)（M1 确定性初始化与 `errdefer`）
 - 后续切片：M3（借用独占与 B1/V1/R1/G1～G3，待另开 ADR）、M4（分配体系与硬件/SSA 衔接，待另开 ADR）

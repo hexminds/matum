@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.78
+version: 0.79
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -10,13 +10,13 @@ source_of_truth: false
 
 # 架构决策记录（ADR）
 
-ADR 记录**为什么这样设计**，而不是"设计了什么"。设计内容在 `../05-high-level-design.md` / `../06-low-level-design.md`；需求在 `../03-requirements.md`。三者通过 `../07-traceability.md` 关联。
+ADR 记录**为什么这样设计**，而不是"设计了什么"。设计内容在 `../high-level-design.md` / `../low-level-design.md`；需求在 `../requirements.md`。三者通过 `../traceability.md` 关联。
 
 ## 1. 何时必须新开 ADR
 
 按 `../process/change-control.md` 的分级，**L2 / L3 变更一律需要 ADR**。具体触发条件：
 
-- 新增、替换或删除依赖，或升级大版本（`../04-tech-selection.md` §5）。
+- 新增、替换或删除依赖，或升级大版本（`../technology-selection.md` §5）。
 - 语言行为变化：类型规则、隐式/显式转换、字面量、运算符语义、字符串表示。
 - 跨模块契约变化：IR 指令集、`Backend` 接口、调用约定、类型布局、命名规则。
 - 模块系统与库搜索策略变化。
@@ -132,18 +132,18 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 1. **必须写备选方案与否决理由**。没有备选的 ADR 只是通知，不是决策记录。
 2. **必须写负面后果**。只列好处的 ADR 会让后来者无法判断何时该推翻它。
 3. **必须写复审触发条件**（可观测、可判定的信号），不能写"必要时"。
-4. **必须做不变量合规检查**：逐条确认不违反 `../01-charter.md` §5 的 I-01～I-12。
-5. **必须关联 FR / NFR 与追踪矩阵**，并同步 `../07-traceability.md`。
+4. **必须做不变量合规检查**：逐条确认不违反 `../charter.md` §5 的 I-01～I-12。
+5. **必须关联 FR / NFR 与追踪矩阵**，并同步 `../traceability.md`。
 6. 结论要可证伪：写"因为 X 所以选 A"，而不是"A 是业界最佳实践"。
 7. frontmatter 字段齐全（ADR 用 `adr_id`），`status` 属于 §2 的合法值。
-8. **必须含完整的正/反代码示例**（对齐 `../04-tech-selection.md` 顶部编写原则）：服务于架构设计师、开发人员、测试人员、普通使用者、学生与教育从业者等不同角色，不仅讲清怎么写，还要讲清为什么这么设计而非那样设计；禁止用表格里的一行伪代码或一句摘要代替代码块。
+8. **必须含完整的正/反代码示例**（对齐 `../technology-selection.md` 顶部编写原则）：服务于架构设计师、开发人员、测试人员、普通使用者、学生与教育从业者等不同角色，不仅讲清怎么写，还要讲清为什么这么设计而非那样设计；禁止用表格里的一行伪代码或一句摘要代替代码块。
 
 ## 5. 与其他文档的关系
 
 ```
 需求(03) ──产生──▶ ADR(本目录) ──约束──▶ 设计(05/06) ──落地──▶ 代码
    ▲                    │                                      │
-   └──────── 07-traceability.md 双向校验 ─────────────────────┘
+   └──────── traceability.md 双向校验 ─────────────────────┘
 ```
 
 `python tools/check_docs.py` 会验证：编号连续、frontmatter 完整、状态合法、所有 `ADR-NNNN` 引用都能在索引中找到对应文件、索引与实际文件一致。

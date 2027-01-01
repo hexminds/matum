@@ -1,10 +1,10 @@
 ---
 title: Matum 任务卡规则与模板
 doc_id: TASK-CARD
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -13,6 +13,7 @@ source_of_truth: false
 任务卡是一次实现任务的**授权边界**。它不是待办清单，而是"允许改什么、依据什么、怎么算做完"的契约。
 
 命名 `TC-<四位序号>-<slug>.md`，归档 `.ai/task-cards/`，永久保留。
+> **Language policy**: New task cards default to **English**. Historical Chinese task cards remain untouched.
 
 ## 1. 规则
 
@@ -20,7 +21,7 @@ source_of_truth: false
 - **设计方案五要素（缺一项即视为没有方案）**：① 改动点与文件（一句话一个文件）、② 技术取向（数据结构/接口/复用层）、③ 兼容性与影响面、④ 至少一条被否决方案及理由、⑤ 验证方式与期望值来源。实现偏离方案时先更新方案并在卡末「偏离项」记录，不得事后按实现回填。
 - 一张卡只做一件事：一个模块或一类契约；跨模块拆卡。
 - "允许改动的文件"是白名单，越界改动必须回滚或在交接记录显式说明。
-- "验收标准"必须**原文引用** `03-requirements.md` 的对应条款，不得改写口径。
+- "验收标准"必须**原文引用** `requirements.md` 的对应条款，不得改写口径。
 - L2/L3 任务必须填 `Accepted` 的 ADR 编号，否则人工确认不得通过。
 - **TDD 证据是验收项**：卡内必须留"红阶段命令 + 失败数 / 绿阶段命令 + 通过数"。
 - 涉及受控文档时，卡内列出 `doc_version.py --bump` 的目标文件；一张卡只做一轮 `+0.1`，对应一次提交。
@@ -84,7 +85,7 @@ related_task: [T-xx]
 - [ ] DoD 任务级清单全部勾选
 
 ## 需要同步的文档
-- [ ] <07-traceability.md 对应行状态>
+- [ ] <traceability.md 对应行状态>
 - [ ] <设计章节 / status / CHANGELOG>
 - [ ] <本轮 bump 的全部受控文档>
 

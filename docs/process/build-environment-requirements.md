@@ -1,18 +1,18 @@
 ---
 title: Matum 各平台编译环境要求
 doc_id: BUILD-ENV
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
 # Matum 各平台编译环境要求
 
-本文是 Matum 在 Windows / Linux / macOS 三平台上**编译、测试、自举所需外部工具链的最低版本要求单一事实源**。其它文档（`09-operations.md`、`04-tech-selection.md`、`AGENTS.md`、`tools/doctor.py`、`.githooks/*`）的版本号均以本文为准；出现矛盾时，以本文为准并修正它处。
+本文是 Matum 在 Windows / Linux / macOS 三平台上**编译、测试、自举所需外部工具链的最低版本要求单一事实源**。其它文档（`operations.md`、`technology-selection.md`、`AGENTS.md`、`tools/doctor.py`、`.githooks/*`）的版本号均以本文为准；出现矛盾时，以本文为准并修正它处。
 
-> 定位：`source_of_truth: true`。本文只规定「最低版本与平台差异」；安装步骤、环境净化机制与五层防线见 [environment-reproducibility.md](./environment-reproducibility.md) 与 [09-operations.md](../09-operations.md) §1。
+> 定位：`source_of_truth: true`。本文只规定「最低版本与平台差异」；安装步骤、环境净化机制与五层防线见 [environment-reproducibility.md](./environment-reproducibility.md) 与 [operations.md](../operations.md) §1。
 
 ---
 
@@ -21,16 +21,16 @@ source_of_truth: true
 | 组件 | Windows 10/11 x64 | Linux x86_64 | macOS x86_64 | 说明 |
 | --- | --- | --- | --- | --- |
 | **Python** | **≥ 3.10**（实测 3.13） | **≥ 3.10** | **≥ 3.10**（实测 3.10.0） | 全部 `tools/*.py` 入口；PEP 604 `X \| None` 是 3.10+ 语法，详见 §2 |
-| CMake | ≥ 3.21（实测 4.3.1） | ≥ 3.21 | ≥ 3.21 | 见 `09-operations.md` §1 |
+| CMake | ≥ 3.21（实测 4.3.1） | ≥ 3.21 | ≥ 3.21 | 见 `operations.md` §1 |
 | Ninja | 必备 | 必备 | 必备 | 构建默认生成器 |
-| C 编译器 | MSVC VS 2022+（实测 VS 18 / 14.52） | GCC | Clang | 见 `09-operations.md` §1 |
+| C 编译器 | MSVC VS 2022+（实测 VS 18 / 14.52） | GCC | Clang | 见 `operations.md` §1 |
 | Windows SDK | 10.0.26100 实测 | — | — | 仅 Windows 宿主 |
 | Node.js | ≥ 18（实测 22） | ≥ 18 | ≥ 18 | 仅测试报告 HTML |
 | `tatum` / `tatum-link` | 必备 | 必备 | 必备 | 汇编与链接（目标工具链） |
 | `nasm` | 可选（仅 8086 目标） | 可选 | 可选 | 缺失时 `rom8086` 套件显式跳过 |
 | `bochs` | 可选（仅 `rom8086`/`x64_os`） | 可选 | 可选 | 缺失时对应套件显式跳过 |
 
-> 注：本矩阵在 TC-0195（2026-12-28）仅填实 **Python 行**的跨平台最低版本与实测值；其余行先沿用 `09-operations.md` §1 的既有结论，后续卡片按平台实测逐行补全并升版本。
+> 注：本矩阵在 TC-0195（2026-12-28）仅填实 **Python 行**的跨平台最低版本与实测值；其余行先沿用 `operations.md` §1 的既有结论，后续卡片按平台实测逐行补全并升版本。
 
 ---
 
@@ -77,8 +77,8 @@ Matum 的全部构建/测试/自举/门禁入口（`tools/build.py`、`tools/tes
 | 文档 | 角色 |
 | --- | --- |
 | 本文（`build-environment-requirements.md`） | **单一事实源**：各平台编译环境最低版本 |
-| `09-operations.md` §1 | 全组件环境表（指向本文） |
-| `04-tech-selection.md` §3 | 依赖版本表（指向本文） |
+| `operations.md` §1 | 全组件环境表（指向本文） |
+| `technology-selection.md` §3 | 依赖版本表（指向本文） |
 | `AGENTS.md` §8.1 | 快速入口（指向本文） |
 | `environment-reproducibility.md` | 环境净化机制与五层防线（不讲版本号） |
 | `tools/doctor.py` | 体检门禁实现（Python `>= (3,10)` 强制） |

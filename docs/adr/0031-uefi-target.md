@@ -1,10 +1,10 @@
 ---
 title: UEFI 目标（--target=uefi）
 adr_id: ADR-0031
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -68,5 +68,5 @@ UEFI 是现代 x86-64 固件的标准引导接口，是内核直接启动的必�
 ## 关联
 
 - `docs/plan/os-language-plan.md` §3 C3
-- `docs/03-requirements.md` FR-30（x64 裸机目标）
+- `docs/requirements.md` FR-30（x64 裸机目标）
 - ADR-0027（堆钩子）、ADR-0030（三层 stdlib）

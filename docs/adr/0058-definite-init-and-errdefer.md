@@ -1,10 +1,10 @@
 ---
 title: 内存模型前置基建 M1：局部变量确定性初始化检查与 errdefer 错误早退清理
 adr_id: ADR-0058
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -14,7 +14,7 @@ source_of_truth: false
 
 `Accepted`（2026-12-30 用户批准，L3；实施见 `TC-0260`）
 
-本 ADR 对应 `docs/04-tech-selection.md` §7.8 规划的 **切片 M1**，是 Matum 内存管理与访问模型（C1 线性资源 + B1 非逃逸独占借用）的第一道前置基建。
+本 ADR 对应 `docs/technology-selection.md` §7.8 规划的 **切片 M1**，是 Matum 内存管理与访问模型（C1 线性资源 + B1 非逃逸独占借用）的第一道前置基建。
 
 **范围边界**：本 ADR **只覆盖**「局部变量的静态确定性初始化检查（Definite Initialization）」与「`errdefer` 错误早退清理语句」；**不含** `linear` 类型标记与消费检查（归 M2）、**不含** `mut ref(T)` 独占性检查与 B1/V1/R1（归 M3）、**不含** `MaybeUninit(T)`（归 M4）、**不含** 隐式 Drop 或运行期 Drop Flag（已由选型 C1 永久排除）。
 
@@ -22,7 +22,7 @@ source_of_truth: false
 
 以下均为已核实事实，不含结论：
 
-1. `docs/04-tech-selection.md` §7（2026-12-30 选型定案）确立了 Matum 面向 OS / BIOS / UEFI 的核心理念「带着镣铐跳舞」及内存模型总蓝图：销毁机制采纳 **C1（POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，彻底无隐式 Drop）**。
+1. `docs/technology-selection.md` §7（2026-12-30 选型定案）确立了 Matum 面向 OS / BIOS / UEFI 的核心理念「带着镣铐跳舞」及内存模型总蓝图：销毁机制采纳 **C1（POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，彻底无隐式 Drop）**。
 2. 当前双前端（C11 `src/` 与 L2 `compiler/src/`）允许声明未初始化局部变量 `let x: T;` 后直接读取其值，既不报编译错误也不保证清零，属于典型的未初始化栈内存读取（UB）。
 3. M2 的 `linear` 线性资源检查本质上是一个三态前向控制流数据流状态机（`Uninit` → `Init` → `Consumed`）；在 M1 先落地两态确定性初始化检查（`Uninit` → `Init`），可提前验证双前端控制流数据流骨架，并立即消除未初始化读取缺陷。
 4. 现有 `defer`（TC-0045）与后缀 `?`（ADR-0039 / TC-0128）已实现正常退出与 `Err` 早退时的 LIFO 清理，但在**多步资源构造后返回所有权**的场景（如 `create_process` 依次分配页表、内核栈、文件表，中途任一步 `?` 失败需回滚前面已分配资源，成功时则必须把资源移交给返回值而不能释放）中，普通 `defer` 会在成功返回时误释放资源。
@@ -112,7 +112,7 @@ source_of_truth: false
   - M1 对 `address(x)` 与聚合部分字段初始化采取过渡宽松策略，在 M4 `MaybeUninit(T)` 落地前仍无法 100% 捕获“只初始化了结构体一半字段就读取另一半”的缺陷；
   - 双前端 lexer/parser/AST/irgen(codegen) 需同步改动并重验 12 模块固定点。
 - **中性 / 后续义务**：
-  - 批准后须同步：`docs/03-requirements.md`（新增或归入 FR）、`docs/06-low-level-design.md`、`docs/07-traceability.md`、`docs/design/keywords.md`、`docs/design/design.md`、`docs/design/special-syntax.md`；
+  - 批准后须同步：`docs/requirements.md`（新增或归入 FR）、`docs/low-level-design.md`、`docs/traceability.md`、`docs/design/keywords.md`、`docs/design/design.md`、`docs/design/special-syntax.md`；
   - 实施时需分卡或单卡在 C11 与 L2 双前端同步落地，新增正/负测试用例并通过 `python tools/verify.py --bootstrap`。
 
 ## 不变量合规检查
@@ -129,7 +129,7 @@ source_of_truth: false
 | I-08 | 是 | 本 ADR 初始版本 `0.1`，索引文件同步 `+0.1` |
 | I-09 | 否 | 不涉及生成物作为事实源 |
 | I-10 | 是 | 本 ADR 即为 M1 语言行为变更（L3）的前置决策提案 |
-| I-11 | 是 | 批准并开卡实施时同步 FR 与 `docs/07-traceability.md` |
+| I-11 | 是 | 批准并开卡实施时同步 FR 与 `docs/traceability.md` |
 | I-12 | 否 | 后端零改动（仅 L2 8086 直出后端加明确拒绝诊断，与 ADR-0039 一致） |
 
 ## 复审触发条件
@@ -140,6 +140,6 @@ source_of_truth: false
 
 ## 关联
 
-- 选型与规划依据：`docs/04-tech-selection.md` §7（C1 销毁模型与 §7.8 切片 M1）、`docs/plan/memory-model-plan.md`（完整演进计划与双前端可行性评估）
+- 选型与规划依据：`docs/technology-selection.md` §7（C1 销毁模型与 §7.8 切片 M1）、`docs/plan/memory-model-plan.md`（完整演进计划与双前端可行性评估）
 - 前置 ADR：ADR-0036（`Result` 推广上位契约）、ADR-0039（`?` 错误传播与 `defer` LIFO）、ADR-0048（聚合负载 `?`）、ADR-0057（`TypeId`/`TypeTable`）
-- 关联任务/文档：`docs/06-low-level-design.md`、`docs/design/keywords.md`、`docs/design/design.md`、`docs/07-traceability.md`（批准后同步）
+- 关联任务/文档：`docs/low-level-design.md`、`docs/design/keywords.md`、`docs/design/design.md`、`docs/traceability.md`（批准后同步）

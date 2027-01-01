@@ -1,10 +1,10 @@
 ---
 title: Block-Argument SSA 中间表示（IR 重构）
 adr_id: ADR-0029
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -16,7 +16,7 @@ source_of_truth: false
 
 ## 背景
 
-`docs/plan/os-language-plan.md` §3 C1 记录「SSA IR」为语言层未完成项：当前 IR 为线性 IR（见 `06-low-level-design.md`），变量可重赋值、以内存槽/寄存器槽承载，未做静态单赋值化。这使别名分析、逃逸分析、公共子表达式消除、死代码消除等优化难以在 IR 层系统开展。
+`docs/plan/os-language-plan.md` §3 C1 记录「SSA IR」为语言层未完成项：当前 IR 为线性 IR（见 `low-level-design.md`），变量可重赋值、以内存槽/寄存器槽承载，未做静态单赋值化。这使别名分析、逃逸分析、公共子表达式消除、死代码消除等优化难以在 IR 层系统开展。
 
 `docs/design/next-gen-architecture.md` 蓝图核心为「Block-Argument SSA」，本 ADR 将其收敛为 IR 层变更的决策边界。
 
@@ -73,5 +73,5 @@ source_of_truth: false
 
 - `docs/design/next-gen-architecture.md`（蓝图）
 - `docs/plan/os-language-plan.md` §3 C1
-- `docs/06-low-level-design.md`（现行线性 IR）
+- `docs/low-level-design.md`（现行线性 IR）
 - ADR-0028（泛型单态化在 SSA 上展开）

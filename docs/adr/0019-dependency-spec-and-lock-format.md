@@ -1,10 +1,10 @@
 ---
 title: ADR-0019 依赖 spec 语法与 matum.lock 固定格式
 adr_id: ADR-0019
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -40,7 +40,7 @@ ADR-0016 D2 把 Registry / Git / Local Path 三类依赖与锁文件列为目标
 - **C2**：零第三方依赖（P-06 / ADR-0002）；SHA-256 若需实现，只能自写或复用 C11 标准库能力。
 - **C3**：`matum.toml` 的 `version` 字段已冻结为精确 SemVer（ADR-0018 D1），不接受范围表达式；
   依赖的版本约束若也禁止范围，Registry 依赖只能精确钉版本——本 ADR 据此把范围运算符整体推迟。
-- **C4**：确定性（`05-high-level-design.md` §6）：同样输入必须产出逐字节相同的锁文件，禁止依赖哈希遍历顺序。
+- **C4**：确定性（`high-level-design.md` §6）：同样输入必须产出逐字节相同的锁文件，禁止依赖哈希遍历顺序。
 - **C5**：格式一旦 Accepted，改动只能靠新 ADR；锁文件版本号是唯一的演进开关。
 
 ## 决策
@@ -67,7 +67,7 @@ https-url   := "https://" 1*( unreserved / "/" / "." / "-" / "_" / "~" / "?" / "
 - `path:` 的相对基准是**清单文件所在目录**；解析后允许指向项目外（`..`），但锁文件只记录原始相对形式，
   保证仓库搬家后仍可定位。绝对路径、盘符、`\\` 一律语法错误。
 - `registry:` 省略 `@version-req` 等价于 `*`（显式规则，不留给实现自定义）。
-- `git:` 只接受 `https://`；`ssh://` / `git://` / `file://` 与 URL 内嵌凭据在本 ADR 中一律拒绝（安全面见 `08-security-privacy.md`）。
+- `git:` 只接受 `https://`；`ssh://` / `git://` / `file://` 与 URL 内嵌凭据在本 ADR 中一律拒绝（安全面见 `security-privacy.md`）。
 - 别名（`alias`）仍按 ADR-0018 D1 的标识符规则；`spec` 的语法校验发生在**消费 spec 的实现卡**，
   ADR-0018 的清单读取器继续把 spec 当字符串保存（两阶段边界不变）。
 
@@ -172,7 +172,7 @@ checksum = "sha256:<64 位小写 hex>"
   - 锁文件无注释、无依赖边，人工排查依赖图要靠清单，排障体验差于 Cargo.lock。
   - Git 依赖只认 `https://` + 40 位 commit，私有仓库与 SSH 用户在此切片内无解。
 - **中性 / 后续义务**：
-  - 批准后需同步 `adr/README.md`、`00-index.md`、`07-traceability.md`（FR-29）、`plan/roadmap.md`（T-16 ①）。
+  - 批准后需同步 `adr/README.md`、`index.md`、`traceability.md`（FR-29）、`plan/roadmap.md`（T-16 ①）。
   - 实现顺序建议：①锁文件解析与诊断（纯读，不获取）→ ②spec 语法校验接入清单消费方 → ③摘要计算与比对
     → ④获取（需新 ADR）。
 
@@ -200,8 +200,8 @@ checksum = "sha256:<64 位小写 hex>"
 
 - 需求：FR-29（Package 分发与依赖，目标态）；ADR-0016 D2。
 - 前置：ADR-0018（清单格式与解析边界，Accepted）。
-- 文档：`../06-low-level-design.md`（CLI 与诊断）、`../08-security-privacy.md`（依赖来源与凭据）、
-  `../plan/roadmap.md` T-16 ①、`../07-traceability.md` FR-29 行。
+- 文档：`../low-level-design.md`（CLI 与诊断）、`../security-privacy.md`（依赖来源与凭据）、
+  `../plan/roadmap.md` T-16 ①、`../traceability.md` FR-29 行。
 - 任务：T-16 ① 后续切片（锁解析、spec 校验、摘要、获取）各自开卡。
 
 ## 变更记录

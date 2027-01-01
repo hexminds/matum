@@ -1,10 +1,10 @@
 ---
 title: 内存模型 M3：借用独占性、非逃逸引用/视图、返回借用绑定与全局可变隔离
 adr_id: ADR-0060
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -14,7 +14,7 @@ source_of_truth: false
 
 `Accepted`（2026-12-30 用户批准，L3；按 M3a → M3b → M3c 三个切片逐卡实施；M3b 借用存活期定案采纳**函数内精简版 Polonius 级 CFG/loan 数据流**）
 
-本 ADR 对应 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.2、§2.3、§4 与 [docs/04-tech-selection.md](../04-tech-selection.md) §7.3、§7.4、§7.8 规划的 **切片 M3**，承接已落地的 M1（[ADR-0058](./0058-definite-init-and-errdefer.md) / `TC-0260`）、M2（[ADR-0059](./0059-linear-resources.md) / `TC-0261`）及 L2 前置拆模（`TC-0263`：`compiler/src/sema_mem.mtm`）。
+本 ADR 对应 [docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.2、§2.3、§4 与 [docs/technology-selection.md](../technology-selection.md) §7.3、§7.4、§7.8 规划的 **切片 M3**，承接已落地的 M1（[ADR-0058](./0058-definite-init-and-errdefer.md) / `TC-0260`）、M2（[ADR-0059](./0059-linear-resources.md) / `TC-0261`）及 L2 前置拆模（`TC-0263`：`compiler/src/sema_mem.mtm`）。
 
 **范围边界**：本 ADR **覆盖** B1（非逃逸第二类引用）、G1～G3（全局可变状态 `unsafe` 隔离）、XOR 可变独占检查（含同结构体非重叠字段拆分借用与 `linear` 消费冻结联动）、R1（返回借用隐式绑定输入引用）、以及 V1（内置非逃逸借用视图与存量平滑迁移路径）；**不含** `NonBlockingAllocator`、`Arena-1/2`、`MaybeUninit(T)`、五档原子序、切片边界检查消除与 SSA `noalias` 标记发射（归 M4 / ADR-0029）。
 
@@ -162,7 +162,7 @@ source_of_truth: false
   - 函数内精简版 Polonius 数据流实现量高于词法/NLL-lite（约为 NLL-lite 的 3～5 倍），C11 与 L2 `sema_mem.mtm` 均须维护最小 CFG 节点、`loan`/`subset`/`loan_live_at` 关系表与确定性不动点迭代；
   - M3c 迁移 `Slice`/`Str` → `RawSlice`/`RawStr` 涉及预置库与部分存量测试改动。
 - **中性 / 后续义务**：
-  - 批准后按 M3a → M3b → M3c 逐卡实施，每张卡均须同步 `docs/03-requirements.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md` 与对应 `tests/` 套件，并通过 `python tools/verify.py --bootstrap`。
+  - 批准后按 M3a → M3b → M3c 逐卡实施，每张卡均须同步 `docs/requirements.md`、`docs/low-level-design.md`、`docs/traceability.md` 与对应 `tests/` 套件，并通过 `python tools/verify.py --bootstrap`。
 
 ## 不变量合规检查
 
@@ -178,7 +178,7 @@ source_of_truth: false
 | I-08 | 是 | 本 ADR 初始版本 `0.1`，索引文件同步 `+0.1` |
 | I-09 | 否 | 不涉及生成物作为事实源 |
 | I-10 | 是 | 本 ADR 即为 M3 语言规则变更（L3）的前置决策提案 |
-| I-11 | 是 | 批准并开卡实施时同步 FR 与 `docs/07-traceability.md` |
+| I-11 | 是 | 批准并开卡实施时同步 FR 与 `docs/traceability.md` |
 | I-12 | 否 | 后端代码零改动 |
 
 ## 复审触发条件
@@ -189,6 +189,6 @@ source_of_truth: false
 
 ## 关联
 
-- 规划与选型依据：[docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.2、§2.3、§3.2、§4、[docs/04-tech-selection.md](../04-tech-selection.md) §7.3、§7.4、§7.8
+- 规划与选型依据：[docs/plan/memory-model-plan.md](../plan/memory-model-plan.md) §2.2、§2.3、§3.2、§4、[docs/technology-selection.md](../technology-selection.md) §7.3、§7.4、§7.8
 - 前置 ADR：[ADR-0032](./0032-unsafe-boundary.md)（`unsafe` 边界）、[ADR-0033](./0033-reference-types.md)（引用与 `borrow`/`borrow_mut`）、[ADR-0058](./0058-definite-init-and-errdefer.md)（M1）、[ADR-0059](./0059-linear-resources.md)（M2）
 - 后续切片：M4（`NonBlockingAllocator`、`Arena-1/2`、`MaybeUninit(T)`、五档原子序、边界检查与 SSA `noalias` 衔接，待另开 ADR）

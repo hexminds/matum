@@ -1,10 +1,10 @@
 ---
 title: ADR-0001 文档与治理框架移植自 lucia 项目
 adr_id: ADR-0001
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -18,7 +18,7 @@ Accepted（2026-11-15，funnyddq 指示"按 lucia 的项目架构和文档全面
 
 改造前，本项目文档集中在 `documents/`：
 
-- `design/architecture.md`（1117 行）、`design/keywords.md`（593 行）、`design/design.md`、`design/memory.md`、`design/模块设计.md`；
+- `design/architecture.md`（1117 行）、`design/keywords.md`（593 行）、`design/design.md`、`design/memory.md`、`design/module-design-deprecated.md`；
 - `implementation/*.md` 两份实现说明；
 - 三份**手工维护**的 HTML 副本（`architecture.html`、`keywords.html`、`memory-implementation.html`）。
 
@@ -34,7 +34,7 @@ Accepted（2026-11-15，funnyddq 指示"按 lucia 的项目架构和文档全面
 ## 约束
 
 - 必须保留既有文档路径与内容（历史提交可追溯，`AGENTS.md` 与代码注释里的引用不能失效）。
-- 不得引入 Node/Python 之外的运行生态（`04-tech-selection.md` §5）。
+- 不得引入 Node/Python 之外的运行生态（`technology-selection.md` §5）。
 - 改造必须一次性可验证：改完即能跑门禁，而不是"以后再补"。
 - 不改变编译器行为。
 
@@ -50,7 +50,7 @@ Accepted（2026-11-15，funnyddq 指示"按 lucia 的项目架构和文档全面
 
 采用方案 A，并拆成四条可执行边界：
 
-1. `documents/` 下新增编号文档 `00-index`～`09-operations`（映射见 `00-index.md` §1.0），**不重命名既有文件**（ADR-0012）。
+1. `documents/` 下新增编号文档 `00-index`～`09-operations`（映射见 `index.md` §1.0），**不重命名既有文件**（ADR-0012）。
 2. 一切决策进 `documents/adr/`，`Accepted` 才具备约束力；回溯性 ADR 明确标注"回溯自既有实现"。
 3. 流程外置到 `documents/process/`（10 份），`AGENTS.md` 只做摘要与红线。
 4. 运行时记录进 `.ai/`（任务卡、会话交接、缺陷台账），入库不忽略。
@@ -64,7 +64,7 @@ Accepted（2026-11-15，funnyddq 指示"按 lucia 的项目架构和文档全面
 
 ## 后果
 
-- **正面**：范围、需求、决策、状态、流程各有唯一出处；文档改动自动被门禁校验；新人/AI 会话有明确入口（`AGENTS.md` → `00-index.md` → `plan/status.md` → 最新交接）。
+- **正面**：范围、需求、决策、状态、流程各有唯一出处；文档改动自动被门禁校验；新人/AI 会话有明确入口（`AGENTS.md` → `index.md` → `development-status.md` → 最新交接）。
 - **负面**：受控文档从 7 份增至约 20 份，每次实质修改都要 `+0.1` 并单独提交；文档改动的操作步骤变多（`process/document-versioning.md` §4）。
 - **中性 / 后续义务**：首次改造需一次性回填 12 条 ADR、27 条 FR/8 条 NFR 与追踪矩阵；此后新增需求必须先改需求文档。
 
@@ -75,7 +75,7 @@ Accepted（2026-11-15，funnyddq 指示"按 lucia 的项目架构和文档全面
 | I-07 文档与实现一致 | 是 | 本 ADR 建立强制性一致检查（`check_docs.py`） |
 | I-08 版本锁 | 是 | 由 `doc_version.py` + pre-commit 落地 |
 | I-10 契约变更先有 ADR | 是 | 本 ADR 即为治理框架变更的授权记录 |
-| I-11 需求可追踪 | 是 | 新增 `07-traceability.md` 覆盖 FR/NFR |
+| I-11 需求可追踪 | 是 | 新增 `traceability.md` 覆盖 FR/NFR |
 | 其他（I-01～I-06、I-09、I-12） | 否 | 不涉及编译管线与代码生成 |
 
 ## 复审触发条件
@@ -87,5 +87,5 @@ Accepted（2026-11-15，funnyddq 指示"按 lucia 的项目架构和文档全面
 ## 关联
 
 - 需求：NFR-07
-- 文档：`01-charter.md` §6 §9、`00-index.md`、`process/change-control.md`、`ADR-0010`、`ADR-0012`
+- 文档：`charter.md` §6 §9、`index.md`、`process/change-control.md`、`ADR-0010`、`ADR-0012`
 - 追踪矩阵：NFR-07 行

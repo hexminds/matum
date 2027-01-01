@@ -1,7 +1,7 @@
 ---
 title: Matum 需求规格
 doc_id: REQ
-version: 0.53
+version: 0.54
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -14,7 +14,7 @@ source_of_truth: true
 
 Matum 最初是为了回答一个问题：**一门语言能不能小到一个人能读完、同时又大到能编译自己？** 现有的系统语言要么把语义留在"实现相关"里（整数宽度、溢出、字符串表示），要么大到必须先有成熟工具链才能自举（本身需要编译器/构建系统支持）。
 
-Matum 的取舍是：语义全部写死、编译链路全部自己走、只借外部汇编器与链接器落地。因此需求集中在**语言行为可判定**与**编译链路可验证**两件事上；性能、生态、工具链完备性不在当前范围（非目标见 `01-charter.md` §3.2）。
+Matum 的取舍是：语义全部写死、编译链路全部自己走、只借外部汇编器与链接器落地。因此需求集中在**语言行为可判定**与**编译链路可验证**两件事上；性能、生态、工具链完备性不在当前范围（非目标见 `charter.md` §3.2）。
 
 ## 2. 角色与场景
 
@@ -37,7 +37,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 
 ## 3. 功能需求（FR）
 
-优先级：`M` = 必须有（当前已实现且被测试覆盖）、`S` = 应该有、`C` = 可以有。**状态列不在此维护**，以 `07-traceability.md` 为准。
+优先级：`M` = 必须有（当前已实现且被测试覆盖）、`S` = 应该有、`C` = 可以有。**状态列不在此维护**，以 `traceability.md` 为准。
 
 | ID | 需求 | 优先级 | 验收标准 | 关联 |
 | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | FR-24 | 诊断：编译失败写 stderr，含文件、行号与原因；退出码非 0；成功时退出码 0 | M | 所有 `compile_error` 用例断言 stderr 片段；`--help` 退出码 0 | P-05 |
 | FR-25 | 测试框架与报告：套件自动发现、`meta.json` 中英文名与排序、`results.json` + `report.html`（含 Token/AST/IR 折叠区） | M | `python tools/test.py` 一条命令跑全部套件（加 `--report` 产出报告）；失败时退出码非 0 | ADR-0009 |
 | FR-26 | 命令行接口：`-o`、`-c`、`-S`、`-L/--lib-path`、`--config`、`--verbose`、`--help` | M | 每个选项至少被一个用例或脚本覆盖；`--help` 文案与实现一致 | — |
-| FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `05-high-level-design.md` §3 登记 | I-07 |
+| FR-27 | 规模上限：符号表、字面量池、结构体/枚举注册表按需扩容，无固定条目上限；扩容失败显式终止 | M | `limits/test_many_symbols`、`limits/test_many_literals` 通过；自举前端的固定数组限制在 `high-level-design.md` §3 登记 | I-07 |
 | FR-28 | 16 位 8086 实模式目标（`--target=8086-rom`）：整数子集发射为 16 位汇编，经外部 NASM `-f bin` 产出 flat ROM（无链接步骤）；`f32/f64`、`String`、`new`/`delete` 与 `function` 类型/间接调用在该目标上显式拒绝；堆钩子契约（ADR-0027）不新增 16 位分配器 | S | S1 探针：可启动 ROM 在 Bochs 里留下可比对证据；不支持特性有 `compile_error` 用例，不静默降级；`functions/err_fp_8086` 断言双前端都报错；8086-rom 维持 `new`/`delete`/`String` 显式拒绝 | ADR-0014、ADR-0026、ADR-0027 |
 | FR-29 | 四层代码组织模型（Package / Module / Namespace / Symbol） | C | **当前状态：已实现（T-16 ①–⑤ 切片全部落地，2026-12-30 收口）**：Package 分发与依赖（`TC-0029`～`0036`、`TC-0136`～`0139`、`TC-0141`、`TC-0235`，CLI 归 C11 驱动层）、Module 多源文件/DAG/三层可见性（`TC-0042`/`0043`）、Namespace 分隔符与逻辑层（`TC-0024`～`0028`、`TC-0044`）、三层标准库与分层门禁（`TC-0132`～`0134`）、双前端固定点复验均已交付（`BUG-043` 已于 2026-12-24 随 `TC-0135` 修复） | ADR-0016 |
 | FR-30 | x64 裸机目标（`--target=x64-freestanding`、`--no-runtime`、`--entry <sym>`）与 OS 原语（`#[naked]`、`#[interrupt]`、系统指令内联汇编、volatile 读写内建 `volatile_read`/`volatile_write`、原子操作与内存屏障内建 `atomic_load`/`atomic_store`/`atomic_fetch_add`/`atomic_exchange`/`atomic_compare_exchange`/`memory_barrier`）：不注入宿主运行时胶水；分层裁剪按 ADR-0030 决策 5 只允许 `core`/`alloc`，声明 `std` / `std.*` 的模块显式拒绝；Windows 产出 COFF64，Linux C11 产出 ELF64，均可与外部引导器链接；ADR-0044 增加显式 Win64 COFF 与 Atalanta 静态用户代码，KEX 链接依赖 Tatum 支持；`panic` 内建与 `#[panic_handler]`（ADR-0051）：freestanding 程序使用 `panic` 时必须提供恰好一个 `unsafe function <name>(msg: String): void` 处理器，缺失与重复均报编译期诊断，处理器返回点与调用点由编译器追加终止序列（freestanding 为 `ud2`），8086-rom 显式拒绝 `panic` 与 `#[panic_handler]` | S | `tests/freestanding/` 覆盖 Windows COFF64 与 Linux ELF64 目标生成、宿主胶水边界及 GCC C ABI 互操作；TC-0134 补 `core`/`alloc` 正例与 8 条越层 `compile_error` 负例（断言 `std layer module` 诊断与文件行号，双前端一致）；`tests/x64_os/` 与 `tests/os_primitives/` 覆盖既有 Windows/L2 裸机能力；`panic/` 覆盖 freestanding 缺处理器与重复处理器的 `compile_error` 负例、有处理器时的终止序列汇编断言，以及 8086-rom 对 `panic` / `#[panic_handler]` 的拒绝（双前端） | ADR-0022、ADR-0023、ADR-0024、ADR-0025、ADR-0030、ADR-0040、ADR-0051 |
@@ -87,14 +87,14 @@ Matum 的取舍是：语义全部写死、编译链路全部自己走、只借�
 | NFR-02 | 零第三方运行时依赖：编译器本体只用 C11 与 Win32/POSIX API | `CMakeLists.txt` 无第三方 `find_package`；`src/` 无 vendor 代码 | P-06 |
 | NFR-03 | 跨平台：Windows x64 与 Linux x86_64；Linux C11 后端使用 Tatum 原生语法及 SysV AMD64 ABI，stage0 使用 GCC；Linux L1/L2 自举使用 Tatum 原生语法；macOS x86_64 hosted 目标已立项（ADR-0054，2026-12-27 接受），实施中、未落地前不宣称可用；平台文本语义统一 UTF-8、错误模型统一原语错误枚举（ADR-0055，2026-12-29 接受，按 S1–S4 切片实施中） | Windows 回归；Linux `tests/freestanding/test_linux.py` 覆盖普通目标、freestanding ELF64 与 SysV C 互操作；`tests/bootstrap_linux/test.py` 覆盖自举固定点；macOS 目标当前未实现，验收随 `plan/macos-hosted-target-plan.md` 的 `MAC` 切片补齐；`std.sys` 原语面与编码往返验收随 ADR-0055 切片补齐（S1（上）：`tests/std_sys/`，TC-0211） | ADR-0006、ADR-0040、ADR-0041、ADR-0054、ADR-0055 |
 | NFR-04 | 构建可重复：CMake Debug/Release 均可构建，不依赖机器特化配置 | `python tools/build.py` 与 `python tools/build.py -c release` 均可成功 | ADR-0002 |
-| NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止；自举前端的定长符号表在写入点查容量并报 `error: too many … (limit N)`（上限表见 `06-low-level-design.md` §1.2），`bootstrap/stage1_limit_*` 3 条用例覆盖 `tok_*`/`loc_*`/`glob_*` | P-01 |
+| NFR-05 | 内存与资源：显式分配/释放，无泄漏与重复释放；容量不足显式终止而非静默截断 | 代码审查 + `memory/` 套件；`grow_array` 失败即终止；自举前端的定长符号表在写入点查容量并报 `error: too many … (limit N)`（上限表见 `low-level-design.md` §1.2），`bootstrap/stage1_limit_*` 3 条用例覆盖 `tok_*`/`loc_*`/`glob_*` | P-01 |
 | NFR-06 | 诊断可读：错误信息含行号与原因，中文说明为主，不出现裸数字错误码 | `compile_error` 用例断言文案片段 | P-05 |
 | NFR-07 | 文档与实现一致性：文档描述能力与测试覆盖一致，未实现项显式标注 | `python tools/check_docs.py` 0 error；追踪矩阵无 `—` | I-07 |
-| NFR-08 | 许可合规：Apache-2.0 开源协议（权利人 `Hexminds Technology Co., Ltd.`），无 GPL/LGPL 等强传染性依赖 | 根 `LICENSE` + `NOTICE` + `python tools/check_copyright.py` + 依赖清单审查 | `01-charter.md` §8、ADR-0078 |
+| NFR-08 | 许可合规：Apache-2.0 开源协议（权利人 `Hexminds Technology Co., Ltd.`），无 GPL/LGPL 等强传染性依赖 | 根 `LICENSE` + `NOTICE` + `python tools/check_copyright.py` + 依赖清单审查 | `charter.md` §8、ADR-0078 |
 
 ## 5. 编号规则
 
-- `FR-xx`：功能需求，两位编号，**永不复用**。新增 FR 需同步 `07-traceability.md`，属 L2 变更（需 ADR）。FR-29 由 L3 的 ADR-0016 引入，状态为「目标态/未实现」，优先级 `C`。
+- `FR-xx`：功能需求，两位编号，**永不复用**。新增 FR 需同步 `traceability.md`，属 L2 变更（需 ADR）。FR-29 由 L3 的 ADR-0016 引入，状态为「目标态/未实现」，优先级 `C`。
 - `NFR-xx`：非功能需求，同上。
 - 编号只表达"一条可验收的需求"，不表达优先级；优先级单独列。
 - 一个 FR 可以映射到多个测试套件与多个任务；一条测试用例也可以服务多个 FR，但矩阵必须双向可查（`check_docs.py` 校验 FR 覆盖率）。

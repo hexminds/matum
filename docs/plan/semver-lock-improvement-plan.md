@@ -1,10 +1,10 @@
 ---
 title: SemVer 与 matum.lock 改进计划
 doc_id: PLAN-SEMVER-LOCK
-version: 0.4
+version: 0.5
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -68,7 +68,7 @@ source_of_truth: true
 ## 4. 风险与依赖
 
 - **与 TC-0141（锁写入与 `--locked`/`--frozen`）协调**：SL-04、SL-07、SL-09、SL-11 都涉及 `src/lockfile.c`，若 TC-0141 正在并行改动 `lockfile.c`，应错开或合并在同一提交序列内，避免冲突。
-- **测试基线**：每阶段完成后均须通过 `.\verify.ps1` 全量门禁（C11 + 文档门禁）。自举前端不参与 SemVer/锁求解（ADR-0042 C6）。
+- **测试基线**：每阶段完成后均须通过 `python tools/verify.py` 全量门禁（C11 + 文档门禁）。自举前端不参与 SemVer/锁求解（ADR-0042 C6）。
 
 ---
 

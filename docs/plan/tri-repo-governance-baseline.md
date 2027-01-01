@@ -1,10 +1,10 @@
 ---
 title: 三仓统一架构、开发模式与工程治理基线（tatum / matum / atalanta）
 doc_id: TRI_REPO_GOV
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -173,7 +173,7 @@ T0（`--docs-only`）、T2（`--fast`）、T3（默认全量）三仓命名与�
 | --- | --- | --- | --- | --- |
 | **E1 · Git 提交规范与 `commit-msg` 钩子** | 统一格式 `<type>(<scope>): <ANCHOR> <subject>`（英文，锚点置冒号后首位，无方括号），机器自动拦截 | 新增 `tools/check_commit_msg.py` 与 `.githooks/commit-msg`；同步 `AGENTS.md` §10 提交规范为英文与前置锚点 | 新增同构 `tools/check_commit_msg.py` 与 `.githooks/commit-msg` | 新增同构 `tools/check_commit_msg.py` 与 `.githooks/commit-msg` |
 | **E2 · 代码 SemVer 与 `CHANGELOG.md`** | 明确区分「文档修订锁（`+0.1`）」与「代码 SemVer（`0.x.y` + Tag + `CHANGELOG.md`）」 | `CMakeLists.txt` 补 `project(matumc VERSION 0.1.0 LANGUAGES C)` 并注入 `MATUM_VERSION` 供 `matumc --version` 输出；新增 `CHANGELOG.md`；在 `docs/process/document-versioning.md` 写明双版本区分 | 新增 `CHANGELOG.md`（基于 `0.1.0`）；在 `docs/process/document-versioning.md` 同步双版本区分说明 | 新增 `CHANGELOG.md`（基于 `0.1.0`）；在 `docs/process/document-versioning.md` 同步双版本区分说明 |
-| **E3 · 目录/状态快照/收件箱与探针流程** | 消除 `status.md` 体积爆炸、统一 `.ai/inbox/` 命名与占位、固化「上游修复 → 下游探针」流程 | 拆分 `docs/plan/status.md` 历史至 `docs/plan/development-log.md`（`status.md` 压至 ≤24 KB），`check_context_budget.py` 收紧 `status.md` 上限至 `24 KB` 并在 `pre-commit` 启用 `--boot`；删除 `.ai/inbox/` 2 份已读回执并补 `.gitkeep`；清理根部残留 `.matum_masm_*`/`.build_tmp` 并补 `.gitignore`；在 `docs/process/environment-reproducibility.md` 写入上游探针规范与 `YYYYMMDD-<from>-<topic>.md` 命名 | 在 `docs/process/environment-reproducibility.md` 同步上游探针与 `YYYYMMDD-<from>-<topic>.md` 收件箱命名规范 | 在 `docs/process/environment-reproducibility.md` 同步上游探针与 `YYYYMMDD-<from>-<topic>.md` 收件箱命名规范 |
+| **E3 · 目录/状态快照/收件箱与探针流程** | 消除 `status.md` 体积爆炸、统一 `.ai/inbox/` 命名与占位、固化「上游修复 → 下游探针」流程 | 拆分 `docs/development-status.md` 历史至 `docs/development-log.md`（`status.md` 压至 ≤24 KB），`check_context_budget.py` 收紧 `status.md` 上限至 `24 KB` 并在 `pre-commit` 启用 `--boot`；删除 `.ai/inbox/` 2 份已读回执并补 `.gitkeep`；清理根部残留 `.matum_masm_*`/`.build_tmp` 并补 `.gitignore`；在 `docs/process/environment-reproducibility.md` 写入上游探针规范与 `YYYYMMDD-<from>-<topic>.md` 命名 | 在 `docs/process/environment-reproducibility.md` 同步上游探针与 `YYYYMMDD-<from>-<topic>.md` 收件箱命名规范 | 在 `docs/process/environment-reproducibility.md` 同步上游探针与 `YYYYMMDD-<from>-<topic>.md` 收件箱命名规范 |
 | **E4 · 开源/治理根文件对齐** | 三仓对外根文件一致 | 补齐 `README.zh-Hans.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`SUPPORT.md`（保持简洁且英文/双语与另两仓同构） | 已齐备（仅核对无缺失） | 补齐 `README.zh-Hans.md`（与 `tatum` / `matum` 对齐） |
 
 ### 6.2 执行顺序与每仓可判定验收标准
@@ -182,7 +182,7 @@ T0（`--docs-only`）、T2（`--fast`）、T3（默认全量）三仓命名与�
 
 1. **批次 1（`matum`）**：
    - 新建任务卡 `.ai/task-cards/TC-0166-tri-repo-wave-e-alignment.md`（含五要素设计方案）。
-   - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`matumc --version` 输出含 `0.1.0`；`docs/plan/status.md` ≤ `24 KB` 且 `python tools/check_context_budget.py --boot` 退出码 `0`；`python tools/verify.py` 全绿（`VERIFY OK`）；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
+   - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`matumc --version` 输出含 `0.1.0`；`docs/development-status.md` ≤ `24 KB` 且 `python tools/check_context_budget.py --boot` 退出码 `0`；`python tools/verify.py` 全绿（`VERIFY OK`）；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
 2. **批次 2（`tatum`）**：
    - 新建任务卡 `.ai/task-cards/TC-431-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
    - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`python tools/verify.py --docs-only` 与 `python tools/verify.py --fast` 全绿；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。

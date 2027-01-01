@@ -1,10 +1,10 @@
 ---
 title: ADR-0015 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写
 adr_id: ADR-0015
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -95,6 +95,6 @@ S1/S2 的镜像模型是**单段**：`CS = DS = 0xF000`，代码与全局数据�
 ## 关联
 
 - ADR-0014（新增 8086 目标）——本 ADR 是其「S1 起步范围」在 S3 阶段的第一处扩展。
-- `../06-low-level-design.md` §11（8086 目标契约）
+- `../low-level-design.md` §11（8086 目标契约）
 - `../plan/roadmap.md` T-15
 - `.ai/task-cards/TC-0020-rom8086-s3a-writable-ram.md`

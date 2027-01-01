@@ -1,10 +1,10 @@
 ---
 title: Linux C11 前端支持 x64-freestanding ELF64 目标
 adr_id: ADR-0040
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -89,6 +89,6 @@ Linux C11 后端按 SysV AMD64 规则对当前语言类型做八字节分类：I
 
 - 需求：FR-20、NFR-01、NFR-03
 - 前置 ADR：ADR-0006、ADR-0007、ADR-0022
-- 文档：`01-charter.md` §3.2/§4、`03-requirements.md` §3/§4、`06-low-level-design.md` §7
+- 文档：`charter.md` §3.2/§4、`requirements.md` §3/§4、`low-level-design.md` §7
 - 追踪矩阵：FR-20、NFR-01、NFR-03 行
 - 任务卡：TC-0129（Done；Linux SysV AMD64 ABI 定向验证完成）

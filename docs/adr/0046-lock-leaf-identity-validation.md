@@ -1,10 +1,10 @@
 ---
 title: ADR-0046 matum.lock v1 无清单叶子身份与版本校验口径修订
 adr_id: ADR-0046
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -22,7 +22,7 @@ source_of_truth: false
 **实现进度（TC-0141，2026-12-25，未提交）**：D1–D5 已落地于 `src/lockfile.c` 的 `lockfile_parse`
 与 `lockfile_write`（写/读共用同一取值域判定）；`tests/lockwrite/` 含无清单 `path:` / `git:` 叶子
 写→读 round-trip 与三类非法叶子组合用例。正式 `owner.name` + SemVer 校验未放松，既有 124 条依赖
-用例零改动通过。运行数字见 `docs/plan/status.md`。
+用例零改动通过。运行数字见 `docs/development-status.md`。
 
 ## 背景与问题
 
@@ -145,7 +145,7 @@ ADR-0045 D1 的「闭包的 `id` → `name`」与 D2 的「无清单叶子取 sp
   - 无清单叶子的 `name` 与 `source` 同形（git 仅差 `#<40hex>`），字段冗余沿用 ADR-0045 已登记的负面后果。
 - **中性 / 后续义务**：
   - 实现卡 TC-0141 更新授权白名单，加入本 ADR 与 `src/lockfile.c` 的校验口径修改。
-  - 同步 `docs/adr/README.md`、`docs/00-index.md`、`docs/07-traceability.md` FR-29 行与
+  - 同步 `docs/adr/README.md`、`docs/index.md`、`docs/traceability.md` FR-29 行与
     `docs/plan/risks.md`（记录 v1 值域扩展的互操作风险）。
 
 ## 不变量合规检查
@@ -157,7 +157,7 @@ ADR-0045 D1 的「闭包的 `id` → `name`」与 D2 的「无清单叶子取 sp
 | I-03 语义解析只发生一次 | 否 | 身份与版本只在驱动层解析 |
 | I-05 输出确定性 | 否 | 自举前端不读清单/锁 |
 | I-06 每个特性有测试用例 | 是（需保证） | TC-0141 须为叶子条目写/读 round-trip 与非法叶子组合各配用例 |
-| I-07 文档与实现一致 | 是（需保证） | `06-low-level-design.md` §7 与锁格式同步落地 |
+| I-07 文档与实现一致 | 是（需保证） | `low-level-design.md` §7 与锁格式同步落地 |
 | I-08 受控文档版本锁 | 是 | 本 ADR 0.1；同步文档各 +0.1 |
 | I-10 契约变更先有 Accepted ADR | 是 | 本 ADR 即授权记录 |
 | I-11 FR 可追到设计/ADR/测试 | 是 | FR-29 行随实现落地同步 |
@@ -175,7 +175,7 @@ ADR-0045 D1 的「闭包的 `id` → `name`」与 D2 的「无清单叶子取 sp
 - 不变量：I-06、I-07、I-08、I-10、I-11
 - 前置与互补 ADR：ADR-0018（清单格式）、ADR-0019（锁格式，本 ADR 修订 D2 取值域）、
   ADR-0020（获取边界）、ADR-0042（版本求解）、ADR-0043（递归闭包）、ADR-0045（锁写入）
-- 文档：`../06-low-level-design.md` §7、`../07-traceability.md` FR-29 行、`../plan/risks.md`
+- 文档：`../low-level-design.md` §7、`../traceability.md` FR-29 行、`../plan/risks.md`
 - 任务：TC-0141（实现卡）
 
 ## 变更记录

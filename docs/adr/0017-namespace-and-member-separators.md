@@ -1,10 +1,10 @@
 ---
 title: ADR-0017 分隔符定案：:: 限定命名空间，. 访问成员
 adr_id: ADR-0017
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -76,10 +76,10 @@ ADR-0016 已采纳四层模型，其中 Namespace 是独立于 Module/Package �
 
 ### D5 文档同步（本 ADR 生效时已完成，2026-12-10）
 
-- `02-glossary.md`：「模块别名」条目补 `::` 限定写法与禁用别名（不得称 `.` 为命名空间前缀）；四层模型条目补分隔符归属。
+- `glossary.md`：「模块别名」条目补 `::` 限定写法与禁用别名（不得称 `.` 为命名空间前缀）；四层模型条目补分隔符归属。
 - `design/keywords.md` §6 分隔符表新增 `::`；§3 `import`/成员相关示例按 D1 改写，并标注「目标态，未实现」。
 - `design/architecture.md` §2.3–2.4 的名字解析段补 `::` 规则（标注目标态）。
-- `03-requirements.md` / `07-traceability.md`：新增或细化 FR（若需要）并映射到本 ADR 与 T-16 切片。
+- `requirements.md` / `traceability.md`：新增或细化 FR（若需要）并映射到本 ADR 与 T-16 切片。
 - `plan/roadmap.md`：分隔符迁移登记为 T-16 的子项，标注双前端同步与固定点复验为验收条件。
 
 ## 备选方案

@@ -1,10 +1,10 @@
 ---
 title: 外部依据与参考
 doc_id: SOURCES
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -14,7 +14,7 @@ source_of_truth: false
 
 | # | 资料 | 用途 | 可信度说明 |
 | --- | --- | --- | --- |
-| S-01 | Microsoft x64 calling convention（RCX/RDX/R8/R9、32 字节影子空间、sret） | 调用约定与栈帧布局（`06-low-level-design.md` §3） | 官方文档；本项目按实测汇编核对过参数落位 |
+| S-01 | Microsoft x64 calling convention（RCX/RDX/R8/R9、32 字节影子空间、sret） | 调用约定与栈帧布局（`low-level-design.md` §3） | 官方文档；本项目按实测汇编核对过参数落位 |
 | S-02 | System V AMD64 ABI（RDI/RSI/RDX/RCX/R8/R9） | GAS 后端序言参数读取 | 官方规范；**仅用于序言读取**，`call` 落位仍按 Microsoft 约定（已知限制） |
 | S-03 | Intel / AMD 指令集手册（SSE2、`cvttsd2si`、移位数掩码） | 浮点与整数转换、移位语义 | 官方手册；实现按本机 `ml64` 实测验证 |
 | S-04 | IEEE 754-2019（NaN 比较语义） | 浮点比较与打印 | 标准文本；由 `datatypes/test_float_nan_compare` 用例固化 |

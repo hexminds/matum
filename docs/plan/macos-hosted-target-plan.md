@@ -1,10 +1,10 @@
 ---
 title: macOS 一等宿主目标开发计划（路线 A）
 doc_id: MACOS_HOSTED_PLAN
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-28
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 本文件把 2026-12-27 对 macOS 宿主实测失败的归因与「路线 A：macOS 成为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）」落成可执行计划，供后续逐切片开卡（任务卡编号自 `TC-0183` 起顺延，前置决策为 `ADR-0054`）。
 
-> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁权威出处为 [plan/roadmap.md](./roadmap.md)，平台支持矩阵以 [09-operations.md](../09-operations.md) 与 [01-charter.md](../01-charter.md) 为准，实测数字以 [plan/status.md](./status.md) 为准，缺陷以 [.ai/bug-log.md](../../.ai/bug-log.md) 为准。本文不写会过期的用例通过数。
+> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁权威出处为 [plan/roadmap.md](./roadmap.md)，平台支持矩阵以 [operations.md](../operations.md) 与 [charter.md](../charter.md) 为准，实测数字以 [development-status.md](../development-status.md) 为准，缺陷以 [.ai/bug-log.md](../../.ai/bug-log.md) 为准。本文不写会过期的用例通过数。
 >
 > 本文获批为路线 A 的执行计划；但「macOS 纳入正式支持平台」「新增 Darwin 后端目标/目标文件格式」属于 L2/L3 范围与公开契约变更，**必须先有 `Accepted` 状态的 `ADR-0054` 才能改实现代码**（`I-10`）。
 
@@ -41,7 +41,7 @@ source_of_truth: false
 - 公证 / Developer ID 签名；若本机策略要求代码签名，只做**本机 ad-hoc 签名**（`codesign --force --sign -`）或走 Tatum 能力，不引入凭据。
 - macOS 下的 `x64-freestanding` / UEFI 目标与内核场景（后续另立计划）。
 - 修改 `tatum` / `tatum-link` / `atalanta` 等兄弟仓（只读；缺口按红线 11 在对方 `.ai/inbox/` 下新建交接单）。
-- 不引入任何第三方依赖（`docs/04-tech-selection.md` 约束不变）。
+- 不引入任何第三方依赖（`docs/technology-selection.md` 约束不变）。
 
 ### 1.4 不可违反的约束
 
@@ -107,7 +107,7 @@ source_of_truth: false
 
 | 切片 | 波次 | 级别 | 前置 | 主要改动面 | 验收判据（可判定） |
 | --- | --- | --- | --- | --- | --- |
-| MAC-01 | P0 | L2 | — | `ADR-0054`；`01-charter.md` 平台范围、`09-operations.md` 支持矩阵、`plan/status.md`、`plan/risks.md`、`00-index.md` | ADR-0054 `Accepted`；文档门禁双绿；charter 与 operations 对「macOS 是否支持」不再自相矛盾 |
+| MAC-01 | P0 | L2 | — | `ADR-0054`；`charter.md` 平台范围、`operations.md` 支持矩阵、`development-status.md`、`plan/risks.md`、`index.md` | ADR-0054 `Accepted`；文档门禁双绿；charter 与 operations 对「macOS 是否支持」不再自相矛盾 |
 | MAC-02 | P0 | L0/L1 | — | 测试基线固化脚本/说明（不弱化用例）：本机执行全量并把失败清单按套件归类；建立 Windows 对照基线记录 | 未改任何用例；产出可复现的 macOS 失败清单与 Windows 基线命令说明（写入 `status.md`） |
 | MAC-03 | P1 | L2 | MAC-01 | `tests/scripts/test_runner.py`（宿主能力查询）、套件 `meta.json` 约定 | 宿主能力字段可被套件查询；Windows 全量结果与改前逐条一致；macOS 侧参数不再硬编码 `.exe`/`win64` |
 | MAC-04 | P1 | L2 | MAC-03 | `tests/freestanding/`、`tests/extern_let/`、`tests/x64_os/` 夹具（`TC-0192`） | 三套件按宿主目标断言（Windows 分支保留 COFF64/MASM 断言；macOS 分支断言 Mach-O 魔数 `0xfeedfacf`/节名/符号等价项），三者在 macOS 与 Windows 均全绿 |
@@ -121,7 +121,7 @@ source_of_truth: false
 | MAC-11 | P3 | L2 | MAC-10 | `tools/build.py`、`tools/test.py`、`tools/bootstrap.py`、`tests/compiler_pkg/` 等驱动与夹具对 macOS 后缀/产物名的识别 | `compiler_pkg` 全绿（含 Stage1→Stage2→Stage3 固定点）；`tests/l2_tmp_isolation/`、`tests/bootstrap/` 等 L2 执行类套件在 macOS 全绿 |
 | MAC-12 | P4 | L1 | MAC-04～MAC-11 | 新增本机冒烟用例（Mach-O 产物头校验 + 运行输出/退出码；非 Windows 跳过等价无效） | 冒烟用例在 macOS 与 Windows 均真实运行通过；新行为均有红→绿证据 |
 | MAC-13 | P4 | L1 | MAC-12 | `.github/workflows/ci.yml` 增加 macOS x86_64 job（准备 Ninja/Tatum/构建/全量）；文档同步（`04-tech-selection`、`06-low-level-design`、`09-operations`、`07-traceability`、`plan/status`、`plan/roadmap` 引用） | CI 配置可被解析；文档门禁双绿；所有新增/变更 ID 可追踪、无悬空引用 |
-| MAC-14 | P4 | L1 | MAC-12、MAC-13 | 收口复验与交接记录（`.ai/sessions/`、`plan/status.md` 实测数字） | `python3 tools/verify.py --bootstrap` 在 macOS 输出 `VERIFY OK`；Windows 全量基线不下降；`plan/status.md` 记录两平台实测口径 |
+| MAC-14 | P4 | L1 | MAC-12、MAC-13 | 收口复验与交接记录（`.ai/sessions/`、`development-status.md` 实测数字） | `python3 tools/verify.py --bootstrap` 在 macOS 输出 `VERIFY OK`；Windows 全量基线不下降；`development-status.md` 记录两平台实测口径 |
 
 ### 4.1 依赖关系
 
@@ -156,7 +156,7 @@ flowchart TD
 
 ### P0 立项与基线（先做，不改实现）
 
-1. **MAC-01**：起草并批准 `ADR-0054`，至少冻结：macOS x86_64 hosted 为目标平台；对象格式 `macho64`、可执行由 `tatum-link` 产出；Darwin 系统调用与入口约定；是否新增 `CODEGEN_DARWIN`（或目标描述对象）与 `--target` 拼写；测试宿主能力层口径。同步 `01-charter.md` 范围/Non-goals、`09-operations.md` 支持矩阵与已知坑、`plan/status.md` 与 `plan/risks.md` 的风险条目。
+1. **MAC-01**：起草并批准 `ADR-0054`，至少冻结：macOS x86_64 hosted 为目标平台；对象格式 `macho64`、可执行由 `tatum-link` 产出；Darwin 系统调用与入口约定；是否新增 `CODEGEN_DARWIN`（或目标描述对象）与 `--target` 拼写；测试宿主能力层口径。同步 `charter.md` 范围/Non-goals、`operations.md` 支持矩阵与已知坑、`development-status.md` 与 `plan/risks.md` 的风险条目。
 2. **MAC-02**：固化可复现基线：Windows 侧记录全量通过口径；macOS 侧记录当前失败套件归类（只记录、不改断言），后续每个切片对照不倒退。
 
 ### P1 测试平台化与外围失败（可与 P0/P2 并行）
@@ -181,8 +181,8 @@ flowchart TD
 ### P4 CI、文档与收口
 
 - **MAC-12**：新增 Mach-O 冒烟用例（产物头部 + 运行输出 + 退出码），Windows 同步可用；每条新行为附红→绿证据。
-- **MAC-13**：CI 加 `macos` x86_64 job；按 `docs/process/change-control.md` 同步文档：`04-tech-selection.md`、`06-low-level-design.md`（平台契约/系统调用抽象/入口）、`09-operations.md`（macOS 命令、工具链、已知坑）、`07-traceability.md`（新增/变更行为 ↔ 用例）、`plan/status.md`、`plan/roadmap.md` 索引引用；逐篇按版本规则升版，确保 `check_docs.py` 与 `doc_version.py --check` 双绿。
-- **MAC-14**：macOS 执行 `python3 tools/verify.py --bootstrap` 达 `VERIFY OK`；记录两平台实测口径与仍未验证面（如有）于 `plan/status.md` 与 `.ai/sessions/`。
+- **MAC-13**：CI 加 `macos` x86_64 job；按 `docs/process/change-control.md` 同步文档：`technology-selection.md`、`low-level-design.md`（平台契约/系统调用抽象/入口）、`operations.md`（macOS 命令、工具链、已知坑）、`traceability.md`（新增/变更行为 ↔ 用例）、`development-status.md`、`plan/roadmap.md` 索引引用；逐篇按版本规则升版，确保 `check_docs.py` 与 `doc_version.py --check` 双绿。
+- **MAC-14**：macOS 执行 `python3 tools/verify.py --bootstrap` 达 `VERIFY OK`；记录两平台实测口径与仍未验证面（如有）于 `development-status.md` 与 `.ai/sessions/`。
 
 ---
 
@@ -192,7 +192,7 @@ flowchart TD
 2. macOS：`python3 tools/verify.py --bootstrap` 输出 `VERIFY OK`（文档/协作门禁 + C11 全量 + L2 12 模块固定点 + L2 全量 0 Failed 复验）。
 3. macOS：`HelloWorld` 与至少一个多模块/文件 I/O 用例编出 Mach-O 并在本机运行得到预期 stdout 与退出码（冒烟用例固化）。
 4. Windows：全量基线不下降；Linux 平台路径构建与抽样行为不回归（至少编译通过 + 关键套件可运行）。
-5. 文档：`check_docs.py` 与 `doc_version.py --check` 双绿；全部新 ID/切片/风险可追踪；`plan/status.md` 记录实测。
+5. 文档：`check_docs.py` 与 `doc_version.py --check` 双绿；全部新 ID/切片/风险可追踪；`development-status.md` 记录实测。
 
 ---
 
@@ -214,6 +214,6 @@ flowchart TD
 
 ## 8. 登记与维护
 
-- 本文件由 `docs/00-index.md` §3.2 登记；新增/调整切片须同步本表与 `plan/status.md`。
-- 本文为计划文档，不承载实测运行数字；数字只写入 `plan/status.md`。
+- 本文件由 `docs/index.md` §3.2 登记；新增/调整切片须同步本表与 `development-status.md`。
+- 本文为计划文档，不承载实测运行数字；数字只写入 `development-status.md`。
 - 状态机按 `docs/process/document-versioning.md`：正文实质修改 `version` +0.1 并更新 `last_reviewed`。

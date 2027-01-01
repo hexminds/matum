@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理、访问与分配模型演进计划与可行性评估
 doc_id: PLAN-MEMORY-MODEL
-version: 0.5
+version: 0.6
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -17,7 +17,7 @@ source_of_truth: false
 3. 结合 Matum 双前端代码实践（`src/ir/irgen.c`、`compiler/src/codegen_x64.mtm`）的四维可行性评估与三大工程暗礁；
 4. 分阶段 ADR 与实施切片路线图（M1～M4），以及前置 `ADR-0058` 衔接说明。
 
-> **状态声明（P-04 / I-07 / I-10）**：本文属**规划与评估文档（`Draft`）**，所载内存模型为目标态规划，**当前尚未实现**，不得视为既有语言能力。各切片开工前须按 `AGENTS.md` §6 另开正式 L2/L3 ADR 并获批准。选型结论同步登记于 [04-tech-selection.md](../04-tech-selection.md) §2 与 §7。
+> **状态声明（P-04 / I-07 / I-10）**：本文属**规划与评估文档（`Draft`）**，所载内存模型为目标态规划，**当前尚未实现**，不得视为既有语言能力。各切片开工前须按 `AGENTS.md` §6 另开正式 L2/L3 ADR 并获批准。选型结论同步登记于 [technology-selection.md](../technology-selection.md) §2 与 §7。
 
 ---
 
@@ -268,7 +268,7 @@ on_irq(blocking_heap);  // ✗ 编译报错：type 'BlockingHeap' does not imple
 
 ## 5. 关联文档
 
-- 选型结论权威登记：[docs/04-tech-selection.md](../04-tech-selection.md) §2、§7
+- 选型结论权威登记：[docs/technology-selection.md](../technology-selection.md) §2、§7
 - 前置切片 M1 提案：[docs/adr/0058-definite-init-and-errdefer.md](../adr/0058-definite-init-and-errdefer.md)（`Proposed`）
 - 既有基线 ADR：ADR-0024（`volatile`）、ADR-0025（原子）、ADR-0029（Block-Argument SSA）、ADR-0032（`unsafe`）、ADR-0033（引用）、ADR-0034/0035（`Allocator`）、ADR-0039（`?` 与 `defer`）、ADR-0051（`panic`）、ADR-0057（`TypeTable`）
 - 规划会话留痕：`.ai/sessions/SESSION-20261230-01.md`

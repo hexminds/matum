@@ -1,16 +1,16 @@
 ---
 title: Matum 测试驱动开发规范
 doc_id: TDD-POLICY
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
 # 测试驱动开发规范（TDD Policy）
 
-**权威依据**：`01-charter.md` I-06、ADR-0009、`03-requirements.md` FR-25。本文件是"测试何时写、怎么断言、何时跑"的唯一出处。
+**权威依据**：`charter.md` I-06、ADR-0009、`requirements.md` FR-25。本文件是"测试何时写、怎么断言、何时跑"的唯一出处。
 
 ## 1. 三条硬规则
 
@@ -44,7 +44,7 @@ python tools/verify.py                # 文档门禁 + 构建 + 全量测试
 | --- | --- | --- |
 | `run` | 退出码 + stdout 精确匹配 | 手工推导（纸笔/规范），不得用被测编译器输出反填 |
 | `run_input` | 同上，另加 stdin 喂入 | 同上 |
-| `compile_error` | 退出码非 0 + stderr 含指定片段 | 规范中的诊断要求（`06-low-level-design.md` §6） |
+| `compile_error` | 退出码非 0 + stderr 含指定片段 | 规范中的诊断要求（`low-level-design.md` §6） |
 
 规则：
 

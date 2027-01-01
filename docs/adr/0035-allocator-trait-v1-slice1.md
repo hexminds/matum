@@ -1,10 +1,10 @@
 ---
 title: 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派
 adr_id: ADR-0035
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-22
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -125,7 +125,7 @@ source_of_truth: false
   - 错误码暂用 `i32` 占位，调用方需自行判 `ok`/`error`，推广前 ergonomics 差。
   - 动态擦除仍被推迟，跨模块通用容器接口无法统一（ADR-0034 已登记的负向后果）。
 - **中性 / 后续义务**：
-  - 本 ADR `Accepted` 后须同步 FR-33 追踪矩阵行状态、`05`/`06` 设计文档的 trait 语法与诊断条目、`02-glossary.md` 术语。
+  - 本 ADR `Accepted` 后须同步 FR-33 追踪矩阵行状态、`05`/`06` 设计文档的 trait 语法与诊断条目、`glossary.md` 术语。
   - 独立 ADR：`Result(T,E)` 推广、借用检查器、`Box(T,A)` 自动 Drop、`AllocFlags.Atomic` 静态检查、动态擦除复审。
   - 任务卡：本刀实施卡（TC-0116）及后续切片（TC-0122、TC-0125），含正例/负例/双前端/固定点验收。
 
@@ -157,7 +157,7 @@ source_of_truth: false
 ## 关联
 
 - 需求：FR-33（显式分配器契约，目标态）、FR-13（函数重载与调用约定）、FR-31（单态化泛型）
-- 文档：`05-high-level-design.md` §3、`06-low-level-design.md` §4/§5/§6、`02-glossary.md` §1
+- 文档：`high-level-design.md` §3、`low-level-design.md` §4/§5/§6、`glossary.md` §1
 - ADR：ADR-0026（函数指针，已落地）、ADR-0027（堆钩子，Superseded）、ADR-0028（单态化泛型，语法基线）、ADR-0030（三层 stdlib）、ADR-0032（unsafe 边界）、ADR-0034（本刀的上位契约）
-- 追踪矩阵：`07-traceability.md` FR-33 行（本刀落地后由"缺口"转"部分/已覆盖"）
+- 追踪矩阵：`traceability.md` FR-33 行（本刀落地后由"缺口"转"部分/已覆盖"）
 - 任务卡：TC-0116（拟，本 ADR 批准后建）

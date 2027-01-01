@@ -1,10 +1,10 @@
 ---
 title: 内存模型 M4c：五档原子内存序与切片边界检查 / get_unchecked
 adr_id: ADR-0063
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -159,7 +159,7 @@ source_of_truth: false
   - 在 M4d SSA 值域分析落地前，非编译期已知的数组/切片访问增加一次无符号比较与分支指令（极热路径需用 `unsafe { get_unchecked(...) }`）；
   - 双前端 `irgen.c` 与 `codegen_x64.mtm` 需同步更新原子派发与数组索引降级，重验 L2 13 模块固定点。
 - **中性 / 后续义务**：
-  - 本 ADR 已批准为 `Accepted`，按 `M4c-1`（原子序）→ `M4c-2`（边界检查 + `get_unchecked`）开实施卡（L3），同步更新 `docs/03-requirements.md`、`docs/06-low-level-design.md`、`docs/07-traceability.md`，收口必跑 `python tools/verify.py --bootstrap`。
+  - 本 ADR 已批准为 `Accepted`，按 `M4c-1`（原子序）→ `M4c-2`（边界检查 + `get_unchecked`）开实施卡（L3），同步更新 `docs/requirements.md`、`docs/low-level-design.md`、`docs/traceability.md`，收口必跑 `python tools/verify.py --bootstrap`。
 
 ## 不变量合规检查
 

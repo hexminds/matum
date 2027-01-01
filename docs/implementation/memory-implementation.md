@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理实现说明
 doc_id: IMPL-MEMORY
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -197,9 +197,9 @@ export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): 
 
 运行方式：
 
-```powershell
-.\test.ps1 -Category memory -NoReport   # 单跑本类别
-.\test.ps1 -NoReport                    # 全量回归（数字以 verify.ps1 实跑为准）
+```sh
+python tools/test.py -c memory          # 单跑本类别
+python tools/test.py                    # 全量回归（数字以 verify.py 实跑为准）
 ```
 
 ## 9. 后续方向（未决）

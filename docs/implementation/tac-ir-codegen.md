@@ -1,10 +1,10 @@
 ---
 title: TAC 中间表示与 x64 代码生成实现说明
 doc_id: IMPL-TAC-IR
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -161,7 +161,7 @@ matumc --tokens --ast --ir -S -c out.asm program.mtm
 
 - `docs/design/architecture.md`：重写 §7.0（三层结构与 IR 指令集）、更新 §2.1 目录树、§2.2 编译管线、§4.1.4 上下文结构、附录 A 文件索引。
 - `docs/design/architecture.html`：同步上述 §2.1、§2.2、§7.0 与附录 A。
-- `docs/design/模块设计.md`：本次变更不涉及模块系统与语言语义契约，无需修改。
+- `docs/design/module-design-deprecated.md`：本次变更不涉及模块系统与语言语义契约，无需修改。
 - 本文档：实现说明 + 测试报告 + 变更记录。
 
 ## 7. 风险与后续事项

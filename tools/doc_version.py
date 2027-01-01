@@ -12,7 +12,7 @@
 
 用法：
   python tools/doc_version.py --check
-  python tools/doc_version.py --bump docs/03-requirements.md [更多文件...]
+  python tools/doc_version.py --bump docs/requirements.md [更多文件...]
 """
 
 from __future__ import annotations
@@ -55,7 +55,9 @@ def _renames() -> dict[str, str]:
     global _rename_map
     if _rename_map is None:
         _rename_map = {}
-        code, out = git("-c", "core.quotepath=false", "diff", "--name-status", "-M", "HEAD", "--")
+        # Mass link updates during a rename can drop byte similarity below git's
+        # default 50% (e.g., 07-traceability.md -> traceability.md at 21%).
+        code, out = git("-c", "core.quotepath=false", "diff", "--name-status", "-M20", "HEAD", "--")
         if code == 0:
             for line in out.splitlines():
                 parts = line.split("\t")

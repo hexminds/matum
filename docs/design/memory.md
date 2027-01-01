@@ -1,10 +1,10 @@
 ---
 title: Matum 内存管理设计（内核类型与函数）
 doc_id: DESIGN-MEMORY
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -245,65 +245,6 @@ C 原型把 `Allocator` 定义为“函数指针结构体”。Matum **没有函
 - 是否需要 `Vec` 之外的容器（如 `Map`）？不属于内存基础，另行设计。
 - prelude 是否改为按需 `import`，以减小每个程序的编译体积？
 
-## 10. 实现说明（2026-10-28，2026-10-29 同步更新）
+## 10. 实现说明
 
-已按 §8 落地（L1/L3/L5/L4，未建 `Allocator`），代码位置：`src/lib/memory.mtm`、`src/lib/alloc_heap.mtm`（L1 堆原语，TC-0133 拆出）、`src/lib/buffer.mtm`、`tests/memory/`。API 与使用约定详见 [../implementation/memory-implementation.md](../implementation/memory-implementation.md)。实现过程中确认了以下编译器现状与设计取舍：
-
-1. **struct 按值传参 / 返回已由编译器支持**（sret 隐藏指针，见 [architecture.md](architecture.md) §7.1.1）。视图仍不以返回值传递，统一改用 pointer 出参，如 `as_slice(out: pointer(Slice)): void`、`as_str(out: pointer(Str)): void`，避免逐次调用复制整块结构体。
-2. **pointer-to-struct 形参现已记录 struct 类型名**，可直接字段访问。库内保留 `let o: pointer(Slice) = out;` 的局部拷贝写法，语义不变。
-3. **`realloc` 采用 C 两参数签名**：设计原拟 `realloc(p, old_size, new_size)` 包装，但 extern 与用户函数同名重载在 MASM 下会被同样 mangle（`matum_fn_realloc__ovN`）导致链接失败。故直接暴露 `extern function realloc(p: pointer(byte), new_size: usize): pointer(byte);`；`old_size` 本就只服务于已否决的 `Allocator`，放弃无损失。
-4. **usize 算术为 64 位无符号**：`usize` 与 `u64` 一样按 64 位无符号执行算术、比较与右移，溢出按 2^64 回绕；`usize_add_overflow` / `usize_mul_overflow` 即按此判定。`reserve` 中的 `needed >= 2147483647` 是 **库层容量策略**（上限 2^31），不是 codegen 限制。
-5. **位运算与进制字面量已支持**：`&` / `|` / `^` / `~` 与 `0x` / `0o` / `0b` 字面量、数字分隔符 `_` 均已实现。`utf8_validate` 中的续字节判断仍写作范围比较 `b >= 128 && b < 192`，仅为可读性，等价于 `(b & 0xC0) == 0x80`。
-6. **无 `true` / `false` 字面量**：bool 以 `1` / `0` 表达。
-
-§7.1–7.3 语义已按文档结论固定：`init` / `deinit` 显式配对、`clone()` 深拷贝 + 禁止按值拷贝拥有型容器（约定）、`reserve` / `append` 失败不改变原状态。以上均已写入 `buffer.mtm` 头注释并由 `tests/memory/` 用例覆盖（全量回归 96/96 通过）。
-
----
-
-## 11. core.memory 零堆 UTF-8 原语（TC-0152）
-
-```matum
-export unsafe function utf8_validate(p: pointer(byte), n: usize,
-                       error_offset: pointer(usize)): Result(usize, StringError)
-export function is_valid_scalar(cp: u32): bool
-export function utf8_char_len(cp: u32): usize
-export unsafe function utf8_encode_rune(cp: u32, out: pointer(byte), cap: usize): Result(usize, StringError)
-export unsafe function is_char_boundary(s: Str, idx: usize): bool
-export unsafe function utf8_decode_next(s: Str, pos: pointer(usize)): Result(u32, StringError)
-export unsafe function utf8_decode_lossy_next(s: Str, pos: pointer(usize)): u32
-export unsafe function str_len_chars(s: Str): usize
-export unsafe function str_eq(a: Str, b: Str): bool
-export unsafe function str_starts_with(s: Str, prefix: Str): bool
-export unsafe function str_ends_with(s: Str, suffix: Str): bool
-export unsafe function str_find_byte(s: Str, b: byte, from: usize): isize
-export unsafe function str_find_str(s: Str, needle: Str, from: usize): isize
-export unsafe function str_slice_checked(s: Str, start: usize, end: usize): Result(Str, StringError)
-```
-
-严格 UTF-8 校验（移植自 `docs/reference/string_design/sys_string.c`）：拒绝续字节作起始、过长编码、UTF-16 代理区、U+10FFFF 以上。失败时经 `error_offset` 写出出错字节下标（可为 null）。解码/编码/有损替换（`U+FFFD`，按 maximal subpart 消费 1～3 字节）与字节检索均只用标量返回，零堆分配；读 `Str.ptr` 的原语按 ADR-0032 标 `unsafe`。
-
-`str_slice_checked(s, start, end)`（TC-0154 / 计划 T1b）返回借用切片 `s[start..end)`：要求 `start <= end <= s.length`（否则 `OUT_OF_BOUNDS`），且 `start`/`end` 均为 `is_char_boundary`（否则 `INVALID_UTF8`，禁止在多字节字符中间切分）；视图 `length != 0` 而 `ptr == null` 报 `INVALID_ARGUMENT`。成功时 `Ok(Str{ptr: s.ptr + start, length: end - start})`，零堆分配；`Result(Str, StringError)` 的聚合负载由 ADR-0048 / TC-0153 支持。
-
----
-
-## 12. C 字符串（`CStr` / `CString`）双向兼容（TC-0155 / 计划 T2）
-
-`core.memory`（零堆、`unsafe` 读指针）提供 `CStr` 双向转换原语：
-
-```matum
-export unsafe function cstr_from_ptr(p: pointer(immut byte)): CStr
-export unsafe function cstr_len(cs: CStr): usize
-export unsafe function cstr_to_bytes(cs: CStr): Slice
-export unsafe function cstr_from_bytes_with_nul(b: Slice): Result(CStr, StringError)
-export unsafe function cstr_to_str(cs: CStr): Result(Str, StringError)
-export unsafe function cstr_to_str_lossy(cs: CStr, out: pointer(byte), cap: usize): Result(Str, StringError)
-export unsafe function cstr_to_str_unchecked(cs: CStr): Str
-export unsafe function str_to_cstr_buf(s: Str, out: pointer(byte), cap: usize): Result(CStr, StringError)
-```
-
-- `CStr` 借用 NUL 结尾字节串，**不保证 UTF-8**；`Str` 与 `CStr` 在类型系统里不隐式互转，所有转换经上表 API。
-- `cstr_from_bytes_with_nul`：空切片 / `data == null` / 末字节非 `\0` → `INVALID_ARGUMENT`；终止符前出现 `\0` → `EMBEDDED_NUL`。
-- `cstr_to_str` 走严格 `utf8_validate`，非法 → `INVALID_UTF8`；`cstr_to_str_unchecked` 仅限已知合法常量热路径（按 ADR-0032 标 `unsafe`）。
-- `cstr_to_str_lossy` 按 `utf8_decode_lossy_next` 的 maximal subpart 规则把非法序列替换为 `U+FFFD` 写入调用方缓冲（`out == null` → `INVALID_ARGUMENT`，容量不足 → `OUT_OF_BOUNDS`），全程零堆。
-- `str_to_cstr_buf` 检查内嵌 `\0`（`EMBEDDED_NUL`）、`out == null`（`INVALID_ARGUMENT`）、`s.length + 1` 溢出（`OVERFLOW`）与容量不足（`OUT_OF_BOUNDS`，失败不写 `out`），成功拷贝并补 `\0`。
-- 拥有型 `CString` 落在预置模块 `src/lib/buffer.mtm`（`module alloc.buffer`，与 `StrBuf` 同层），`data[length]` 恒为 `\0`，提供 `cstring_from_str(s)`（内嵌 `\0` → `EMBEDDED_NUL`，分配失败 → `OUT_OF_MEMORY`）、`cstring_free(cs)` 与零堆借用视图 `cstring_as_cstr(cs)`；实现用 `alloc`/`dealloc` 堆钩子（与 `StrBuf`/`ByteBuffer`/`Vec` 一致），未采用 `Allocator` 显式分配器参数；当时因 BUG-056（C11 非预置模块结构体作泛型类型实参受限）放在预置模块，BUG-056 已由 TC-0156 修复，`CString` 暂保持现状，迁回 `alloc.mtm` 显式分配器版本留待后续评估。
+> 原 §10（实现说明）、§11（`core.memory` 零堆 UTF-8 原语）与 §12（`CStr` / `CString` 双向兼容实现）均为已落地实现细节，已统一收口至配套实现文档 [`docs/implementation/memory-implementation.md`](../implementation/memory-implementation.md)（避免与设计文档重复维护）。

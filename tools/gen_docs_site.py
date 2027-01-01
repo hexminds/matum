@@ -282,7 +282,7 @@ def page(title: str, rel: str, body: str, meta: dict[str, str]) -> str:
 <style>{CSS}</style>
 </head>
 <body>
-<nav class="crumb"><a href="{back}index.html">← 文档索引</a> · <a href="{back}../00-index.html">00-index</a></nav>
+<nav class="crumb"><a href="{back}site-map.html">← 全部文档</a> · <a href="{back}index.html">文档索引</a></nav>
 {banner}
 {body}
 {foot}
@@ -342,7 +342,11 @@ def render_pages() -> dict[str, str]:
         if out_rel.startswith("docs/"):
             out_rel = out_rel[len("docs/") :]
         pages[out_rel] = page(title, out_rel, fix_links(body, rel), meta)
-    pages["index.html"] = build_index(rendered)
+    index_html = build_index(rendered)
+    if "index.html" in pages:
+        pages["site-map.html"] = index_html
+    else:
+        pages["index.html"] = index_html
     return pages
 
 

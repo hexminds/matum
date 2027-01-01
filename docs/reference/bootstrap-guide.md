@@ -1,10 +1,10 @@
 ---
 title: Matum 自举指南
 doc_id: REF-BOOTSTRAP
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -20,7 +20,7 @@ source_of_truth: false
 
 ## 1. 前置环境准备
 
-请先确认已安装以下工具链（版本要求见 `docs/04-tech-selection.md` 与 `docs/09-operations.md`）：
+请先确认已安装以下工具链（版本要求见 `docs/technology-selection.md` 与 `docs/operations.md`）：
 
 - **Visual Studio / MSVC（x64）** 与 **Windows SDK**（提供 `cl`、`ml64`、`link`、`kernel32.lib`）
 - **CMake** 与 **Ninja**

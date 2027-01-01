@@ -30,8 +30,8 @@ KB = 1024
 RULES: tuple[tuple[str, int, str, str | None], ...] = (
     ("AGENTS.md", 24 * KB, "AI 协作契约（每次会话注入）", None),
     (".ai/STATUS.md", 6 * KB, "自动状态看板（会话启动必读，由 gen_ai_index.py 生成）", None),
-    ("docs/00-index.md", 24 * KB, "文档总索引（按需查）", None),
-    ("docs/plan/status.md", 24 * KB, "里程碑状态快照（按需查，大阶段切换时更新）", None),
+    ("docs/index.md", 24 * KB, "文档总索引（按需查）", None),
+    ("docs/development-status.md", 24 * KB, "里程碑状态快照（按需查，大阶段切换时更新）", None),
     (".ai/sessions/SESSION-*.md", 8 * KB, "单份会话交接", "2026-12-27"),
     (".ai/task-cards/TC-*.md", 24 * KB, "单张任务卡", "2026-12-27"),
 )
@@ -128,7 +128,7 @@ def boot_files(root: Path) -> list[tuple[str, Path]]:
     else:
         status = root / "docs" / "plan" / "status.md"
         if status.is_file():
-            items.append(("docs/plan/status.md（当前状态快照）", status))
+            items.append(("docs/development-status.md（当前状态快照）", status))
     sessions = root / ".ai" / "sessions"
     if sessions.is_dir():
         names = sorted((p for p in sessions.glob("SESSION-*.md")), key=lambda p: p.name, reverse=True)

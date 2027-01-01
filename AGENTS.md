@@ -1,10 +1,10 @@
 ---
 title: matum 开发协议（AI 与人类协作者入口）
 doc_id: AGENTS
-version: 0.23
+version: 0.24
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -23,14 +23,14 @@ source_of_truth: true
 
 1. **不伪造结果**。未执行的测试不许说「已通过」；没看到的数字不许写进文档；失败要原样报出命令和报错。
 2. **不削弱测试**。不许为了变绿删用例、放宽断言、跳过套件、注释掉校验。测试是契约，不是障碍。
-3. **不改不变量**。`docs/01-charter.md` 的 I-01～I-12 是架构宪法。要动其中任何一条，必须先有 Accepted 状态的 ADR，否则停手问人。
+3. **不改不变量**。`docs/charter.md` 的 I-01～I-12 是架构宪法。要动其中任何一条，必须先有 Accepted 状态的 ADR，否则停手问人。
 4. **不扩大范围**。只做任务卡（`.ai/task-cards/`）写明的改动。顺手发现的问题记账（`.ai/bug-log.md`），不当场改。
 5. **不越级升版**。受控文档正文改动必须 `version` +0.1 且与本次提交同批；一次提交不许连升两级；只改正文不升版 = 门禁失败。
 6. **不让 IR 泄漏方言**。`src/ir/` 只产平台无关三地址码，出现 `rax` / `xmm0` / `dword ptr` / `.intel_syntax` 等即架构破损。`tools/check_docs.py` 会扫。
 7. **不跳过门禁**。不用 `--no-verify`，不手改 `results.json`，不绕过 `tools/verify.py`。门禁报错就修根因。
 8. **不按进程名杀进程**。停自己启动的东西用 PID / 任务 id，禁止 `taskkill /IM`、`pkill -f` 这类批量终止（会误杀用户正在用的程序）。
 9. **不在未授权时提交**。`git commit` / `git push` / 建分支 / 建仓库，动手前必须有用户的明确许可。默认只改工作区。
-10. **不留悬空引用**。新增文档要登记进 `docs/00-index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
+10. **不留悬空引用**。新增文档要登记进 `docs/index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
 11. **不改它库，跨仓需求走交接单**。本仓之外的一切仓（`platform`、`website`、`identity`、`lucia`、`fourpillars`、`admin`、`tatum` 等）对本会话**只读**：可读文件、可跑只读命令，**不得**编辑、新建、删除、改名，也不得 `git add` / `git commit` 把它们卷进提交。**唯一例外：允许在对方 `.ai/inbox/` 下新建交接单**（用户 2026-12-15 明确许可，替代原 `.workbuddy/inbox/`），约束是只增不删、不改对方已有文件、不动该目录之外任何路径。交接单内容按「事实 → 依据（路径/行号/提交号）→ 请求事项 → 验收建议 → 回执方式」五段写；对方处理完删除来单。并发场景（同一仓另一条工作线）同样适用：先发 inbox，不要伸手改。
 
 ---
@@ -55,7 +55,7 @@ source_of_truth: true
 
 对应 `docs/process/definition-of-ready.md`，L0/L1 可裁剪，L2/L3 必须全过。
 
-1. **读上下文**：`docs/00-index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
+1. **读上下文**：`docs/index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
 2. **定级别**：按 §6 判定 L0/L1/L2/L3。判不准就按高一级处理。
 3. **拿任务卡与设计前置**：黄区及以上（含 L2/L3）必须先有 `.ai/task-cards/TC-XXXX-*.md` 且**在写实现代码前写清五要素设计方案**（改动点与文件、技术取向、兼容性与影响面、至少一条被否决方案及理由、验证方式与期望值来源），缺一项即视为没有方案，不得写实现代码（模板见 `docs/process/task-card.md`）。
 4. **列影响面**：要改的源文件、测试文件、文档文件；要新增/失效的 ID。
@@ -69,7 +69,7 @@ source_of_truth: true
 
 - 先复述需求再动手：一句话说清「谁、在什么场景、要什么行为、怎么算完成」。
 - 边界条件显式列举：空输入、超长输入、非法字节、缺文件、权限不足、平台差异（MSVC / GAS）。
-- 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `docs/03-requirements.md` 与 `docs/07-traceability.md`。
+- 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `docs/requirements.md` 与 `docs/traceability.md`。
 - 不改需求范围。用户说的是 A，实现 B 就是错，哪怕 B 更好——把 B 写进建议里。
 - 需求与不变量冲突时，冲突本身就是结论：停下来说明「这条需求要求破坏 I-xx」，让人决策。
 - **1.0 前不保兼容**：正式版 1.0 发布前，处于开发态，不考虑历史兼容性与实现过程中的特性一致性维护。
@@ -85,10 +85,10 @@ source_of_truth: true
 - **确定性**：同样的输入必须产出逐字节相同的输出。禁止依赖哈希遍历顺序、时间戳、绝对路径、未初始化内存。
 - **内存**：`String` 是 `{ptr, len}` 胖指针，不是 C 字符串。分配失败必须走诊断路径，不许静默返回 NULL 继续跑。
 - **错误处理**：编译错误走统一诊断出口（带文件、行列、错误码），不许 `printf` 到 stdout 混进产物通道（自举走 stdin/stdout，stdout 只放产物）。
-- **不引入依赖**：新依赖需要 `docs/04-tech-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
+- **不引入依赖**：新依赖需要 `docs/technology-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
 - **不做无关重构**：看见烂代码先记账。除非任务卡明确包含，否则不碰。
 - **保持可编译**：每个逻辑改动点后至少编译一次。不要攒一大坨再编译。
-- **L2 自举前端额外护栏**（BUG-043 / TC-0135，契约见 `docs/06-low-level-design.md` §12）：
+- **L2 自举前端额外护栏**（BUG-043 / TC-0135，契约见 `docs/low-level-design.md` §12）：
   - 写入全局状态（如 `diag`）的字节切片必须值拷贝，禁止保存 `cg.src` 等临时源缓冲指针；
   - 往共享表新增枚举值/标志位（如 `sym_kind`）必须全仓 `grep` 全部读取点并显式过滤；
   - 跨模块合并的模板表禁止裸按名字返回首个命中，查找须带可见性谓词；
@@ -141,18 +141,18 @@ source_of_truth: true
 
 | 想知道 | 唯一来源 |
 | --- | --- |
-| 文档总目录、该读哪几篇 | `docs/00-index.md` |
-| 项目是什么、不做什么、不变量、原则 | `docs/01-charter.md` |
-| 某个术语的准确定义 | `docs/02-glossary.md` |
-| 有哪些功能需求 / 非功能需求 | `docs/03-requirements.md` |
-| 为什么用这个工具链/依赖版本 | `docs/04-tech-selection.md` |
-| 分层、模块边界、数据流、双前端关系 | `docs/05-high-level-design.md` |
-| 阶段契约、IR 契约、调用约定、类型布局、命名、诊断、CLI | `docs/06-low-level-design.md` |
-| 需求 ↔ 设计 ↔ 测试的对应关系 | `docs/07-traceability.md` |
-| 安全边界、已知风险面 | `docs/08-security-privacy.md` |
-| 环境怎么配、命令怎么跑、踩过哪些坑 | `docs/09-operations.md` |
+| 文档总目录、该读哪几篇 | `docs/index.md` |
+| 项目是什么、不做什么、不变量、原则 | `docs/charter.md` |
+| 某个术语的准确定义 | `docs/glossary.md` |
+| 有哪些功能需求 / 非功能需求 | `docs/requirements.md` |
+| 为什么用这个工具链/依赖版本 | `docs/technology-selection.md` |
+| 分层、模块边界、数据流、双前端关系 | `docs/high-level-design.md` |
+| 阶段契约、IR 契约、调用约定、类型布局、命名、诊断、CLI | `docs/low-level-design.md` |
+| 需求 ↔ 设计 ↔ 测试的对应关系 | `docs/traceability.md` |
+| 安全边界、已知风险面 | `docs/security-privacy.md` |
+| 环境怎么配、命令怎么跑、踩过哪些坑 | `docs/operations.md` |
 | 某个架构决策为什么这么定 | `docs/adr/README.md` + 对应 ADR |
-| 接下来做什么、做到哪了 | `docs/plan/roadmap.md`、`docs/plan/status.md` |
+| 接下来做什么、做到哪了 | `docs/plan/roadmap.md`、`docs/development-status.md` |
 | 有哪些风险、缓解到哪一步 | `docs/plan/risks.md` |
 | 流程怎么走（工作流/门禁/分层测试/交接…） | `docs/process/dev-test-playbook.md`、`docs/process/*.md` |
 | 本次任务的授权边界与五要素方案 | `.ai/task-cards/TC-XXXX-*.md`（索引 `.ai/task-cards/INDEX.md`） |
@@ -176,7 +176,7 @@ python tools/setup_hooks.py
 python tools/doctor.py
 ```
 
-要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python ≥ 3.10（本机实测 Win 3.13 / macOS 3.10.0；各平台编译环境最低版本详见 `docs/process/build-environment-requirements.md`）。版本表与坑见 `docs/09-operations.md`。
+要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python ≥ 3.10（本机实测 Win 3.13 / macOS 3.10.0；各平台编译环境最低版本详见 `docs/process/build-environment-requirements.md`）。版本表与坑见 `docs/operations.md`。
 
 ### 8.2 构建与自举
 
@@ -262,15 +262,15 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 规则：
 - 正文实质改动 → `version` +0.1，且与改动**同一次提交**。禁止连升两级。
 - 只改格式/错别字 → 也升版（L0 不豁免版本锁）。
-- 新增文档 → 从 `0.1` 起步，且必须登记进 `docs/00-index.md`。
+- 新增文档 → 从 `0.1` 起步，且必须登记进 `docs/index.md`。
 - 状态变更（Draft→Accepted 等）走 `docs/process/document-versioning.md` 的状态机。
-- **双语文档口径（2026-12-26 起）**：存量历史中文文档暂时不动；即日起新增双语文档采用中英文双文档，**`docs/` 下的英文文档为唯一事实源**，`docs/zh-Hans/` 为其中文译文镜像。中英文文档编号（`doc_id` / `adr_id`）统一以英文为准；**只修改 `docs/zh-Hans/` 中文镜像文档不用升级版本号**（直接同步英文源的 `version` / `last_reviewed`，`tools/doc_version.py` 已豁免 `docs/zh-Hans/`）。
+- **英文默认口径**：存量历史中文文档不动；**所有新增文档/ADR/任务卡/交接/注释/提交默认英文为唯一事实源**，`docs/zh-Hans/` 放可选中文镜像（`doc_id`/`adr_id` 同英文，免升版）。
 - 详细 SOP 与报错修法见 `docs/process/document-versioning.md`。
-- **选型与 ADR 四要素**：写技术选型或 ADR 必按 `docs/04-tech-selection.md` 顶部要求包含「背景与问题、备选方案对比、结论与取舍理由、完整正/反代码示例」，禁以一行摘要代替代码块。
+- **选型与 ADR 四要素**：写技术选型或 ADR 必按 `docs/technology-selection.md` 顶部要求包含「背景与问题、备选方案对比、结论与取舍理由、完整正/反代码示例」，禁以一行摘要代替代码块。
 
 ### 9.2 非受控文档
 
-- 本文件（`AGENTS.md`）特殊：**带 frontmatter、参与版本锁**（与 `docs/` 同规则），但不登记进 `docs/00-index.md`（它是入口不是被索引对象）。
+- 本文件（`AGENTS.md`）特殊：**带 frontmatter、参与版本锁**（与 `docs/` 同规则），但不登记进 `docs/index.md`（它是入口不是被索引对象）。
 - `README.md`、`.ai/**`（任务卡、会话交接、缺陷台账）、`docs/index.html`：不进版本锁，不要求 frontmatter。
 - Markdown 是唯一事实源；HTML 是派生产物。新写内容一律写 `.md`，不为 `.md` 手写 HTML 副本（`docs/design/*.html`、`docs/implementation/*.html` 为历史遗留，已标 `Deprecated`，见 ADR-0011）。
 - 中文文档用中文标点；代码、路径、命令、标识符用半角。
@@ -294,7 +294,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - 默认使用英文撰写提交信息（与双语英文事实源口径一致）。
 - 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
 - 提交前必须已完成 1 次 `python tools/verify.py`（改 L2 时加 `--bootstrap`）全绿并把实际输出贴进交付说明。**授权提交直通规则**：用户回复「提交」时，若代码/测试自本轮全绿后零改动（含 Handoff 补文档），**直接 `git add` + `git commit`**（依赖 `.githooks/pre-commit` 秒级校验），**严禁**再次运行 `verify.py` / `test.py` / `bootstrap.py`。
-- 主分支固定 `master`。本仓库无远端、无 CI，分支策略见 `docs/process/branching-strategy.md`。
+- 主分支固定 `master`（已配置远端 `origin` 与 `.github/workflows/ci.yml`，单人维护期），分支策略见 `docs/process/branching-strategy.md`。
 
 ---
 
@@ -316,7 +316,7 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 
 代码与文档打架是常态，处理方式固定：
 
-1. **停手**，别顺手改。先判定谁是对的：对照 `01-charter.md` 的不变量 → 相关 ADR 的决策理由 → 现有测试的断言。
+1. **停手**，别顺手改。先判定谁是对的：对照 `charter.md` 的不变量 → 相关 ADR 的决策理由 → 现有测试的断言。
 2. **记账**：写进 `.ai/bug-log.md`（编号 `BUG-xxx`），含现象、位置、判定、建议修法。
 3. **分级**：
    - 文档写错了 → L0/L1，直接修文档 + 升版（若在本次任务白名单内）。
@@ -335,11 +335,11 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - [ ] 代码冻结后已完成 1 次 `python tools/verify.py`（改动 L2 时加 `--bootstrap`）全绿（贴实际输出，不贴「预期」）；Handoff 补文档后已跑通 `python tools/verify.py --gates-only`（禁止因仅改文档重跑全量测试）
 - [ ] 新增/修改用例与需求编号一一对应
 - [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过
-- [ ] `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md` 已通过 `python tools/gen_ai_index.py` 更新（日常 L0/L1/L2 任务无需手工改写 `docs/plan/status.md` 或 `development-log.md`，仅里程碑大阶段切换时更新）
+- [ ] `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md` 已通过 `python tools/gen_ai_index.py` 更新（日常 L0/L1/L2 任务无需手工改写 `docs/development-status.md` 或 `development-log.md`，仅里程碑大阶段切换时更新）
 - [ ] 新学到的可复用排障要点已补入 `.ai/handoff-practices.md`（无则写明）
-- [ ] 新文档已登记进 `docs/00-index.md`
+- [ ] 新文档已登记进 `docs/index.md`
 - [ ] 触及架构决策的，有对应 ADR 且状态正确
-- [ ] `docs/07-traceability.md` 已同步（若需求/用例变化）
+- [ ] `docs/traceability.md` 已同步（若需求/用例变化）
 - [ ] `.ai/bug-log.md` 已登记本次发现的所有**已入库代码的真实缺陷**（未修标 `Open`，当场修复标 `Fixed` 并附提交号/任务卡；本次开发中尚未入库的在改代码问题直接修复，无需登记 `BUG-xxx`）
 - [ ] `.ai/sessions/` 写了本次交接（干了什么、验证结果、下次从哪接）
 - [ ] `git diff` 里没有无关改动

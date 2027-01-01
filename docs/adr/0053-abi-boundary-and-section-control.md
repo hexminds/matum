@@ -1,10 +1,10 @@
 ---
 title: ABI 边界与节区控制（#[section] / #[export_name] / extern "<abi>"）
 adr_id: ADR-0053
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -34,7 +34,7 @@ source_of_truth: false
      其中 `efiapi` 是 NP-07 `--target=uefi`（ADR-0031）的前置。
 3. **既有约定与实践**：`#[naked]` / `#[interrupt]` / `#[panic_handler]` / `#[linker_symbol]` /
    `#[must_use]` / `#[align(N)]` 已由两套前端的前缀属性机制落地（ADR-0049、ADR-0051 先例）；
-   `docs/06-low-level-design.md` §3 已冻结 x86-64 两族调用约定（Windows Win64 与 Linux SysV）的
+   `docs/low-level-design.md` §3 已冻结 x86-64 两族调用约定（Windows Win64 与 Linux SysV）的
    参数/返回/聚合/i128/`String`/sret 表，但后端把「汇编方言」与「调用约定」合在同一个
    `Backend` 结构体里（`src/backend/backend.h`），`x64_ir.c` 用全局 `sysv_enabled()` 与
    `g_be->...` 判定；L2 自举前端（`compiler/src/codegen_x64.mtm`）固定发射 Win64 约定代码，
@@ -153,7 +153,7 @@ source_of_truth: false
   若未来 UEFI 规范在 x86-64 上出现不同于 MS x64 的规则，另立 ADR 修订。
 - 每个函数（声明或定义）与每个直接调用点携带一个标签；标签决定被调侧参数读取/返回发射与调用侧
   实参落位/栈恢复。参数分类、聚合值、`sret`、`String` 双槽、`i128` 双槽全部沿用
-  `docs/06-low-level-design.md` §3 对应 ABI 的既有表；本 ADR 不新增分类规则、不放开
+  `docs/low-level-design.md` §3 对应 ABI 的既有表；本 ADR 不新增分类规则、不放开
   `extern` 结构体按值返回的既有拒绝。
 - `"C"` 是「目标默认 C ABI」的别名：标签本身不改符号链接规则（链接名由决策 3 与 `extern` 定义
   决定），也不因宿主不同产生不同 IR。
@@ -220,7 +220,7 @@ source_of_truth: false
   该回退路径下使用 `#[section]` 将失败于汇编阶段。若需支持 ml64，另行评审 MASM `SEGMENT` 发射
   形式（Tatum MASM 方言当前不支持无 `AT` 的 `SEGMENT`）。
 - **Linux/L2 未验证面**：Linux 宿主路径（Linux C11 与 L2 的 SysV ABI 与 GCC 互操作）在本机
-  （Windows 宿主）无法运行，按 RISK-02 在 `docs/plan/status.md` 未验证面登记；能运行的验证是
+  （Windows 宿主）无法运行，按 RISK-02 在 `docs/development-status.md` 未验证面登记；能运行的验证是
   本机 Windows 宿主上的 in-language 跨 ABI 调用（定义 SysV 约定被调方并由 Win64 调用方调用，
   以及 `.s`/`.asm` 形态与结果断言）。
 
@@ -247,9 +247,9 @@ source_of_truth: false
 - 未验证面：Windows 宿主跳过 Linux/GCC 互操作夹具（L2 不宣称）；L2 Linux 目标下 `"C"`/`DEFAULT` 仍为 Win64（决策 11 已登记偏差）。
 
 - 落地顺序 S1 → S2 → S3。S2 若需把 C11 先落地而 L2 尚未同步，新增用例必须在 L2 下显式跳过并
-  在任务卡与 `docs/plan/status.md` 登记为未验证面，不得宣称双前端已支持；S3 完成才算 NP-06 闭环。
+  在任务卡与 `docs/development-status.md` 登记为未验证面，不得宣称双前端已支持；S3 完成才算 NP-06 闭环。
 - 总验收：`python tools/verify.py --bootstrap` 全绿；两个前端对同一源输出逐字节相同的确定性保持
-  （固定点）；受控文档按切片各升一轮 `+0.1`；`docs/07-traceability.md` 的 FR-13 / FR-20 / FR-24 /
+  （固定点）；受控文档按切片各升一轮 `+0.1`；`docs/traceability.md` 的 FR-13 / FR-20 / FR-24 /
   FR-30 行补证据。
 
 ### 11. L2 自举前端的目标默认 ABI 配置（模型 C，2026-12-27 用户裁定）
@@ -262,7 +262,7 @@ source_of_truth: false
 - 明确记录的偏差：同一源码在 C11 `--target=linux-x64` 下 `"C"`/未标注解析为 SysV，在 L2
   `--target=linux-x64` 下解析为 Win64；L2 与 Linux/GCC 互操作必须显式 `"sysv64"` 且仍受 L2
   Linux 运行时形态限制，L2 对 Linux/GCC 互操作不宣称。本偏差不作为「实现细节」隐去，
-  `docs/06-low-level-design.md` §3/§12 与 `docs/plan/status.md` 未验证面同步记录。
+  `docs/low-level-design.md` §3/§12 与 `docs/development-status.md` 未验证面同步记录。
 - 后续切片（另立 ADR 获批后开卡）：L2 `--target=linux-x64` 原生 SysV 运行时与默认切换
   （`_start`、Win32 符号 shim、注入库、`convert_masm_to_linux`、L2 运行时）；完成后本节偏差
   消除并复审本 ADR。
@@ -298,8 +298,8 @@ source_of_truth: false
   相关回调需求需等函数指针类型携带 ABI 的后续 ADR；Linux 与外部 C 互操作用例在本机无法运行，属未验证面。
 - **负面**：I-02 的解释被本 ADR 明确为「源码级 FFI 标签可进入 IR」，与原文「ABI 常量」的字面理解有偏差；
   若审批不认可该解释，S2/S3 需退回旁路方案 G 或修订宪章条款。
-- **中性 / 后续义务**：`docs/06-low-level-design.md` 补节区/导出名/ABI 标签契约与诊断清单；
-  `docs/07-traceability.md` 更新 FR-13 / FR-20 / FR-24 / FR-30 行；`docs/plan/status.md` 登记未验证面；
+- **中性 / 后续义务**：`docs/low-level-design.md` 补节区/导出名/ABI 标签契约与诊断清单；
+  `docs/traceability.md` 更新 FR-13 / FR-20 / FR-24 / FR-30 行；`docs/development-status.md` 登记未验证面；
   向 `tatum/.ai/inbox/` 发多点节名交接单；S2/S3 开卡；NP-07（ADR-0031）在 S2 后开卡。
 
 ## 不变量合规检查
@@ -316,7 +316,7 @@ source_of_truth: false
 | I-08 | 是 | 本 ADR 与相关受控文档按切片 `+0.1` 升版 |
 | I-09 | 否 | 不改生成物为事实源 |
 | I-10 | 是 | 本 ADR 即 L2/L3 变更的授权记录；实施须待本 ADR `Accepted` 与任务卡 `Confirmed` |
-| I-11 | 是 | FR-13 / FR-20 / FR-24 / FR-30 与测试证据在切片中补入 `07-traceability.md` |
+| I-11 | 是 | FR-13 / FR-20 / FR-24 / FR-30 与测试证据在切片中补入 `traceability.md` |
 | I-12 | 否 | 平台相关发射仍只在 `src/backend/**`、`src/platform/**` 与 `compiler/src/codegen_*.mtm` |
 
 ## 复审触发条件
@@ -332,6 +332,6 @@ source_of_truth: false
 - 需求：FR-13、FR-20、FR-24、FR-26、FR-30、NFR-03
 - 计划：`docs/plan/next-phase-plan.md` NP-06（Wave 2 / B2）、`docs/plan/os-language-plan.md` B2、NP-07 / ADR-0031
 - ADR：ADR-0005（模块 mangling）、ADR-0006（外部汇编器/链接器）、ADR-0014（8086-rom）、ADR-0021（Win64 去 CRT/Tatum）、ADR-0022 / ADR-0040（freestanding 与 Linux SysV）、ADR-0026（函数指针）、ADR-0047（`extern let`）、ADR-0049（布局属性）、ADR-0051（`#[panic_handler]` 属性先例）
-- 设计/契约：`docs/06-low-level-design.md` §3（调用约定表）、§7（CLI 与符号契约）、§6（诊断）
-- 追踪矩阵：`docs/07-traceability.md` FR-13 / FR-20 / FR-24 / FR-30 行
+- 设计/契约：`docs/low-level-design.md` §3（调用约定表）、§7（CLI 与符号契约）、§6（诊断）
+- 追踪矩阵：`docs/traceability.md` FR-13 / FR-20 / FR-24 / FR-30 行
 - 任务卡：S1 = `TC-0177`（已落地，2026-12-27，`tests/abi/` 双前端 24/24 PASS，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿）；S2 = `TC-0178`（已落地 C11，2026-12-27，`tests/abi/` C11 43/43、L2 24/24 且 S2 用例显式跳过，`verify.py` 797/797；Linux 互操作夹具与 L2 同步待验）；S3 = `TC-0179`（已落地，2026-12-27，`tests/abi/` 双前端 43/43、L2 全量 605/605，L2 12 模块固定点一致，`verify.py --bootstrap` 全绿；决策 11 登记 L2 默认 ABI=Win64 偏差，Linux 原生 SysV 另立切片）

@@ -1,10 +1,10 @@
 ---
 title: 全源码可信自举策略（先路线 A stage0-posix/TinyCC，远期演进至路线 B）
 adr_id: ADR-0070
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -12,13 +12,13 @@ source_of_truth: false
 
 ## 状态
 
-`Accepted`（2026-12-31 用户批准方向，L2 架构决策；本 ADR 仅冻结演进路线、信任边界与跨仓协同方式，**不改变**现有常规开发构建链路，具体实施切片另开任务卡并在通过评估后更新 `docs/04-tech-selection.md`）
+`Accepted`（2026-12-31 用户批准方向，L2 架构决策；本 ADR 仅冻结演进路线、信任边界与跨仓协同方式，**不改变**现有常规开发构建链路，具体实施切片另开任务卡并在通过评估后更新 `docs/technology-selection.md`）
 
 ## 背景与问题
 
 1. **当前信任根依赖大型 C11 宿主编译器**：`matum` 现有自举链路为「C11 stage0（`src/`）→ L1（`matumc.mtm`）→ L2（`compiler/`，12 模块固定点）」，Linux x86-64 目标外部依赖 `tatum` / `tatum-link`（同样由 C11 实现，零第三方运行时依赖）。但两者目前都依赖 MSVC / GCC / Clang 等庞大的预编译宿主编译器二进制来构建 stage0，尚未消除 "Reflections on Trusting Trust" 信任困境。
 2. **外部社区已有成熟的全源码自举种子**：`stage0-posix` / `live-bootstrap` 已实现从 ~300–500 字节、人类可逐字节审计的 `hex0` 出发，经 `hex1` → `hex2` → `M1` → `M2-Planet` → `GNU Mes` → `TinyCC (TCC)` 构建出可用的 C 编译器。
-3. **Matum 与 Tatum 职责正交**：依据 [01-charter.md](../01-charter.md) 不变量 **I-04** 与 [ADR-0006](./0006-external-assembler-linker.md)，`matum` 不自研汇编器/链接器；目标代码落地由 `tatum` / `tatum-link`（或平台原生工具链）承担。这意味着 `tatum` + `matum` 天然可以在信任链终点取代 GCC / GNU binutils，但跨仓改造需要显式协调。
+3. **Matum 与 Tatum 职责正交**：依据 [charter.md](../charter.md) 不变量 **I-04** 与 [ADR-0006](./0006-external-assembler-linker.md)，`matum` 不自研汇编器/链接器；目标代码落地由 `tatum` / `tatum-link`（或平台原生工具链）承担。这意味着 `tatum` + `matum` 天然可以在信任链终点取代 GCC / GNU binutils，但跨仓改造需要显式协调。
 
 ## 约束
 
@@ -43,7 +43,7 @@ source_of_truth: false
 3. **跨仓解耦推进**：
    - `matum` 仓负责：`src/` 的 C11 代码对 TinyCC 的兼容性排查（如避开少数编译器专有扩展）、以及可信自举验证脚本/任务卡；
    - `tatum` 仓负责（经 `.ai/inbox/` 交接单）：评估并验证 `TinyCC` 编译 `tatum` 与 `tatum-link`。
-4. **后续依赖变更口径**：若后续需要将 `TinyCC` 或 `stage0-posix` 固化为正式构建/测试依赖，须按 `docs/04-tech-selection.md` 评估矩阵补齐记录并另行提交任务卡。
+4. **后续依赖变更口径**：若后续需要将 `TinyCC` 或 `stage0-posix` 固化为正式构建/测试依赖，须按 `docs/technology-selection.md` 评估矩阵补齐记录并另行提交任务卡。
 
 ## 正/反示例
 
@@ -74,7 +74,7 @@ python tools/bootstrap.py --mode l2
 
 ## 影响与后续动作
 
-- **本仓文档影响**：登记至 [docs/adr/README.md](./README.md) 与 [docs/00-index.md](../00-index.md)；暂不改动 `docs/01-charter.md`（I-04 不变）与 `docs/04-tech-selection.md`（未引入正式依赖）。
+- **本仓文档影响**：登记至 [docs/adr/README.md](./README.md) 与 [docs/index.md](../index.md)；暂不改动 `docs/charter.md`（I-04 不变）与 `docs/technology-selection.md`（未引入正式依赖）。
 - **跨仓协同**：向 `../tatum/.ai/inbox/` 发送交接单，请 `tatum` 仓评估/验证 TinyCC 编译 `tatum` 与 `tatum-link` 的兼容性。
 - **后续切片（待单独开卡）**：
   1. **S1**：在 Linux x86-64 上执行 `matum` stage0（`src/`）的 TinyCC 编译可行性探针，记录报错与兼容性缺口；

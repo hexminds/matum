@@ -1,10 +1,10 @@
 ---
 title: panic 与 #[panic_handler]
 adr_id: ADR-0051
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -20,7 +20,7 @@ source_of_truth: true
 
 `docs/plan/next-phase-plan.md` 的 Wave 2 把「`panic` 与 `#[panic_handler]`」列为 NP-05。语言至今没有统一的
 「不可恢复错误」入口：`Result(T,E)` + `?`（ADR-0036 / ADR-0039）只覆盖**可恢复**的错误传播；
-裸机目标（`--target=x64-freestanding`，FR-30）更缺一个可移植的终止原语。`docs/06-low-level-design.md` §8
+裸机目标（`--target=x64-freestanding`，FR-30）更缺一个可移植的终止原语。`docs/low-level-design.md` §8
 的三层标准库（ADR-0030）里，`core` 层无堆无 OS、`std` 层依赖宿主，而「程序不可恢复地终止」这件事在两层之间
 没有落点——UEFI（ADR-0031）与 atalanta 内核都需要它。
 
@@ -76,7 +76,7 @@ source_of_truth: true
    S2 hosted 默认行为与退出码、S3 freestanding 处理器接线与终止序列；
    C11（`src/`）与 L2（`compiler/src/`）双前端锁步。
 7. **需求同步**：实施时在 FR-19 增补 `panic` 入口，在 FR-30 增补 freestanding 处理器要求，
-   并同步 `docs/07-traceability.md`。
+   并同步 `docs/traceability.md`。
 
 ## 理由
 
@@ -115,5 +115,5 @@ source_of_truth: true
 - `docs/plan/next-phase-plan.md` NP-05（Wave 2 B1 收口）
 - ADR-0008（`String` 胖指针）、ADR-0022（freestanding 无运行时契约）、ADR-0030（三层标准库）、
   ADR-0031（UEFI）、ADR-0036 / ADR-0039（`Result` 与 `?`，可恢复路径）
-- `docs/06-low-level-design.md` §3（调用约定）、§6（诊断契约）、§8（预置库契约）
+- `docs/low-level-design.md` §3（调用约定）、§6（诊断契约）、§8（预置库契约）
 - FR-19、FR-30；I-03、I-05、I-06、I-10

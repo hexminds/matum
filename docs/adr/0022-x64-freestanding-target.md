@@ -1,10 +1,10 @@
 ---
 title: ADR-0022 x64 裸机目标（--target=x64-freestanding）与无运行时契约
 adr_id: ADR-0022
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-16
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -61,7 +61,7 @@ source_of_truth: false
 
 - **正面**：Matum 获得正式、可测试的 x64 OS 内核与裸机开发能力，无需维护脆弱的汇编后处理脚本。
 - **负面**：C11 前端与 `compiler/` 自举前端均需维护一套 freestanding 分支，增加测试矩阵维度。
-- **中性 / 后续义务**：需新增 `tests/freestanding/` 套件，并同步 `03-requirements.md`、`06-low-level-design.md`、`07-traceability.md` 与 `plan/roadmap.md`（T-18a）。
+- **中性 / 后续义务**：需新增 `tests/freestanding/` 套件，并同步 `requirements.md`、`low-level-design.md`、`traceability.md` 与 `plan/roadmap.md`（T-18a）。
 
 ## 不变量合规检查
 

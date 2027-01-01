@@ -1,16 +1,16 @@
 ---
 title: Matum 当前状态
 doc_id: STATUS
-version: 0.196
+version: 0.197
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
 # 当前状态
 
-本文件是**最新运行数字的唯一出处**（`01-charter.md` §6、RISK-07），体积上限 24 KB。历史实测与变更流水已归档至 [development-log.md](./development-log.md)（append-only）。
+本文件是**最新运行数字的唯一出处**（`charter.md` §6、RISK-07），体积上限 24 KB。历史实测与变更流水已归档至 [development-log.md](./development-log.md)（append-only）。
 
 ## 1. 最近一次实测（2026-12-31）
 

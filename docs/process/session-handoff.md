@@ -1,10 +1,10 @@
 ---
 title: Matum 会话交接协议
 doc_id: HANDOFF
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -28,6 +28,7 @@ AI 每轮会话的上下文不连续。**代码会留下，理由不会**。没�
 | 仅提问、未改动任何文件 | 可免 |
 
 命名 `SESSION-<YYYYMMDD>-<两位序号>.md`，存 `.ai/sessions/`，入库不忽略。
+> **Language policy**: New session handoff notes default to **English**. Historical Chinese session notes remain untouched.
 
 **时间戳格式（强制）**：凡记录"时刻"（会话起止、缺陷发现时间、临时决定时间）一律 ISO 8601 含秒与时区：`YYYY-MM-DDTHH:MM:SS+08:00`，区间写 `<起> ~ <止>`。仅表示日期的字段（frontmatter `date`、任务卡 `created`）保持 `YYYY-MM-DD`。历史记录不改写。
 
@@ -96,7 +97,7 @@ status: Complete | Partial | Blocked
 
 ```
 1. 读 AGENTS.md（权限与红线）
-2. 读 docs/plan/status.md（当前状态与未完成事项）
+2. 读 docs/development-status.md（当前状态与未完成事项）
 3. 读 .ai/sessions/ 最新一份交接记录
 4. 读该记录「下一轮开场必读」列出的文档
 5. 复核上一轮测试证据、版本升级清单是否齐全

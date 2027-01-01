@@ -1,10 +1,10 @@
 ---
 title: ADR-0006 目标代码经外部汇编器与链接器落地
 adr_id: ADR-0006
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -22,7 +22,7 @@ Accepted（回溯自既有实现：`src/platform/` 只提供 `platform_assemble_
 
 ## 约束
 
-- 不得引入目标文件格式库（LIEF/Keystone/Capstone 等，`04-tech-selection.md` §5）。
+- 不得引入目标文件格式库（LIEF/Keystone/Capstone 等，`technology-selection.md` §5）。
 - 现有测试全部依赖"生成的程序能运行"，因此产物正确性必须有可执行的验证路径。
 - 平台差异（参数、库、入口符号）不得泄漏到 `ir/` 与 `backend/`。
 - `-S` 必须只产汇编、不调用外部工具（供调试与测试快照使用）。
@@ -52,7 +52,7 @@ Accepted（回溯自既有实现：`src/platform/` 只提供 `platform_assemble_
 ## 后果
 
 - **正面**：平台层约 150–400 行；汇编可人工核对；工具链升级只影响平台层；`-S` 便于定位发射缺陷。
-- **负面**：依赖 MSVC/GAS 工具链与 Windows SDK（`09-operations.md` §4 登记了环境坑）；无法控制产物细节（节区名、默认对齐、调试信息）；GAS 路径未在 Linux 实际运行过（RISK-02）；工具链版本差异可能改变产物布局（但不影响语义）。
+- **负面**：依赖 MSVC/GAS 工具链与 Windows SDK（`operations.md` §4 登记了环境坑）；无法控制产物细节（节区名、默认对齐、调试信息）；GAS 路径未在 Linux 实际运行过（RISK-02）；工具链版本差异可能改变产物布局（但不影响语义）。
 - **中性 / 后续义务**：新增平台必须实现 `platform.h` 的 6 个函数；汇编中间文件必须在任何退出路径清理（`tests/scripts/test_runner.ps1` 会兜底清扫）。
 
 ## 不变量合规检查
@@ -73,5 +73,5 @@ Accepted（回溯自既有实现：`src/platform/` 只提供 `platform_assemble_
 ## 关联
 
 - 需求：FR-20、FR-21、NFR-03
-- 文档：`05-high-level-design.md` §1 §2、`design/architecture.md` §2.1 §7.1、`09-operations.md` §4
+- 文档：`high-level-design.md` §1 §2、`design/architecture.md` §2.1 §7.1、`operations.md` §4
 - 追踪矩阵：FR-21、NFR-03 行

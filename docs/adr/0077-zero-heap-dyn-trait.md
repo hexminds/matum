@@ -1,7 +1,7 @@
 ---
 title: Zero-Heap Dynamic Trait Objects (`dynamic(Trait)`, CM-15)
 adr_id: ADR-0077
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -236,4 +236,4 @@ Revisit this ADR if any of the following occur:
 
 - Related ADRs: `ADR-0026` (restricted function pointers), `ADR-0028` (monomorphized generics), `ADR-0033` / `ADR-0060` (references and non-escaping borrows), `ADR-0034` / `ADR-0035` / `ADR-0062` (static traits & supertraits).
 - Related Plan: `docs/plan/compiler-maturity-plan.md` (`CM-15`, T1 priority for `atalanta`).
-- Related Requirements: `FR-33` (trait contract extension; to be updated in `docs/03-requirements.md` and `docs/07-traceability.md` upon acceptance).
+- Related Requirements: `FR-33` (trait contract extension; to be updated in `docs/requirements.md` and `docs/traceability.md` upon acceptance).

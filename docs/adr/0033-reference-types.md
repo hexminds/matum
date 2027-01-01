@@ -1,10 +1,10 @@
 ---
 title: 引用类型 ref(T)/mut ref(T)、只读原始指针 pointer(immut T) 与 const 限定符
 adr_id: ADR-0033
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -111,9 +111,9 @@ source_of_truth: false
 - 负：新增 4 个关键字（`ref`/`mut`/`immut`/`const`）与类型构造器/限定符，lexer/parser/类型系统/irgen 都要改。
 - 中性/后续义务：
   - `design/architecture.md` §6.2.1 需改写（推翻「只有指针、没有引用」的结论）；`design/keywords.md`、`design/design.md` 增补语法与语义（语言行为事实源）。
-  - `docs/design/matum-指针与引用类型设计规范.md`（DESIGN-PTRREF，Draft）需说明与本 ADR 的子集关系：本 ADR 采纳其「安全引用」方向，否决 `ptr` 重命名/切片/`.*` 部分。
+  - `docs/design/pointer-and-reference-design.md`（DESIGN-PTRREF，Draft）需说明与本 ADR 的子集关系：本 ADR 采纳其「安全引用」方向，否决 `ptr` 重命名/切片/`.*` 部分。
   - 三个开放项（重绑定、解引用语法、创建语法）已逐项裁定并回填（决策 8/9/10）：重绑定默认可重赋值（`const` 禁止）、解引用显式 `dereference(r)`（引用解引用为安全操作）、创建用 `borrow(x)`/`borrow_mut(x)`（安全）；第二切片任务卡按此实现。`pointer` 只读变体（决策 6）与 `const` 限定符（决策 7）已于 TC-0107 落地。
-  - 新增 FR-32、术语表「引用 / 可变引用 / 只读原始指针 / 写透 / 重绑定 / const 限定符」、追踪矩阵行；`plan/roadmap.md`、`plan/status.md` 记录。
+  - 新增 FR-32、术语表「引用 / 可变引用 / 只读原始指针 / 写透 / 重绑定 / const 限定符」、追踪矩阵行；`plan/roadmap.md`、`development-status.md` 记录。
 
 ## 不变量合规检查
 
@@ -138,5 +138,5 @@ source_of_truth: false
 
 - 需求：FR-08（现有指针）、FR-32（新增，随本 ADR 落地）
 - ADR：ADR-0032（`unsafe` 边界，与引用互补）、ADR-0028（单态化泛型，`ref(T[k])` 与泛型类型参数的交互待实现确认）
-- 文档：`design/architecture.md` §6.2（待改写）、`design/keywords.md`、`design/design.md`、`design/matum-指针与引用类型设计规范.md`（Draft）
-- 追踪矩阵：新增 FR-32 行（`07-traceability.md`）
+- 文档：`design/architecture.md` §6.2（待改写）、`design/keywords.md`、`design/design.md`、`design/pointer-and-reference-design.md`（Draft）
+- 追踪矩阵：新增 FR-32 行（`traceability.md`）

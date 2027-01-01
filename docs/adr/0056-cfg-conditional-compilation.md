@@ -1,10 +1,10 @@
 ---
 title: 条件编译属性 #[cfg]（顶层声明与导入的编译期静态剔除）
 adr_id: ADR-0056
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -31,10 +31,10 @@ source_of_truth: false
 - `I-03`（语义只解析一次）：未激活项不得进入 AST、模块合并与 `irgen` 类型检查；`#[cfg]` 过滤本身不得做成 `irgen` 里的二次语义判断。
 - `I-05` / `NFR-01`（确定性与固定点）：相同源码与相同目标下输出逐字节确定；不读环境变量（如 `OS`、`HOST`）、时间戳、绝对路径或文件系统状态来决定条件。L2 自举前端二进制因 parser 改动而变化时，固定点 SHA-256 只允许在指定切片一次性更新基准并登记旧值/新值。
 - `I-06`：正/边/负用例齐全，`compile_error` 必须断言诊断文案片段（含文件名与行号）；不得新增 skip 或放宽既有断言。
-- `I-10` / `I-11`：必须本 ADR 转 `Accepted` 才可动实现；落地时同步需求表与 `07-traceability.md`（新 FR 编号届时按 `03-requirements.md` 顺延分配，本草案不预占编号）。
+- `I-10` / `I-11`：必须本 ADR 转 `Accepted` 才可动实现；落地时同步需求表与 `traceability.md`（新 FR 编号届时按 `requirements.md` 顺延分配，本草案不预占编号）。
 - `I-12` 与 `AGENTS.md` 平台隔离红线：C11 侧目标平台信息由 `src/platform/` 提供统一查询接口，驱动层在解析前组装目标常量传给 parser；`src/parser.c` 内不得出现 `#ifdef _WIN32` / `__linux__` / `__APPLE__`。
 - `AGENTS.md` §4 L2 护栏：改动 `compiler/src/*.mtm` 收口必须跑 `python tools/verify.py --bootstrap`；写入诊断的字节切片值拷贝；共享枚举/标志新增值须全仓 grep 过滤点。
-- `P-02`（语义显式）与 `I-07`（未实现不写成现状）：本 ADR 虽已 `Accepted`，但在 `TC-0214` 实现落地并同步文档前，`06-low-level-design.md` 等现状态章节必须显式标注 `#[cfg]` 未实现，不得描述为已可用语法。
+- `P-02`（语义显式）与 `I-07`（未实现不写成现状）：本 ADR 虽已 `Accepted`，但在 `TC-0214` 实现落地并同步文档前，`low-level-design.md` 等现状态章节必须显式标注 `#[cfg]` 未实现，不得描述为已可用语法。
 
 ## 备选方案
 
@@ -110,7 +110,7 @@ call_pred   := ('all' | 'any') '(' predicate (',' predicate)* ')'
    - **不调用任何 `parse_*` 函数**：不调用 `parse_func_def`、`parse_struct`、`parse_extern_let`、导入解析或类型解析；因此不写 `struct_registry`、不触发 `parser.c:499` 类型实参即时校验、不产生 AST 节点、不进 `program` 语句表或 L2 根表、不登记 `import` 别名与模块依赖、不进入 `module.c` 合并/改名/可见性检查/`.mtmi` 导出，也不参与 `irgen` 与 L2 单态化。
    - **项尾 token 边界定义**（对跳过器而言只需识别顶层 token 种类，不解析内部表达式）：
      - 先越过前导修饰关键字（`export`/`public`/`package`/`private`/`unsafe`/`const`/`extern`，以及带字符串标签的 `extern "<abi>"`）；
-     - 若剩余起始为 `function`、`struct`、`class`、`enum`、`trait`：扫描至与该声明体**匹配的 `}`**（内部嵌套 `{}`、`[]`、`()` 与字符串字面量均按 token 类型处理，字符串内容不参与深度计数）；块结束后紧跟的可选单个 `;` 一并消费（若语言现有语法在该处不允许 `;`，则保持原样交回主循环按既有语法报错——实施时以 `06-low-level-design.md` 的块结束契约为准并在卡内写死，两种选择下都不得多吞下一个声明）；
+     - 若剩余起始为 `function`、`struct`、`class`、`enum`、`trait`：扫描至与该声明体**匹配的 `}`**（内部嵌套 `{}`、`[]`、`()` 与字符串字面量均按 token 类型处理，字符串内容不参与深度计数）；块结束后紧跟的可选单个 `;` 一并消费（若语言现有语法在该处不允许 `;`，则保持原样交回主循环按既有语法报错——实施时以 `low-level-design.md` 的块结束契约为准并在卡内写死，两种选择下都不得多吞下一个声明）；
      - 若起始为 `import`、`use`、`type`、`let` 或不带函数体的 `extern` 声明（以顶层 `;` 结束）：扫描至 `(){}` 深度均为 0 的第一个 `;`；
      - 若起始 token 不是上述任何可挂载声明的开头：报 `cfg attribute must precede a top-level item`，**不做猜测性跳过**（防止错误恢复时吞掉后续代码）。
 3. **未激活分支的错误边界（明确语义）**：
@@ -146,14 +146,14 @@ call_pred   := ('all' | 'any') '(' predicate (',' predicate)* ')'
 
 本特性核心双前端锁步，规模集中在一个切片内可控；经用户批准后按**一个 L3 实施任务卡 `TC-0214`（`T-23`，`S1` 双前端同步）**推进：
 
-- **改动面**：`src/parser.c`（及必要的 parser 头/内部声明）、`src/platform/platform.h` 与平台目标查询实现、`src/main.c`（解析前注入快照）；`compiler/src/{parser,main,tokens,ast}.mtm` 中实际涉及顶层属性循环与快照状态的部分；新增测试套件 `tests/cfg/`（`test.py` + `meta.json` + 夹具，沿用纯 Python 套件与 `test_runner` 模式，C11 与 L2 同一套断言）；控制文档 `03-requirements.md`（新增 `FR-37` 并同步 `07-traceability.md`）、`05-high-level-design.md`（双前端对照）、`06-low-level-design.md`（属性语法/诊断/顶层声明契约）、`02-glossary.md`（如新增术语）、`plan/roadmap.md` 或 `plan/next-phase-plan.md`（登记任务与切片状态），逐篇 `version` +0.1。
+- **改动面**：`src/parser.c`（及必要的 parser 头/内部声明）、`src/platform/platform.h` 与平台目标查询实现、`src/main.c`（解析前注入快照）；`compiler/src/{parser,main,tokens,ast}.mtm` 中实际涉及顶层属性循环与快照状态的部分；新增测试套件 `tests/cfg/`（`test.py` + `meta.json` + 夹具，沿用纯 Python 套件与 `test_runner` 模式，C11 与 L2 同一套断言）；控制文档 `requirements.md`（新增 `FR-37` 并同步 `traceability.md`）、`high-level-design.md`（双前端对照）、`low-level-design.md`（属性语法/诊断/顶层声明契约）、`glossary.md`（如新增术语）、`plan/roadmap.md` 或 `plan/next-phase-plan.md`（登记任务与切片状态），逐篇 `version` +0.1。
 - **测试矩阵（全部双前端，不新增 skip）**：
   - **正例**：三种 `target_os` 值 + `target_arch` + `freestanding` 命中/未命中基础断言；`all`/`any`/`not` 多层嵌套真值表；连续多个 `#[cfg]` 的 AND 语义；`#[cfg]` 与 `#[section]`/`#[export_name]`/`#[packed]`/`#[align]`/可见性关键字混排；同名 `struct`（字段布局不同）与同名函数按目标二选一；`#[cfg]` 包裹 `import`（未激活的 `import` 指向**磁盘上不存在的模块路径**仍编译运行通过，证明未进 `module.c` 加载）；`use` 导入裁剪。
   - **目标边界例**：`--target=x64-freestanding` 与 `--target=8086-rom` 下 `freestanding`、`target_os = "none"`、`target_arch = "x86"` 命中断言（8086 用例受目标类型子集限制只测整型与模块裁剪，不与 8086 拒绝清单冲突）；`target_os = "uefi"` 在现有全部目标下恒不激活且其分支内的 Win32/UEFI 符号不报错。
   - **跳过器安全边界（关键）**：未激活函数体后紧跟一个返回固定魔法值的全局/函数并断言输出（证明没有多吞 token）；未激活项与激活项之间夹多个属性和注释；未激活项内部含嵌套 `if {}`、数组/结构体字面量、字符串内含 `}`/`;`/`"` 等字符时不被提前截断；未激活 `let` 初始化表达式含嵌套括号分号字符字面量时不越界。
   - **负例 `compile_error`（全部断言文件名、行号与第 5 节文案片段）**：上表全部诊断分支逐一覆盖（含 `#[cfg]` 挂在函数体内、`struct` 字段上、`module` 前；谓词未知键/未知值/尾逗号/空 `all()`/`not(a,b)`/裸 `#[cfg]`；未激活项花括号未闭合到 EOF；被裁掉的同名项被激活代码引用时报 `unknown symbol`；激活项上原有 `#[align]` 等属性非法值仍照常报错）。
   - **兼容与固定点探针**：不含 `#[cfg]` 的既有程序 `-S` 汇编输出与改动前逐字节一致（C11 与 L2 各抽代表性多文件样本）；`python tools/verify.py --bootstrap` 全绿；L2 12 模块二进制固定点 Stage2==Stage3 自洽，因 L2 编译器源码变更产生的新 SHA-256 在任务卡一次性登记旧值/新值（`I-05` 口径）。
-  - **本机限制登记**：当前若在 Windows 单宿主实施，`target_os = "linux"` 与 `"darwin"` 分支的**谓词值**可按宿主交叉目标快照测试（若驱动支持显式目标注入；不支持则只对宿主目标做运行验证，其它目标快照的跳过逻辑通过单元级注入测试或 `--target` 矩阵验证，并在 `plan/status.md` 未验证面登记）。
+  - **本机限制登记**：当前若在 Windows 单宿主实施，`target_os = "linux"` 与 `"darwin"` 分支的**谓词值**可按宿主交叉目标快照测试（若驱动支持显式目标注入；不支持则只对宿主目标做运行验证，其它目标快照的跳过逻辑通过单元级注入测试或 `--target` 矩阵验证，并在 `development-status.md` 未验证面登记）。
 
 ### 8. 迁移与回退方案（L3 必需产物）
 
@@ -182,8 +182,8 @@ call_pred   := ('all' | 'any') '(' predicate (',' predicate)* ')'
   - 修改 L2 `parser.mtm` 会改变 L2 编译器自身二进制与 12 模块固定点 SHA-256（需在 S1 一次性登记，不可反复漂移）；
   - 封闭谓词键集合不支持自定义项目特性开关，需要自定义开关的场景在本版本只能按目标区分。
 - **中性 / 后续义务**：
-  - `Accepted` 后同步：`03-requirements.md`（`FR-37` 状态更新）、`07-traceability.md`（FR ↔ 设计 ↔ ADR ↔ `tests/cfg/` 映射）、`05-high-level-design.md`、`06-low-level-design.md`（§1 属性/语法/诊断契约）、`docs/adr/README.md` 与 `docs/00-index.md` 状态行、`plan/next-phase-plan.md`（`NP-14` 项标注条件编译已立项 ADR-0056），各受控文档 +0.1；
-  - 清理或修订既有文档中与 `#[cfg]` 相关的过时描述：ADR-0055 背景中「语言尚无 `#[cfg]`」属于当时决策语境保留不改（历史 ADR 不改实质内容），但 `06-low-level-design.md` 与 `05-high-level-design.md` 的现状态描述须同步；
+  - `Accepted` 后同步：`requirements.md`（`FR-37` 状态更新）、`traceability.md`（FR ↔ 设计 ↔ ADR ↔ `tests/cfg/` 映射）、`high-level-design.md`、`low-level-design.md`（§1 属性/语法/诊断契约）、`docs/adr/README.md` 与 `docs/index.md` 状态行、`plan/next-phase-plan.md`（`NP-14` 项标注条件编译已立项 ADR-0056），各受控文档 +0.1；
+  - 清理或修订既有文档中与 `#[cfg]` 相关的过时描述：ADR-0055 背景中「语言尚无 `#[cfg]`」属于当时决策语境保留不改（历史 ADR 不改实质内容），但 `low-level-design.md` 与 `high-level-design.md` 的现状态描述须同步；
   - 本条不受 `AGENTS.md` 双语文档口径影响：ADR 正文在 `docs/adr/` 下沿用中文事实源格式（同 ADR-0055），无 `docs/zh-Hans/adr/` 镜像目录。
 
 ## 不变量合规检查
@@ -197,10 +197,10 @@ call_pred   := ('all' | 'any') '(' predicate (',' predicate)* ')'
 | I-05 | 是（须一次性登记） | 目标快照仅由目标常量决定、无环境变量/时间戳/随机源；L2 parser 改动引起一次固定点 SHA-256 变化，在 S1 登记旧值与新值 |
 | I-06 | 是 | 规划 `tests/cfg/` 覆盖正/边/负三路径，`compile_error` 断言文件名、行号与诊断片段，不加 skip |
 | I-07 | 是（当前合规） | 本 ADR 已 `Accepted`，S1 落地前 `06` §1.3/§6 与 `07` `FR-37` 行显式标「未实现」，不把已批准契约写成现状 |
-| I-08 | 是 | 新 ADR 以 `0.1` 起步，索引 `README.md`/`00-index.md` 各 `+0.1`；后续 Accepted 与实施同步按版本锁升版 |
+| I-08 | 是 | 新 ADR 以 `0.1` 起步，索引 `README.md`/`index.md` 各 `+0.1`；后续 Accepted 与实施同步按版本锁升版 |
 | I-09 | 否 | 索引与状态看板仍由 `gen_ai_index.py` 生成，不手改 |
 | I-10 | 是 | 本 ADR 已于 2026-12-29 转 `Accepted`（用户回复「批准」）；实现代码仍须待任务卡 `TC-0214` 确认后编写 |
-| I-11 | 是 | 随本批同步新增 `FR-37`（`03-requirements.md`）与 `07-traceability.md` 追踪行（状态 `缺口`），实施后更新覆盖状态 |
+| I-11 | 是 | 随本批同步新增 `FR-37`（`requirements.md`）与 `traceability.md` 追踪行（状态 `缺口`），实施后更新覆盖状态 |
 | I-12 | 是（须守住） | C11 目标信息由 `src/platform/` 查询接口提供，`src/parser.c` 内不写 `#ifdef _WIN32` 等平台宏分支 |
 
 ## 复审触发条件
@@ -216,5 +216,5 @@ call_pred   := ('all' | 'any') '(' predicate (',' predicate)* ')'
 - 需求：`FR-37`（本 ADR 落地功能需求，当前未实现）、`FR-21`（平台抽象）、`FR-20`（目标后端）、`NFR-03`（跨平台）。
 - 计划：`plan/next-phase-plan.md` `NP-14`（T4 语言完整度收尾的条件编译项）。
 - ADR：`ADR-0016`（四层组织模型与模块边界）、`ADR-0030`（三层标准库）、`ADR-0053`（属性与符号/节区契约）、`ADR-0055`（OS 原语层与其否决运行期平台分支的背景）、`ADR-0031`（UEFI 目标，`target_os = "uefi"` 预留来源）。
-- 文档：`docs/01-charter.md`（I-01～I-12 与 Non-goals）、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`（属性与诊断契约）、`docs/03-requirements.md`、`docs/07-traceability.md`、`AGENTS.md`（平台隔离与 L2 护栏）。
+- 文档：`docs/charter.md`（I-01～I-12 与 Non-goals）、`docs/high-level-design.md`、`docs/low-level-design.md`（属性与诊断契约）、`docs/requirements.md`、`docs/traceability.md`、`AGENTS.md`（平台隔离与 L2 护栏）。
 - 代码参考点：`src/parser.c`（顶层 `TOK_HASH` 属性循环、`struct_registry_register` 调用点）、`compiler/src/parser.mtm`（顶层属性解析循环）、`compiler/src/main.mtm`（目标全局状态）。

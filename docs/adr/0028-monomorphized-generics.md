@@ -1,10 +1,10 @@
 ---
 title: 单态化泛型（参数化类型与函数）
 adr_id: ADR-0028
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -77,7 +77,7 @@ source_of_truth: false
 | # | 检查项 | 结论 |
 | --- | --- | --- |
 | 1 | I-01～I-12 | I-02/I-03/I-05/I-06/I-10 触及（见「不变量合规检查」）；其余不涉及 |
-| 2 | 术语表 | 新增「单态化」「类型参数」「泛型实例」术语（02-glossary.md） |
+| 2 | 术语表 | 新增「单态化」「类型参数」「泛型实例」术语（glossary.md） |
 | 3 | FR/NFR | 新增 FR-31；触及 NFR-01/NFR-05 |
 | 4 | 技术选型 §5 | 不涉及（语言特性，非工具/依赖白名单） |
 | 5 | HLD 分层/双前端对照 | §3 双前端对照、§4 数据流（irgen 单态化）更新 |

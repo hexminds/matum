@@ -1,10 +1,10 @@
 ---
 title: L2 Compiler IR and SSA Strategy (CM-20)
 adr_id: ADR-0073
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## Status
 
-`Accepted` (2026-12-31 user approved; `docs/05-high-level-design.md` §3 synchronized and `CM-20` marked Done).
+`Accepted` (2026-12-31 user approved; `docs/high-level-design.md` §3 synchronized and `CM-20` marked Done).
 
 ## Background and Problem
 
@@ -89,9 +89,9 @@ Adopt **Option A (AST-direct + peephole/leaf-cache) as the current L2 architectu
 - **Negative**:
   - L2 `-O1` will temporarily lag C11 `-O1` on cross-block optimizations (`noalias`, bounds-check elimination, leaf inlining, cross-block DCE/GVN).
   - `compiler/src/codegen_x64.mtm` remains ~10.8k lines of mutually recursive AST lowering until Option B is revisited.
-  - `docs/05-high-level-design.md` §3 must continue marking L2 IR/SSA as absent/deferred (honesty per `P-04`).
+  - `docs/high-level-design.md` §3 must continue marking L2 IR/SSA as absent/deferred (honesty per `P-04`).
 - **Neutral / Follow-up**:
-  - `docs/05-high-level-design.md` §3 (dual-frontend capability matrix) synchronized and `CM-20` marked `Done` in `docs/plan/compiler-maturity-plan.md`.
+  - `docs/high-level-design.md` §3 (dual-frontend capability matrix) synchronized and `CM-20` marked `Done` in `docs/plan/compiler-maturity-plan.md`.
 
 ## Invariant Compliance
 
@@ -116,7 +116,7 @@ Revisit this ADR and re-evaluate Option B (lightweight L2 TAC/SSA IR) when **any
 ## Related References
 
 - `docs/plan/compiler-maturity-plan.md` (`CM-11`, `CM-12`, `CM-16`～`CM-20`)
-- `docs/05-high-level-design.md` §3 (dual-frontend capability matrix)
+- `docs/high-level-design.md` §3 (dual-frontend capability matrix)
 - `docs/adr/0029-block-argument-ssa-ir.md` (C11 SSA IR contract)
 - `docs/adr/0064-ssa-noalias-and-bounds-check-elim.md` (C11 `noalias` and bounds-check elimination)
 - `docs/adr/0070-full-source-bootstrap-strategy.md` (full-source trusted bootstrap TCB)

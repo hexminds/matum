@@ -1,10 +1,10 @@
 ---
 title: L2 Driver Boundary (NP-15) and Elimination of convert_masm_to_linux Shim (CM-12)
 adr_id: ADR-0072
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -60,7 +60,7 @@ Follow a three-slice migration (each slice independently verified with `python t
 2. **S2 — Native SysV default ABI on `--target=linux-x64` (and `macos-x64`)**:
    - Switch `g_default_abi` to SysV AMD64 on Linux/macOS targets (L2 already implements SysV callee/caller lowering for `extern "sysv64"` from `TC-0179`!).
    - Provide native SysV runtime entry (`_start`) and syscall helpers on Linux without Win32 symbol-name shims (`is_linux_shim_sym`).
-   - Remove the `ADR-0053` Decision 11 deviation note from `docs/06-low-level-design.md` and `docs/plan/status.md` once Linux host verification passes.
+   - Remove the `ADR-0053` Decision 11 deviation note from `docs/low-level-design.md` and `docs/development-status.md` once Linux host verification passes.
 3. **S3 — Delete `convert_masm_to_linux` (and follow up on `convert_masm_to_darwin`)**:
    - Remove `convert_masm_to_linux` once zero callers emit MASM syntax on Linux.
    - Verify Windows, macOS, and Linux all pass `python tools/verify.py --bootstrap`.

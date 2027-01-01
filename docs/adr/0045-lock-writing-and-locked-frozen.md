@@ -1,10 +1,10 @@
 ---
 title: ADR-0045 锁文件写入与 --locked / --frozen（锁落盘与只读构建开关）
 adr_id: ADR-0045
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -31,7 +31,7 @@ Workspace、同一 id 多版本共存、增量重求解）一律不变。
 D2 无清单叶子的 `name` / `version` 取值域与 ADR-0019 D2 旧解析器的冲突由 **ADR-0046** 消解
 （保持 `version = 1`，D1 的「id → name」与 D2 冲突处以 D2 优先）。D4 的原子替换按 I-12 封装为
 `platform_rename_replace`（Windows `MoveFileExA` + `MOVEFILE_REPLACE_EXISTING`，Linux `rename`）。
-运行数字见 `docs/plan/status.md`。
+运行数字见 `docs/development-status.md`。
 
 ## 背景与问题
 
@@ -220,8 +220,8 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
   - 全量重写意味着「手动在锁里加的注释/备注」必然丢失（锁本就不接受注释，ADR-0019 D2），但若有人
     依赖锁文件的人读排布，重写会打乱。
 - **中性 / 后续义务**：
-  - 批准后需同步：`docs/adr/README.md`（索引 +0.1）、`docs/07-traceability.md` FR-29 行、
-    `docs/plan/roadmap.md` T-16 ① 行（「锁写入待办」→ 已授权）、`docs/06-low-level-design.md` §7
+  - 批准后需同步：`docs/adr/README.md`（索引 +0.1）、`docs/traceability.md` FR-29 行、
+    `docs/plan/roadmap.md` T-16 ① 行（「锁写入待办」→ 已授权）、`docs/low-level-design.md` §7
     （新增三个 CLI 口径）。
   - 实现卡（批准后按 `AGENTS.md` §6.2 开卡，先红后绿）：**TC-0141**（`--update-lock` 写入 + D2 name
     映射 + 原子写；`--locked` / `--frozen` 判定；`lockfile.c` 增加写入函数 `lockfile_write`）。
@@ -238,7 +238,7 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
 | I-04 外部汇编器与链接器 | 否 | 与目标码无关 |
 | I-05 输出确定性（固定点） | 否 | 自举前端不读清单/锁（C6），stage1/stage2 不受影响 |
 | I-06 每个特性有测试用例 | 是（需保证） | 实现卡须为 D1 字节形态、D2 name 映射、D3 git 未缓存报错、D4 原子写、D5/D6 四条新文案各配用例 |
-| I-07 文档与实现一致 | 是（已保证） | 本 ADR 已 Accepted 且由 TC-0141 落地；CLI 契约见 `06-low-level-design.md` §7，追踪见 `07-traceability.md` FR-29 行 |
+| I-07 文档与实现一致 | 是（已保证） | 本 ADR 已 Accepted 且由 TC-0141 落地；CLI 契约见 `low-level-design.md` §7，追踪见 `traceability.md` FR-29 行 |
 | I-08 受控文档版本锁 | 是 | 新文档 0.1；同步的索引/追踪文档 +0.1 |
 | I-09 生成物不是事实源 | 否 | 锁是受控输入而非生成物 |
 | I-10 契约变更先有 Accepted ADR | 是 | 本 ADR 即授权记录；批准前不得写实现 |
@@ -262,8 +262,8 @@ ADR-0019 D2 写作时 `path:` / `git:` 依赖尚无包身份，其「name 为 Pa
 - 不变量：I-06、I-07、I-08、I-10、I-11、I-12
 - 前置 ADR：ADR-0016（四层模型）、ADR-0018（清单格式）、ADR-0019（spec 与锁格式）、
   ADR-0020（获取编排）、ADR-0042（版本求解）、ADR-0043（递归闭包）
-- 文档：`docs/plan/roadmap.md`（T-16 ① 最后一项）、`docs/06-low-level-design.md` §7、
-  `docs/07-traceability.md` FR-29 行、`docs/plan/risks.md`
+- 文档：`docs/plan/roadmap.md`（T-16 ① 最后一项）、`docs/low-level-design.md` §7、
+  `docs/traceability.md` FR-29 行、`docs/plan/risks.md`
 - 任务：T-16 ① 的收尾项（锁写入）；实现卡 TC-0141 已落地（配套 ADR-0046）
 
 ## 变更记录

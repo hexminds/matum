@@ -1,10 +1,10 @@
 ---
 title: Matum 语言设计思想与演进脉络
 doc_id: DESIGN-PHILOSOPHY
-version: 0.1
+version: 0.2
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -13,9 +13,9 @@ source_of_truth: false
 本文系统阐述 Matum 的**顶层设计思想（Why）**与从最初的最小自举编译器走向操作系统 / BIOS / UEFI 底层系统语言的**架构演进脉络（How it evolved）**。
 
 > **定位分工（不重复事实源）**：
-> - 工程边界、原则与不可违背的架构不变量见 [01-charter.md](../01-charter.md)；
+> - 工程边界、原则与不可违背的架构不变量见 [charter.md](../charter.md)；
 > - 现行语法与语言行为事实见 [keywords.md](./keywords.md)、[design.md](./design.md)；
-> - 阶段里程碑与实测运行数字流水账见 [plan/development-log.md](../plan/development-log.md)；
+> - 阶段里程碑与实测运行数字流水账见 [development-log.md](../development-log.md)；
 > - 本文只承载**语言价值观、取舍原则与关键架构转折的思想脉络**；尚未落地的规划项均显式标明「规划中，未实现」（P-04 / I-07）。
 
 ---
@@ -112,7 +112,7 @@ Matum 的演进不走“纸上一步到位”的路线，而是坚持**由简入
 
 ### 阶段 5：完整内存模型与下一代 SSA 蓝图（2026-12-30 起，规划中，未实现）
 
-- **蓝图定位**：基于 `TypeTable`（ADR-0057）与 Block-Argument SSA（ADR-0029），正式确立「带着镣铐跳舞」的完整内存管理、访问与分配模型（详见 [plan/memory-model-plan.md](../plan/memory-model-plan.md) 与 [04-tech-selection.md](../04-tech-selection.md) §7）：
+- **蓝图定位**：基于 `TypeTable`（ADR-0057）与 Block-Argument SSA（ADR-0029），正式确立「带着镣铐跳舞」的完整内存管理、访问与分配模型（详见 [plan/memory-model-plan.md](../plan/memory-model-plan.md) 与 [technology-selection.md](../technology-selection.md) §7）：
   - **销毁（C1）**：POD 自由丢弃 + `linear` 资源显式消费 + `defer`/`errdefer` 联动，彻底不做隐式 Drop 与 Drop Flag；
   - **访问（XOR + B1 + V1 + R1 + G1～G3）**：安全区强制可变即独占（`noalias`）、非逃逸第二类引用（无 `'a`）、内置非逃逸 `Slice`/`Str` 视图、返回借用隐式绑定、全局可变状态 `unsafe`/同步原语隔离；
   - **分配（A1 + 四层金字塔 + Arena-1/2 + N1）**：彻底显式 `Allocator`、淘汰隐式全局堆、`NonBlockingAllocator` 静态防阻塞约束。
@@ -143,8 +143,8 @@ Matum 的演进不走“纸上一步到位”的路线，而是坚持**由简入
 
 ## 5. 关联文档
 
-- 最高工程约束与不变量：[docs/01-charter.md](../01-charter.md)
-- 技术选型结论（含 §7 内存模型选型）：[docs/04-tech-selection.md](../04-tech-selection.md)
+- 最高工程约束与不变量：[docs/charter.md](../charter.md)
+- 技术选型结论（含 §7 内存模型选型）：[docs/technology-selection.md](../technology-selection.md)
 - 内存模型演进计划与可行性评估：[docs/plan/memory-model-plan.md](../plan/memory-model-plan.md)
 - 下一代架构蓝图：[docs/design/next-gen-architecture.md](./next-gen-architecture.md)
 - 全部架构决策索引：[docs/adr/README.md](../adr/README.md)

@@ -1,10 +1,10 @@
 ---
 title: 原生非标签 union 类型（NP-14）
 adr_id: ADR-0068
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -22,9 +22,9 @@ source_of_truth: false
 
 以下均为已核实事实：
 
-1. **现有 `enum` 无法实现零判别位重叠内存**：`docs/06-low-level-design.md` §4 与 `src/ast.c` 中，带负载 `enum` 强制在偏移 `0` 放置 4 字节 `i32` 判别位，负载区从 `align_up(4, P_align)` 开始。OS 内核、UEFI 固件、网络/文件协议解析和 C ABI 互操作（如 `tests/freestanding/test_linux.py` 中的 C `union`）需要**无判别位、所有字段从偏移 0 重叠**的原生 `union`。
+1. **现有 `enum` 无法实现零判别位重叠内存**：`docs/low-level-design.md` §4 与 `src/ast.c` 中，带负载 `enum` 强制在偏移 `0` 放置 4 字节 `i32` 判别位，负载区从 `align_up(4, P_align)` 开始。OS 内核、UEFI 固件、网络/文件协议解析和 C ABI 互操作（如 `tests/freestanding/test_linux.py` 中的 C `union`）需要**无判别位、所有字段从偏移 0 重叠**的原生 `union`。
 2. **缺少类型安全的底层位重解释容器**：在没有 `union` 的情况下，开发者只能使用 `u8[N]` 字节数组配合 `cast(pointer(T), ...)` 手动管理对齐、大小与偏移，容易引发未对齐访问或尺寸算错。
-3. **关键字无冲突**：全仓 `git grep -n "union" src/ compiler/src/ docs/01-charter.md docs/03-requirements.md docs/06-low-level-design.md` 与 `git grep -n '\bunion\b' tests/` 均未发现任何 `union` 关键字或标识符冲突（仅 `enum` 负载区注释/局部变量名及 C 测试夹具字符串中出现）。
+3. **关键字无冲突**：全仓 `git grep -n "union" src/ compiler/src/ docs/charter.md docs/requirements.md docs/low-level-design.md` 与 `git grep -n '\bunion\b' tests/` 均未发现任何 `union` 关键字或标识符冲突（仅 `enum` 负载区注释/局部变量名及 C 测试夹具字符串中出现）。
 
 ## 约束
 

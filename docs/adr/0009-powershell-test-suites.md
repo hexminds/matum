@@ -1,10 +1,10 @@
 ---
 title: ADR-0009 测试采用 PowerShell 套件 + JSON/HTML 报告
 adr_id: ADR-0009
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -25,7 +25,7 @@ Accepted（回溯自既有实现：`test.ps1` + `tests/<suite>/test.ps1` + `test
 - 每条用例必须能声明"期望 stdout 精确匹配"与"期望 stderr 含片段"两种断言。
 - 用例必须能带编译器参数与环境变量（`libpath` 套件依赖 `-L`/`MATUM_LIB_PATH`/`--config`）。
 - 失败时必须有足够上下文（源码、stdout、stderr、Token/AST/IR 快照）。
-- 不得引入测试框架依赖（`04-tech-selection.md` §5）。
+- 不得引入测试框架依赖（`technology-selection.md` §5）。
 - 套件之间必须可并行（多个进程同时跑不同套件不互相干扰）。
 
 ## 备选方案
@@ -40,7 +40,7 @@ Accepted（回溯自既有实现：`test.ps1` + `tests/<suite>/test.ps1` + `test
 ## 决策
 
 1. 一个套件 = `tests/<suite>/`，含 `test.ps1`、用例源码（`.mtm`）、可选 `.asm` 期望、`meta.json`（中英文名与排序）；
-2. 用例类型固定三种：`run`、`run_input`、`compile_error`（`02-glossary.md` §4）；
+2. 用例类型固定三种：`run`、`run_input`、`compile_error`（`glossary.md` §4）；
 3. runner 为每条用例创建隔离工作目录 `tests/_test_tmp/<suite>-<pid>/`，并为每例额外编译一次 `-S --tokens --ast --ir` 取快照（不覆盖用例产物）；
 4. 结果统一写 `results.json`，HTML 报告由 Node 生成；`test.ps1` 在任一失败时以 1 退出；
 5. `bootstrap` 套件的 stage1 用例由 `tests/bootstrap/test.ps1` 自行驱动（不经 runner）。
@@ -76,5 +76,5 @@ Accepted（回溯自既有实现：`test.ps1` + `tests/<suite>/test.ps1` + `test
 ## 关联
 
 - 需求：FR-25、NFR-03
-- 文档：`06-low-level-design.md` §9、`09-operations.md` §2、`design/architecture.md` 附录 B
+- 文档：`low-level-design.md` §9、`operations.md` §2、`design/architecture.md` 附录 B
 - 追踪矩阵：FR-25 行

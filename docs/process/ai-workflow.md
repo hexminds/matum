@@ -1,10 +1,10 @@
 ---
 title: Matum AI 协作流程
 doc_id: AI-WORKFLOW
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -24,7 +24,7 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 | 🟡 黄区 | 影响实现，不动契约 | 实现已批准的需求、内部重构、算法调优、补用例 | **事前确认任务卡** |
 | 🔴 红区 | 影响契约或方向 | 仅可起草草稿 | **必须人工批准**：改宪章/不变量/Non-goals、改 IR 指令集或调用约定、批准 ADR、改门禁口径、删除文档、`--no-verify`、合并主分支、跳过测试、放宽正确性判据 |
 
-**硬规则**：AI 不得自行批准自己起草的 ADR；不得为让测试通过而放宽断言或改动期望值；不得在未被要求时修改 `01-charter.md` §3.2 / §5。
+**硬规则**：AI 不得自行批准自己起草的 ADR；不得为让测试通过而放宽断言或改动期望值；不得在未被要求时修改 `charter.md` §3.2 / §5。
 
 ## 2. 变更分级
 
@@ -61,17 +61,17 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 
 | 任务类型 | 必读 | 按需 |
 | --- | --- | --- |
-| 任何任务 | `AGENTS.md`、`00-index.md`、`plan/status.md`、最新 `.ai/sessions/` | — |
+| 任何任务 | `AGENTS.md`、`index.md`、`development-status.md`、最新 `.ai/sessions/` | — |
 | 词法 / 语法 / 字面量 | `design/keywords.md` §7、`design/architecture.md` §5 §6、FR-01～FR-04 | `design/design.md` §1.2 |
-| 类型系统 / 转换 | `design/design.md` §1.1–1.5、`06-low-level-design.md` §4、FR-05～FR-07 | ADR-0003 |
+| 类型系统 / 转换 | `design/design.md` §1.1–1.5、`low-level-design.md` §4、FR-05～FR-07 | ADR-0003 |
 | 指针 / 数组 / 结构体 / 类 | `design/design.md` §1.5、`design/architecture.md` §6.2、FR-08～FR-11 | ADR-0008 |
-| 降级 / 发射 | `implementation/tac-ir-codegen.md`、`06-low-level-design.md` §2 §3、ADR-0003 | `design/architecture.md` §7 |
-| 后端 / 平台 | `06-low-level-design.md` §3、`design/architecture.md` §7.1、ADR-0006/0007 | `09-operations.md` §4 |
-| 模块 / 库搜索 | `design/architecture.md` §2.3–2.4、ADR-0005、FR-17/FR-18 | `design/模块设计.md`（草案） |
+| 降级 / 发射 | `implementation/tac-ir-codegen.md`、`low-level-design.md` §2 §3、ADR-0003 | `design/architecture.md` §7 |
+| 后端 / 平台 | `low-level-design.md` §3、`design/architecture.md` §7.1、ADR-0006/0007 | `operations.md` §4 |
+| 模块 / 库搜索 | `design/architecture.md` §2.3–2.4、ADR-0005、FR-17/FR-18 | `design/module-design-deprecated.md`（草案） |
 | 自举 | ADR-0004、`tests/bootstrap/test.py`、FR-23 | `design/architecture.md` §8 |
-| 测试框架 | `06-low-level-design.md` §9、ADR-0009、FR-25 | `tests/scripts/test_runner.py` |
+| 测试框架 | `low-level-design.md` §9、ADR-0009、FR-25 | `tests/scripts/test_runner.py` |
 | 文档 / 门禁 | `process/document-versioning.md`、ADR-0010/0011/0012 | `tools/check_docs.py` |
-| 写 ADR | `adr/README.md`、`adr/0000-template.md`、`01-charter.md` §5 §6 | 被替代的旧 ADR |
+| 写 ADR | `adr/README.md`、`adr/0000-template.md`、`charter.md` §5 §6 | 被替代的旧 ADR |
 
 **上下文预算**：单次必读 ≤ 6 份；超过时拆任务。
 
@@ -79,14 +79,14 @@ Matum 的对策是 **文档即契约**：文档是 AI 的授权边界与唯一�
 
 - 没有已确认的任务卡，不写实现代码（绿区除外）。
 - 任务卡"允许改动的文件"是**白名单**；白名单外改动视为漂移，需在交接记录说明或回滚。
-- 验收标准必须**原文引用** `03-requirements.md` 的对应条款，不得自行改写口径。
+- 验收标准必须**原文引用** `requirements.md` 的对应条款，不得自行改写口径。
 - 一张卡原则上只做一件事：一个模块或一类契约；跨模块拆卡。
 
 ## 6. 实现约束
 
 1. **测试先行**：功能改动先写失败用例（红），再实现（绿），最后重构（`tdd-policy.md`）。
-2. **契约优先**：改 IR/发射前先确认 `06-low-level-design.md` 的契约；发现设计缺陷先提变更，不在实现里"绕一下"。
-3. **不造词**：标识符与文档术语使用 `02-glossary.md` 的名称。
+2. **契约优先**：改 IR/发射前先确认 `low-level-design.md` 的契约；发现设计缺陷先提变更，不在实现里"绕一下"。
+3. **不造词**：标识符与文档术语使用 `glossary.md` 的名称。
 4. **不跨层**：遵守 I-01/I-02；必须跨层时说明原因并走 L3。
 5. **不牺牲确定性**：任何引入不确定性（时间、随机、路径依赖）的改动直接拒绝。
 6. **不静默**：与文档不符的既有代码，记为"已发现偏离"写进交接记录，不顺手改成另一种偏离。

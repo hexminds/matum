@@ -1,10 +1,10 @@
 ---
 title: ADR-0004 自举以 stdin/stdout 为 I/O，以固定点比对验收
 adr_id: ADR-0004
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -73,5 +73,5 @@ Accepted（回溯自既有实现：`matumc.mtm` + `bootstrap.ps1` + `tests/boots
 ## 关联
 
 - 需求：FR-23、NFR-01
-- 文档：`05-high-level-design.md` §1 §3、`06-low-level-design.md` §9、`design/architecture.md` §8、`09-operations.md` §2
+- 文档：`high-level-design.md` §1 §3、`low-level-design.md` §9、`design/architecture.md` §8、`operations.md` §2
 - 追踪矩阵：FR-23、NFR-01 行

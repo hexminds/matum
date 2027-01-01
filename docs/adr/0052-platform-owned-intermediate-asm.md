@@ -1,10 +1,10 @@
 ---
 title: 汇编中间文件由平台层统一管理
 adr_id: ADR-0052
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -95,7 +95,7 @@ ADR-0006 的后果一节留有一条后续义务：「汇编中间文件必须�
 5. **L2 驱动不改。** TC-0169 已让它在 `-o` 模式下符合同一规则；本 ADR 落地后，两个前端在 `-o` 模式下
    留下的文件一致。
 6. **实施与验证另开任务卡**（TC-0174）：hosted、裸机、8086-rom 三条路径各补「构建后源目录与输出目录都没有
-   中间汇编」的用例，KEX 路径在本机工具链可用时补；Linux 后端的实现须在 `docs/plan/status.md` 的
+   中间汇编」的用例，KEX 路径在本机工具链可用时补；Linux 后端的实现须在 `docs/development-status.md` 的
    未验证面登记，待 Linux 宿主复验。
 
 ## 理由
@@ -116,8 +116,8 @@ A2 与 B 都能让 `tests/` 不再变脏，但都把汇编留在另一套所有�
 - **负面**：汇编或链接失败后，现场汇编已被清理，需要用 `-S` 复现。
 - **负面**：平台接口扩大，新增平台的实现义务增加；回归面从驱动扩大到每个目标的汇编链接路径与两套工具链；
   Linux 后端的改动在本机无法运行验证。
-- **中性 / 后续义务**：`docs/06-low-level-design.md` 的 CLI 契约补一条中间产物的存放与清理规则；
-  `docs/07-traceability.md` 的 FR-21 / FR-26 行关联本 ADR；TC-0174 实施并把 BUG-071 置 `Fixed`。
+- **中性 / 后续义务**：`docs/low-level-design.md` 的 CLI 契约补一条中间产物的存放与清理规则；
+  `docs/traceability.md` 的 FR-21 / FR-26 行关联本 ADR；TC-0174 实施并把 BUG-071 置 `Fixed`。
 
 ## 不变量合规检查
 
@@ -150,7 +150,7 @@ A2 与 B 都能让 `tests/` 不再变脏，但都把汇编留在另一套所有�
 - **驱动侧边界**：显式 `-c <asm>` 与目标输出并给时仍走既有文件接口（`platform_assemble_link` 等），
   `-S`（含默认派生）与 `--manifest` 不变；只有无 `-c` 的非 `-S` 模式把文本交给 `platform_build_from_asm`。
 - **未验证面**：Linux 后端实现（`linux_build_from_asm` / `platform_linux.c` 分派）已随本卡落地，本机
-  Windows 宿主未实跑，登记在 `docs/plan/status.md` §2。
+  Windows 宿主未实跑，登记在 `docs/development-status.md` §2。
 - **实测附带发现**：L2 驱动在 `--target=x64-freestanding` / `--target=8086-rom` 的 `-o` 模式下仍把过渡
   `.asm` 写在输入源文件旁，与本 ADR 决策 5「两个前端留下的文件一致」不符，已登记 `BUG-073`（`Open`，待开卡）。
 
@@ -165,5 +165,5 @@ A2 与 B 都能让 `tests/` 不再变脏，但都把汇编留在另一套所有�
 
 - 需求：FR-21、FR-26
 - ADR-0006（外部汇编器与链接器；后续义务）、TC-0169（L2 侧先例）、`BUG-071`、`TC-0174`、`BUG-073`、`TC-0176`
-- 文档：`docs/06-low-level-design.md` CLI 与库搜索契约一节、`docs/plan/status.md`
-- 追踪矩阵：`docs/07-traceability.md` FR-21、FR-26 行
+- 文档：`docs/low-level-design.md` CLI 与库搜索契约一节、`docs/development-status.md`
+- 追踪矩阵：`docs/traceability.md` FR-21、FR-26 行

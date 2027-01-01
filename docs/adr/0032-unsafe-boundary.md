@@ -1,10 +1,10 @@
 ---
 title: unsafe 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）
 adr_id: ADR-0032
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -89,6 +89,6 @@ OS 开发中「绕过语言保证」的操作集中且不可少；显式 `unsafe
 ## 关联
 
 - `docs/plan/os-language-plan.md` §3 C4
-- `docs/03-requirements.md` FR-30
+- `docs/requirements.md` FR-30
 - ADR-0022/0023/0024/0025（OS 原语既有事实）
 - ADR-0028（泛型容器内部裸指针）、ADR-0030（三层 stdlib 中 unsafe 封装层）

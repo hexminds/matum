@@ -1,16 +1,16 @@
 ---
 title: Matum 路线图
 doc_id: ROADMAP
-version: 0.74
+version: 0.75
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
 # 路线图
 
-本文件是**阶段、任务组与门禁**的唯一出处。运行数字（用例数、通过率）在 `plan/status.md`，不在此重复。
+本文件是**阶段、任务组与门禁**的唯一出处。运行数字（用例数、通过率）在 `development-status.md`，不在此重复。
 
 ## 1. 阶段划分
 
@@ -36,8 +36,8 @@ source_of_truth: true
 | T-05 | M1 收口：IR/后端改造入库 | 提交 `src/ir/`、`src/backend/x64_ir.*` 与文档同步 | — | 完成（`dac17c6`，2026-11-15） |
 | T-06 | Linux 后端运行时验证 | 在 Linux 或 WSL/MinGW 跑通 `bootstrap` 之外的套件，或明确降级声明 | T-05 | **已完成（TC-0129）**：Linux C11/Tatum 原生路径已覆盖普通目标、freestanding ELF64 与 SysV C ABI 互操作；这不是 Linux 全量语言套件或 macOS 支持声明。旧 GNU as 语法探针仅作为历史记录保留 |
 | T-07 | 诊断质量提升 | 统一错误格式（文件:行: 原因），补齐缺失的行号定位 | — | 完成（TC-0013 统一格式、TC-0014 补齐语义层行号，2026-11-17；GAP-04 关闭） |
-| T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 完成（TC-0016，2026-11-17）：上限表进 `06-low-level-design.md` §1.2，自举前端全部写入点加容量检查、超限报 `error: too many … (limit N)` 并 exit 1（此前是静默写穿到相邻表），`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`。**未做**：扩容量本身（硬编码上限不随输入增长，需另议 `.bss` 体积与固定点） |
-| T-09 | 模块系统 `require` / 按符号 import | 原 `design/模块设计.md` 草案方案 | T-05 | **废弃（2026-12-10）**：ADR-0016 采纳四层模型，`require` 草案收敛并随该文件标 Deprecated；由 T-16 承接。编号保留不复用 |
+| T-08 | 规模上限与内存审计 | `limits` 套件扩容；自举前端固定数组上限登记 | T-05 | 完成（TC-0016，2026-11-17）：上限表进 `low-level-design.md` §1.2，自举前端全部写入点加容量检查、超限报 `error: too many … (limit N)` 并 exit 1（此前是静默写穿到相邻表），`bootstrap/stage1_limit_*` 3 条用例锁住 `tok_*`/`loc_*`/`glob_*`。**未做**：扩容量本身（硬编码上限不随输入增长，需另议 `.bss` 体积与固定点） |
+| T-09 | 模块系统 `require` / 按符号 import | 原 `design/module-design-deprecated.md` 草案方案 | T-05 | **废弃（2026-12-10）**：ADR-0016 采纳四层模型，`require` 草案收敛并随该文件标 Deprecated；由 T-16 承接。编号保留不复用 |
 | T-16 | 四层代码组织模型落地（ADR-0016） | 按切片实施：① Package 清单/锁/版本/依赖图（ADR-0018/0019/0020/0042/0045/0046）；② Module 多源文件 + DAG + 三层可见性 + 独立 `.obj`/`.mtmi`；③ Namespace 逻辑层与 `::`/`.` 分隔符（ADR-0017）；④ 三层标准库 `core`/`alloc`/`std` 与 Runtime 分离（ADR-0030）；⑤ 双前端一致性与固定点复验 | T-05、ADR-0016 | **已闭环（2026-12-30 收口）**：① 只读/获取/求解/闭包/锁写入（TC-0029～0036、TC-0136～0139、TC-0141、TC-0235）、② 多文件模块/独立 `.obj`/`.mtmi` 与三层可见性（TC-0042/0043）、③ 分隔符与逻辑 `namespace`/`use`（TC-0024～0028、TC-0044）、④ 三层标准库命名/L1 拆层/freestanding 分层门禁（TC-0132/0133/0134）、⑤ 双前端固定点复验已落地，`BUG-043` 已于 `TC-0135` 修复（包管理 CLI 归 C11 驱动层） |
 | T-10 | CI 与远端 | 已启用 GitHub Actions（`.github/workflows/ci.yml`）；三平台（Windows / Linux / macOS x86_64）job 已就位（ADR-0054 / MAC-13） | ADR-0054 | macOS 本地 MAC-14 与 `TC-0231`～`TC-0240` 全量验证通过；云端 runner 与 Linux 全量套件持续补齐（`NP-13`） |
 | T-11 | 文档站点与索引增强 | 生成站点导航/搜索（当前仅目录） | T-04 | 待办（非阻塞） |
@@ -68,10 +68,10 @@ M7 执行主线（严格按「性能 > 安全性 > 掌控力 > 简洁」排期�
   P4 稳固：Windows 2 回归清零、NP-13（Linux 全量套件）、NP-15（L2 驱动边界）、远期 M5+（tatum+matum 协同）
 ```
 
-- **T-01～T-05、T-16 已全部完成**：详见上表与各自 ADR；`design/模块设计.md` 仍保持 `Deprecated`。
-- **平台支持声明按已验证边界限定**：Windows x64 与 macOS x86_64 hosted 均有双前端全量与固定点实测基线（见 `plan/status.md`）；Linux 侧已验证 C11/Tatum 普通目标与 freestanding ELF64（TC-0129），但 Linux 全量语言套件尚未补齐（RISK-02 / `NP-13`）。
+- **T-01～T-05、T-16 已全部完成**：详见上表与各自 ADR；`design/module-design-deprecated.md` 仍保持 `Deprecated`。
+- **平台支持声明按已验证边界限定**：Windows x64 与 macOS x86_64 hosted 均有双前端全量与固定点实测基线（见 `development-status.md`）；Linux 侧已验证 C11/Tatum 普通目标与 freestanding ELF64（TC-0129），但 Linux 全量语言套件尚未补齐（RISK-02 / `NP-13`）。
 - **T-25 与 M7 规划项未落地前不得写成既有能力（I-07）**：`ADR-0058` 目前为 `Proposed`，须批准后再开卡实施；M2～M4 及远期 M5+ 均须逐切片开 ADR 获批。
-- **32 位 x86（IA-32 保护模式）内核可选分支**：目前 `01-charter.md` §3.2 将 32 位 x86 列为未实现项；若后续需要支持 32 位 x86 内核，须先走 L3 ADR 解禁并在双前端新增 `x86-freestanding` 目标（`tatum` 侧已原生支持 `bits 32` 与 `elf32`）。
+- **32 位 x86（IA-32 保护模式）内核可选分支**：目前 `charter.md` §3.2 将 32 位 x86 列为未实现项；若后续需要支持 32 位 x86 内核，须先走 L3 ADR 解禁并在双前端新增 `x86-freestanding` 目标（`tatum` 侧已原生支持 `bits 32` 与 `elf32`）。
 
 ## 4. 门禁
 
@@ -80,9 +80,9 @@ M7 执行主线（严格按「性能 > 安全性 > 掌控力 > 简洁」排期�
 - [x] `python tools/check_docs.py` 0 error，且 `--selftest` 通过（2026-11-15）
 - [x] `python tools/doc_version.py --check` 无"未升版/连升两级"（2026-11-15；新增文件只校验初始 0.1，真实周期待首次提交后生效）
 - [x] `python tools/verify.py --docs-only` 通过（历史上 2026-11-16 由原 `.\verify.ps1 -DocsOnly` 达成，现行入口为 `python tools/verify.py --docs-only`）
-- [x] 全量测试全绿（`python tools/test.py`，最近一次数字见 `plan/status.md` §3——用例数只在该文件写，避免过期）
+- [x] 全量测试全绿（`python tools/test.py`，最近一次数字见 `development-status.md` §3——用例数只在该文件写，避免过期）
 - [x] 固定点一致（`python tools/bootstrap.py --mode all`，历史上 2026-11-15 由原 `bootstrap.ps1` 达成）
-- [x] 所有既有文档已在 `00-index.md` 登记，无未登记文件
+- [x] 所有既有文档已在 `index.md` 登记，无未登记文件
 - [x] `AGENTS.md` 与 `process/` 无相互矛盾条目
 
 ### G2：可移植性与健壮性（M3）

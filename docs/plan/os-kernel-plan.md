@@ -1,28 +1,28 @@
 ---
 title: Matum + Tatum x64 操作系统内核与 Shell 开发计划（AI 接手指南）
 doc_id: OS_KERNEL_PLAN
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-21
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
 # Matum + Tatum x64 操作系统内核与 Shell 开发计划（AI 接手指南）
 
-本文件是 [plan/roadmap.md](./roadmap.md) 中 **M6（`T-18`～`T-22`）** 的可执行拆解手册，面向需要接手后续开发的 AI 与人类协作者。唯一阶段/门禁权威出处仍为 [plan/roadmap.md](./roadmap.md)，实测运行数字以 [plan/status.md](./status.md) 为准。
+本文件是 [plan/roadmap.md](./roadmap.md) 中 **M6（`T-18`～`T-22`）** 的可执行拆解手册，面向需要接手后续开发的 AI 与人类协作者。唯一阶段/门禁权威出处仍为 [plan/roadmap.md](./roadmap.md)，实测运行数字以 [development-status.md](../development-status.md) 为准。
 
 ---
 
 ## 1. AI 接手必读约束（不可违反）
 
-在动任何代码前，必须遵守 [AGENTS.md](../../AGENTS.md) 与 [01-charter.md](../01-charter.md)：
+在动任何代码前，必须遵守 [AGENTS.md](../../AGENTS.md) 与 [charter.md](../charter.md)：
 
 1. **红线与不变量（`I-01`～`I-12`）**：
    - `src/ir/` 严禁出现任何平台寄存器名、段名或汇编方言（`I-02`）；
    - 语义解析只在前端/IR 生成阶段发生一次（`I-03`）；
    - 不自研汇编器/链接器，目标码必须通过 `tatum` / `tatum-link` 生成（`I-04`）；
-   - **双前端同步**：凡涉及语言特性、内建原语或 `--target=x64-freestanding` 行为变更，C11 前端（`src/`）与 L2 自举前端（`compiler/src/`）必须同步实现，且 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 12 模块固定点一致（`I-05`）。
+   - **双前端同步**：凡涉及语言特性、内建原语或 `--target=x64-freestanding` 行为变更，C11 前端（`src/`）与 L2 自举前端（`compiler/src/`）必须同步实现，且 `python tools/bootstrap.py --mode l2` 12 模块固定点一致（`I-05`）。
 2. **ADR 先行（`I-10`）**：新增语言语法、内建原语、ABI 契约或跨模块接口，必须先有 `Accepted` 状态的 ADR（如 `ADR-0022`～`ADR-0025`），再改代码。
 3. **跨仓只读与交接单（红线 11）**：`tatum` 仓库对 Matum 会话**只读**。需要 `tatum` / `tatum-link` 新增能力时，只能在 `tatum/.ai/inbox/` 下新建交接单（按「事实 → 依据 → 请求事项 → 验收建议 → 回执方式」五段写），严禁直接修改 `tatum/` 源码。
 4. **TDD 与可判定验收**：每个切片先写红阶段用例（`tests/freestanding/`、`tests/os_primitives/`、`tests/x64_os/`），再实现转绿；不伪造数字，不弱化断言。
@@ -59,10 +59,10 @@ source_of_truth: false
 ### 2.3 常用基线验证命令
 ```powershell
 . .\setup_env.ps1
-.\build.ps1 -SkipTest
-.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2
-.\test.ps1 -Category freestanding,os_primitives,x64_os -NoReport
-.\verify.ps1
+python tools/build.py
+python tools/bootstrap.py --mode l2
+python tools/test.py -c freestanding
+python tools/verify.py
 ```
 
 ---
@@ -115,7 +115,7 @@ source_of_truth: false
 ---
 
 ### 可选分支：32 位 x86（IA-32 保护模式）支持
-- 当前 [01-charter.md](../01-charter.md) §3.2 将 32 位 x86 列为未实现项。除非用户明确要求启动该分支，否则全部 OS 开发聚焦 **x86-64**。
+- 当前 [charter.md](../charter.md) §3.2 将 32 位 x86 列为未实现项。除非用户明确要求启动该分支，否则全部 OS 开发聚焦 **x86-64**。
 - 若启动 32 位 x86：必须先走 L3 ADR 修改宪章边界，并在 `src/backend/` 与 `compiler/src/` 新增 `x86-freestanding` 目标（`tatum` 侧已原生支持 `bits 32` 与 `elf32`/`win32`）。
 
 ---
@@ -134,14 +134,14 @@ source_of_truth: false
 
 每次只认领 **1 个切片**（例如 `T-19c` 或 `T-20a`），严格按以下步骤推进：
 
-1. **进场上下文**：读 `AGENTS.md` → `docs/plan/status.md` → 最新 `.ai/sessions/SESSION-*.md` → 本文件对应切片。
+1. **进场上下文**：读 `AGENTS.md` → `docs/development-status.md` → 最新 `.ai/sessions/SESSION-*.md` → 本文件对应切片。
 2. **建任务卡（DoR）**：在 `.ai/task-cards/` 新建 `TC-XXXX-<slug>.md`（模板见 `docs/process/task-card.md`），写明文件白名单与可判定验收标准；若触及语言/ABI 契约，先开并获批 ADR。
-3. **跑基线**：先跑 `.\verify.ps1` 或相关套件确认基线全绿。
+3. **跑基线**：先跑 `python tools/verify.py` 或相关套件确认基线全绿。
 4. **TDD 实施**：
    - 先写会红的测试用例（`tests/freestanding/`、`tests/os_primitives/` 或 `tests/x64_os/`）；
    - 修改 C11 前端与 `compiler/src/` 自举前端（若涉及编译器）或内核代码；
-   - 跑 `.\bootstrap.ps1 -NoClean -Toolchain tatum -Mode l2` 确认 12 模块固定点一致。
+   - 跑 `python tools/bootstrap.py --mode l2` 确认 12 模块固定点一致。
 5. **文档与全量门禁**：
    - 若修改了受控文档，正文改动必须配合 `version` +0.1（`python tools/doc_version.py --bump <files>`）及 `python tools/gen_docs_site.py`；
-   - 跑 `.\verify.ps1` 全绿（含构建、全部测试与文档门禁）。
+   - 跑 `python tools/verify.py` 全绿（含构建、全部测试与文档门禁）。
 6. **会话交接**：在 `.ai/sessions/` 新建交接记录，写清改动清单、实测命令与结果、未完成项，供下一位 AI 无缝接手；**未获用户许可不执行 `git commit`**。

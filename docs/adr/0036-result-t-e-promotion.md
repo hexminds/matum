@@ -1,10 +1,10 @@
 ---
 title: Result(T,E) 推广（阶段二）：带负载枚举、模式匹配与 `?` 错误传播
 adr_id: ADR-0036
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-23
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -107,7 +107,7 @@ source_of_truth: false
   - `?` 把 Ok/Err 变体名固化为语言约定，未来变更形状需新 ADR。
   - 全库迁移（S4）涉及多个 lib 模块与存量用例的批量改动，跨模块与跨单元单态化（BUG-031/032 同类边界）是已知高风险区。
 - **中性 / 后续义务**：
-  - 本 ADR `Accepted` 后须同步：新增/更新需求行（FR-33 补充、或新增 FR-34 错误处理）、`07-traceability.md`、`05-high-level-design.md`、`06-low-level-design.md`、`02-glossary.md`、`03-requirements.md`、ADR-README 索引与 `00-index`（各 +0.1）。
+  - 本 ADR `Accepted` 后须同步：新增/更新需求行（FR-33 补充、或新增 FR-34 错误处理）、`traceability.md`、`high-level-design.md`、`low-level-design.md`、`glossary.md`、`requirements.md`、ADR-README 索引与 `00-index`（各 +0.1）。
   - 每个切片（S1～S4）须各自任务卡 + 正例/负例 + 双前端 + 固定点验收；切片 ADR（如 S1 的具体 token 序列）按 ADR-0035 模式另开。
   - `panic` / `!` 类型、动态擦除复审、借用检查器为**本 ADR 范围外**的后续独立 ADR。
 
@@ -139,7 +139,7 @@ source_of_truth: false
 ## 关联
 
 - 需求：FR-33（显式分配器契约，`Result(T,E)` 推广为其未实现面）、FR-12（`enum`，本 ADR 扩展其语义）、FR-13（函数与调用约定）、FR-31（单态化泛型）
-- 文档：`design/next-gen-architecture.md` §3.6（错误处理蓝图，Draft）、`05-high-level-design.md`、`06-low-level-design.md`、`02-glossary.md`、`03-requirements.md`
+- 文档：`design/next-gen-architecture.md` §3.6（错误处理蓝图，Draft）、`high-level-design.md`、`low-level-design.md`、`glossary.md`、`requirements.md`
 - ADR：ADR-0026（受限函数指针，组合子不可行依据）、ADR-0028（单态化泛型，语法基线）、ADR-0030（三层 stdlib，`core` 层落点）、ADR-0032（unsafe 边界）、ADR-0033（引用类型）、ADR-0034（本 ADR 的上位契约）、ADR-0035（第一刀，`i32` 占位来源）
-- 追踪矩阵：`07-traceability.md` FR-33 行（`Result(T,E)` 推广由「未实现」转「部分/已覆盖」）
+- 追踪矩阵：`traceability.md` FR-33 行（`Result(T,E)` 推广由「未实现」转「部分/已覆盖」）
 - 任务卡：S1～S4 各切片任务卡（本 ADR 批准后按依赖顺序逐项建立）

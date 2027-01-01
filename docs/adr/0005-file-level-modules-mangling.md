@@ -1,10 +1,10 @@
 ---
 title: ADR-0005 模块系统采用文件级模块 + 符号前缀重命名
 adr_id: ADR-0005
-version: 0.2
+version: 0.3
 status: Superseded
 owner: funnyddq
-last_reviewed: 2026-12-10
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -16,7 +16,7 @@ source_of_truth: false
 
 取代的是**目标模型**：ADR-0016 确立四层模型为正式方向；但本 ADR 描述的「一文件一模块 + `<模块>__<原名>` 重命名」**仍是当前代码与用例的实际实现**，在 T-16 逐切片落地前不得宣称已切换。过渡期以本文件为现状态事实源，以 ADR-0016 为目标态事实源。
 
-`design/模块设计.md` 的 `require` 草案同时收敛（该文件已标 Deprecated 并指向 ADR-0016）。
+`design/module-design-deprecated.md` 的 `require` 草案同时收敛（该文件已标 Deprecated 并指向 ADR-0016）。
 
 ## 背景
 
@@ -25,15 +25,15 @@ source_of_truth: false
 - **显式依赖声明 + 按符号导入**（`require` 模块、`import mod.symbol`、`export`），适合做成稳定 ABI；
 - **文件级模块 + 整文件导入**（`module name;`、`import "path" as alias;`），实现简单，但符号最终要落在一个编译单元里。
 
-本项目走的是第二条，并且在合并 AST 时对非根模块的顶层符号做前缀重命名（`<模块名>__<原名>`）。`design/模块设计.md` 里保留了一份理想设计草案（`require`/按符号 `import`），但至今未实现。
+本项目走的是第二条，并且在合并 AST 时对非根模块的顶层符号做前缀重命名（`<模块名>__<原名>`）。`design/module-design-deprecated.md` 里保留了一份理想设计草案（`require`/按符号 `import`），但至今未实现。
 
 ## 约束
 
-- 不引入独立目标文件与二进制模块 ABI（`01-charter.md` §3.2）。
+- 不引入独立目标文件与二进制模块 ABI（`charter.md` §3.2）。
 - 根模块必须保持原符号名，否则 `main`、`print` 等入口与预置库失效。
 - 必须支持同名符号跨模块共存、私有符号不可跨模块访问、别名冲突可诊断。
 - 必须能检测循环导入。
-- 自举前端暂不支持模块系统（`05-high-level-design.md` §3），所以实现不能依赖只有自举侧才有的能力。
+- 自举前端暂不支持模块系统（`high-level-design.md` §3），所以实现不能依赖只有自举侧才有的能力。
 
 ## 备选方案
 
@@ -63,8 +63,8 @@ source_of_truth: false
 ## 后果
 
 - **正面**：多文件程序可用；库（`src/lib`）可按模块组织；错误信息可定位到模块与别名；无 ABI 负担。
-- **负面**：符号名在汇编与诊断中带 `__` 前缀；无法增量编译（每次全量解析所有导入）；`export` 语义只覆盖函数与全局变量，类型靠限定名而非 `export`；`design/模块设计.md` 的理想设计长期悬空，容易被误读为"已支持 `require`"。
-- **中性 / 后续义务**：`design/模块设计.md` 标注为 `Draft` 并在 `00-index.md` 说明其为未实现设计；新增模块规则必须同步 `design/architecture.md` §2.3–2.4 与 `06-low-level-design.md` §5。
+- **负面**：符号名在汇编与诊断中带 `__` 前缀；无法增量编译（每次全量解析所有导入）；`export` 语义只覆盖函数与全局变量，类型靠限定名而非 `export`；`design/module-design-deprecated.md` 的理想设计长期悬空，容易被误读为"已支持 `require`"。
+- **中性 / 后续义务**：`design/module-design-deprecated.md` 标注为 `Draft` 并在 `index.md` 说明其为未实现设计；新增模块规则必须同步 `design/architecture.md` §2.3–2.4 与 `low-level-design.md` §5。
 
 ## 不变量合规检查
 
@@ -84,5 +84,5 @@ source_of_truth: false
 ## 关联
 
 - 需求：FR-17、FR-18
-- 文档：`design/architecture.md` §2.3 §2.4、`design/模块设计.md`、`06-low-level-design.md` §5、`05-high-level-design.md` §3
+- 文档：`design/architecture.md` §2.3 §2.4、`design/module-design-deprecated.md`、`low-level-design.md` §5、`high-level-design.md` §3
 - 追踪矩阵：FR-17、FR-18 行

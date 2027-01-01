@@ -1,10 +1,10 @@
 ---
 title: Matum 构建与运维
 doc_id: OPERATIONS
-version: 0.31
+version: 0.32
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -18,7 +18,7 @@ source_of_truth: true
 | --- | --- | --- |
 | Windows 10/11 x64 | Windows 构建、自举与运行测试平台 | — |
 | Linux x86_64 | GCC/CMake 构建 C11 stage0；Tatum 原生语法生成普通目标与 freestanding ELF64；Tatum 与 `tatum-link` 用于 L1/L2 自举 | `gcc --version`、`cmake --version`、`tatum --help` |
-| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc` 并运行全量套件（含 Bochs 执行的 `rom8086`），夹具平台化与 L2 固定点已打通，CI 已加 macOS x86_64 job；`verify.py --bootstrap` 收口复验待 MAC-14，**未落地前不得宣称可用**；实测基线见 `plan/status.md` §1、§2.1 | `uname -m`、`sw_vers` |
+| macOS x86_64（Darwin） | 已立项为一等 hosted 目标（ADR-0054，2026-12-27 接受；Tatum `macho64` + Darwin 运行时），按 `docs/plan/macos-hosted-target-plan.md` 的 `MAC` 切片实施中：可构建 `matumc` 并运行全量套件（含 Bochs 执行的 `rom8086`），夹具平台化与 L2 固定点已打通，CI 已加 macOS x86_64 job；`verify.py --bootstrap` 收口复验待 MAC-14，**未落地前不得宣称可用**；实测基线见 `development-status.md` §1、§2.1 | `uname -m`、`sw_vers` |
 | Visual Studio 2022+（含 C++ 工作负载） | 需要 `cl`、`ml64`、`link`；本机实测 VS 18 Enterprise / MSVC **14.52.37025**（2026-12-10；此前为 14.51.36231，VS 自身更新后已升版） | `python tools/doctor.py` |
 | Windows SDK | 提供 `rc`、`mt` 与链接库；本机实测 10.0.26100 | `where rc` |
 | CMake | ≥ 3.21（本机 4.3.1-msvc1） | `cmake --version` |
@@ -50,7 +50,7 @@ Windows 端 `tools/build.py`、`tools/doctor.py`、`tools/test.py`、`tools/boot
 | 文档站点生成 | `python tools/gen_docs_site.py`（产物在 `docs/site/`，不入库） |
 | 提示音 | `python tools/notify.py --type done`（`attention` / `fail`） |
 | 获取与校验依赖闭包 | `matumc --manifest <manifest.toml> --fetch` 获取并校验源树，缓存位于根项目；`matumc --manifest <manifest.toml> --verify-lock <matum.lock>` 只读检查已有源树清单和锁，不获取依赖。两者均可用 `--registry <dir>` 指定镜像 |
-| 依赖版本求解（只读，不写 `matum.lock`） | `matumc --manifest <manifest.toml> --resolve`（ADR-0042 三层求解与 ADR-0043 声明序 BFS 闭包；跨层冲突报错且不回溯，逐行 `resolved=<alias> id=... version=... source=... checksum=...`，见 `06-low-level-design.md` §7） |
+| 依赖版本求解（只读，不写 `matum.lock`） | `matumc --manifest <manifest.toml> --resolve`（ADR-0042 三层求解与 ADR-0043 声明序 BFS 闭包；跨层冲突报错且不回溯，逐行 `resolved=<alias> id=... version=... source=... checksum=...`，见 `low-level-design.md` §7） |
 
 构建产物：`python tools/build.py`（`CMakePresets.json`）固定在 `build/debug/matumc[.exe]` 与 `build/release/matumc[.exe]`（Windows/Linux/macOS 统一 Ninja 单配置扁平布局）。测试报告写在 `tests/test_reports/{results.json,report.html}`（gitignore）。
 
@@ -155,7 +155,7 @@ cl /nologo /std:c11 /utf-8 /D_CRT_SECURE_NO_WARNINGS /Isrc /Isrc\platform /Isrc\
 
 ### 4.2 用 MSYS2 的 mingw64 GCC 做第二编译器验证
 
-MSVC 是唯一必需工具链（`04-tech-selection.md` §3），但「同一份源码换个编译器还能编、还能跑全套件」是「代码是标准 C11 而不是 MSVC 方言」的直接证据。GCC 只在验证时用，**不进构建链路**。
+MSVC 是唯一必需工具链（`technology-selection.md` §3），但「同一份源码换个编译器还能编、还能跑全套件」是「代码是标准 C11 而不是 MSVC 方言」的直接证据。GCC 只在验证时用，**不进构建链路**。
 
 前置：MSYS2 装了 mingw64 工具链（`pacman --noconfirm -S --needed mingw-w64-x86_64-gcc`，本机实测 16.2.0）。
 
@@ -192,9 +192,9 @@ Remove-Item build\matumc-msvc.bak
 远端为 `https://github.com/hexminds/matum`，CI 配置见 `.github/workflows/ci.yml`（`docs-and-governance` + `build-windows` + `build-linux` + `build-macos`）；无安装包。发布以"可复现的本地产物"为准：
 
 1. `python3 tools/verify.py` 全绿（文档门禁 + 构建 + 全量测试）；改动 L2 / 双前端时加 `--bootstrap`；
-2. 记录环境（MSVC/CMake/Windows SDK 或 Darwin/Tatum 版本）到 `plan/status.md` 的"最近实测"；
+2. 记录环境（MSVC/CMake/Windows SDK 或 Darwin/Tatum 版本）到 `development-status.md` 的"最近实测"；
 3. 产物：`build/matumc.exe`（Windows）或 `build/debug/matumc` / `build/release/matumc`（POSIX）+ `src/lib/`；
-4. 不使用代码签名（已知缺口，见 `08-security-privacy.md` §3）。
+4. 不使用代码签名（已知缺口，见 `security-privacy.md` §3）。
 
 **CI 与远端口径**：CI 由提交 `9053079` 落地，macOS x86_64 job 由 `ADR-0054` 决策 7 授权（TC-0198 / MAC-13）；新增平台 job 或改变门禁判定口径按 `process/change-control.md` 分级处理，必要时新开 ADR。此前「当前无远端、无 CI」与「启用 CI 需新增 ADR」的过时表述已按 `BUG-082` 修正。
 
@@ -203,7 +203,7 @@ Remove-Item build\matumc-msvc.bak
 | 场景 | 做法 |
 | --- | --- |
 | 编译产物行为异常 | 回到上一个已知良好的提交重新构建；旧 `.exe` 可并存，无数据迁移 |
-| 语言行为变更被否决 | `git revert` 生成新提交；同步把 `07-traceability.md` 对应行状态退回 `Implemented` |
+| 语言行为变更被否决 | `git revert` 生成新提交；同步把 `traceability.md` 对应行状态退回 `Implemented` |
 | 文档门禁误伤（规则过严） | 走 L2 变更修订 `tools/check_docs.py`，**不得**用 `--no-verify` 绕过 |
 | 测试用例期望值写错 | 按"测试写错属 TDD 正常修正"处理，在任务卡记录红/绿证据；不得为通过而放宽正确性判据 |
 
@@ -215,4 +215,4 @@ Remove-Item build\matumc-msvc.bak
 
 ## 8. 运行数字
 
-用例数、套件数、通过率只在 `plan/status.md` 维护，且必须由命令实测（`AGENTS.md` §9 规则 2）。本文件不写数字。
+用例数、套件数、通过率只在 `development-status.md` 维护，且必须由命令实测（`AGENTS.md` §9 规则 2）。本文件不写数字。

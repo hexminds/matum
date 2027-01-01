@@ -8,9 +8,9 @@
   2. doc_id 全局唯一（ADR 用 adr_id，且与文件名一致）
   3. ADR 编号从 0001 起连续、与 adr/README.md 索引一致
   4. Markdown 相对链接指向的文件存在
-  5. docs/ 下每个 .md 都被 00-index.md 登记
+  5. docs/ 下每个 .md 都被 index.md 登记
   6. 文档中引用的 FR/NFR/ADR/T/RISK/BUG 编号都能找到定义
-  7. 每条 FR/NFR 都在 07-traceability.md 中有对应行
+  7. 每条 FR/NFR 都在 traceability.md 中有对应行
   8. src/ir/ 中不得出现汇编方言文本与寄存器名（宪章 I-02）
 
 用法：
@@ -42,9 +42,9 @@ REQUIRED_KEYS = {
 }
 
 # 索引文件（文档地图），必须登记 docs/ 下所有文档
-INDEX_FILE = "docs/00-index.md"
-REQ_FILE = "docs/03-requirements.md"
-TRACE_FILE = "docs/07-traceability.md"
+INDEX_FILE = "docs/index.md"
+REQ_FILE = "docs/requirements.md"
+TRACE_FILE = "docs/traceability.md"
 ADR_INDEX = "docs/adr/README.md"
 ROADMAP_FILE = "docs/plan/roadmap.md"
 RISKS_FILE = "docs/plan/risks.md"
@@ -497,21 +497,21 @@ def _fm_adr(n: int) -> str:
 def _build_valid_tree(root: Path) -> None:
     _write(root / "AGENTS.md", _fm("AGENTS") + "# AGENTS\n引用 ADR-0001 与 FR-01。\n")
     _write(
-        root / "docs/00-index.md",
+        root / "docs/index.md",
         _fm("INDEX")
         + "# 索引\n\n| 文件 |\n| --- |\n"
-        + "| [宪章](./01-charter.md) |\n| [需求](./03-requirements.md) |\n"
-        + "| [追踪](./07-traceability.md) |\n| [ADR 索引](./adr/README.md) |\n"
+        + "| [宪章](./charter.md) |\n| [需求](./requirements.md) |\n"
+        + "| [追踪](./traceability.md) |\n| [ADR 索引](./adr/README.md) |\n"
         + "| [ADR-0001](./adr/0001-x.md) |\n| [路线图](./plan/roadmap.md) |\n"
         + "| [风险](./plan/risks.md) |\n",
     )
-    _write(root / "docs/01-charter.md", _fm("CHARTER") + "# 宪章\n不变量 I-01。\n")
+    _write(root / "docs/charter.md", _fm("CHARTER") + "# 宪章\n不变量 I-01。\n")
     _write(
-        root / "docs/03-requirements.md",
+        root / "docs/requirements.md",
         _fm("REQ") + "# 需求\n\n| ID | 需求 |\n| --- | --- |\n| FR-01 | 词法 |\n",
     )
     _write(
-        root / "docs/07-traceability.md",
+        root / "docs/traceability.md",
         _fm("TRACE") + "# 追踪\n\n| FR | 测试 |\n| --- | --- |\n| FR-01 | basics |\n",
     )
     _write(root / "docs/plan/roadmap.md", _fm("ROADMAP") + "# 路线\n\n| ID | 任务 |\n| --- | --- |\n| T-01 | 框架 |\n")
@@ -541,16 +541,16 @@ def selftest() -> int:
 
     def add_doc_missing_key(root: Path) -> None:
         _write(
-            root / "docs/02-glossary.md",
+            root / "docs/glossary.md",
             "---\ntitle: 术语\ndoc_id: GLOSSARY\nstatus: Accepted\n---\n\n# 术语\n",
         )
 
     def dup_doc_id(root: Path) -> None:
-        _write(root / "docs/02-glossary.md", _fm("CHARTER") + "# 重复 ID\n")
+        _write(root / "docs/glossary.md", _fm("CHARTER") + "# 重复 ID\n")
 
     def broken_link(root: Path) -> None:
         _write(
-            root / "docs/02-glossary.md",
+            root / "docs/glossary.md",
             _fm("GLOSSARY") + "# 术语\n见 [不存在](./09-nope.md)。\n",
         )
 
@@ -558,14 +558,14 @@ def selftest() -> int:
         _write(root / "docs/adr/0003-y.md", _fm_adr(3) + "# ADR-0003\n")
 
     def index_missing(root: Path) -> None:
-        _write(root / "docs/02-glossary.md", _fm("GLOSSARY") + "# 术语\n")
+        _write(root / "docs/glossary.md", _fm("GLOSSARY") + "# 术语\n")
 
     def dangling_fr(root: Path) -> None:
-        _write(root / "docs/02-glossary.md", _fm("GLOSSARY") + "# 术语\n见 FR-99。\n")
+        _write(root / "docs/glossary.md", _fm("GLOSSARY") + "# 术语\n见 FR-99。\n")
 
     def missing_trace(root: Path) -> None:
         _write(
-            root / "docs/03-requirements.md",
+            root / "docs/requirements.md",
             _fm("REQ") + "# 需求\n\n| ID | 需求 |\n| --- | --- |\n| FR-01 | 词法 |\n| FR-02 | 语法 |\n",
         )
 
@@ -574,7 +574,7 @@ def selftest() -> int:
 
     def bad_status(root: Path) -> None:
         _write(
-            root / "docs/02-glossary.md",
+            root / "docs/glossary.md",
             _fm("GLOSSARY").replace("status: Accepted", "status: Done") + "# 术语\n",
         )
 
@@ -593,7 +593,7 @@ def selftest() -> int:
         root = Path(tmp)
         _build_valid_tree(root)
         _write(
-            root / "docs/01-charter.md",
+            root / "docs/charter.md",
             _fm("CHARTER") + "# 宪章\n不变量 I-01。示例 `fn f[T](...)` 与 `[x](not-a-link)`。\n",
         )
         rep = run_checks(root)

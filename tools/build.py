@@ -126,7 +126,7 @@ def _find_tool(name: str, env: dict[str, str]) -> str:
 
     print(
         f"Error: '{name}' not found on PATH or inside Visual Studio installation.\n"
-        "See docs/09-operations.md for setup details.",
+        "See docs/operations.md for setup details.",
         file=sys.stderr,
     )
     sys.exit(1)

@@ -1,17 +1,17 @@
 ---
 title: Next-Gen Matum Architecture Blueprint (OS / BIOS / UEFI Systems Language)
 doc_id: NEXT_GEN_ARCH
-version: 0.6
+version: 0.7
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
 # Next-Gen Matum Architecture Blueprint
 
 > [!NOTE]
-> **Document Status (`Draft`)**: This document records the interactive architecture and language-design decisions made on 2026-12-15 for evolving Matum into a modern, legacy-free C-like systems language targeting **Operating Systems, BIOS (16-bit/32-bit), and UEFI** development. It is a design blueprint and does **not** override the current implemented compiler baseline described in [01-charter.md](../01-charter.md) or [ADR-0016](../adr/0016-four-layer-package-architecture.md) until formally promoted by subsequent ADRs.
+> **Document Status (`Draft`)**: This document records the interactive architecture and language-design decisions made on 2026-12-15 for evolving Matum into a modern, legacy-free C-like systems language targeting **Operating Systems, BIOS (16-bit/32-bit), and UEFI** development. It is a design blueprint and does **not** override the current implemented compiler baseline described in [charter.md](../charter.md) or [ADR-0016](../adr/0016-four-layer-package-architecture.md) until formally promoted by subsequent ADRs.
 
 ---
 

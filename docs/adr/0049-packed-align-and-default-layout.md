@@ -1,10 +1,10 @@
 ---
 title: 显式布局属性（packed、align(N)）、统一裸 struct 默认布局与存储地址对齐承诺
 adr_id: ADR-0049
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -86,7 +86,7 @@ source_of_truth: false
 4. 堆对象（`new`）：依赖底层 `malloc` 的 16 字节对齐（v1 A ≤ 16），不新增额外分配器包装。
 5. **范围外（本卡不承诺）**：`packed` 结构体内部未对齐标量字段的地址不要求按标量自然对齐（这正是 packed 语义，由编译器后端按字节/非对齐安全方式生成访问，既有路径不变）；8086-rom 目标只承诺 D1～D3 的布局元数据一致，不新增 16 位段/栈对齐发射承诺；N > 16 的高对齐不在 v1。
 
-### D5 L2 内部编码与护栏（`06-low-level-design.md` §12）
+### D5 L2 内部编码与护栏（`low-level-design.md` §12）
 
 - `AST_STRUCT_DECL` 的 `flags` 位分配扩展：bits 0..1 `layout_mode`、bit 2 `must_use`、bits 3..4 `vis`、bit 5/6 函数 `naked`/`interrupt`、bit 7 `is_cls` 保持不变；新增 **bits 8..10 `align_code`**（0 = 未指定，1..5 分别映射 N = 1, 2, 4, 8, 16）。
 - 实现须 `grep` 所有读取 struct `flags` 的位置（含 `mono_inst_struct`、可见性、类继承、8086 后端），确认只按上述既有掩码/移位取位、不把 `flags` 整体当枚举值比较，模板克隆自然继承 `flags` 中的 `align_code`。
@@ -134,4 +134,4 @@ source_of_truth: false
 - 关联 ADR：ADR-0047（`extern let`，内核外部符号配套）、ADR-0037（带负载枚举布局，不在本卡改布局）、ADR-0014（8086-rom 目标门禁）、ADR-0022（`x64-freestanding`）
 - 缺陷：BUG-061（C11/L2 默认布局分歧）、BUG-062（struct 全局/局部变量地址未按对齐排放）
 - 任务卡：TC-0161
-- 文档：`docs/03-requirements.md`、`docs/05-high-level-design.md` §3、`docs/06-low-level-design.md` §4/§6/§12、`docs/design/keywords.md` §3、`docs/07-traceability.md`
+- 文档：`docs/requirements.md`、`docs/high-level-design.md` §3、`docs/low-level-design.md` §4/§6/§12、`docs/design/keywords.md` §3、`docs/traceability.md`

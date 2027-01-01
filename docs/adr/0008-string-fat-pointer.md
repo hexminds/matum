@@ -1,10 +1,10 @@
 ---
 title: ADR-0008 String 采用 {ptr,len} 胖指针切片
 adr_id: ADR-0008
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -56,7 +56,7 @@ Accepted（回溯自既有实现：`design/architecture.md` §10.3、`design/des
 
 - **正面**：零拷贝、O(1) 长度、可含任意字节、与 `Slice`/`Str` 视图统一；切片与函数传参无语义歧义。
 - **负面**：`String` 不是指针却占 2 个槽，调用约定比"单寄存器"复杂；两个变量共享字节 → 修改数据需通过 `pointer(byte)` 显式进行，容易出现"看起来是副本"的误解；与 C API 交互必须转换；`len` 是字节数不是字符数，`len()` 与"字符个数"不是一回事（`strings/test_unicode` 覆盖）。
-- **中性 / 后续义务**：`06-low-level-design.md` §3 §4 的布局与落位规则变更需 ADR；`design/memory.md` 的拥有型容器约定（禁按值拷贝）与本决策配套。
+- **中性 / 后续义务**：`low-level-design.md` §3 §4 的布局与落位规则变更需 ADR；`design/memory.md` 的拥有型容器约定（禁按值拷贝）与本决策配套。
 
 ## 不变量合规检查
 
@@ -76,5 +76,5 @@ Accepted（回溯自既有实现：`design/architecture.md` §10.3、`design/des
 ## 关联
 
 - 需求：FR-03、FR-13、FR-19
-- 文档：`design/architecture.md` §10.3、`design/design.md` §1.6、`06-low-level-design.md` §3 §4、`design/memory.md` §5.3
+- 文档：`design/architecture.md` §10.3、`design/design.md` §1.6、`low-level-design.md` §3 §4、`design/memory.md` §5.3
 - 追踪矩阵：FR-03 行

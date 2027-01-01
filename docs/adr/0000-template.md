@@ -1,16 +1,17 @@
 ---
 title: ADR 模板
 adr_id: ADR-XXXX
-version: 0.1
+version: 0.2
 status: Proposed
 owner: 填写决策者
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
 # ADR-XXXX 简明标题
 
 > 复制本文件为 `NNNN-kebab-case.md`，编号取当前最大编号 +1。模板本身不参与编号连续性检查。
+> **Language policy**: New ADRs default to **English** as the single source of truth. Optional Chinese translations go under `docs/zh-Hans/adr/` with the same `adr_id`.
 
 ## 状态
 
@@ -62,5 +63,5 @@ source_of_truth: false
 ## 关联
 
 - 需求：FR-xx、NFR-xx
-- 文档：`04-tech-selection.md` §x、`05-high-level-design.md` §x、`06-low-level-design.md` §x
+- 文档：`technology-selection.md` §x、`high-level-design.md` §x、`low-level-design.md` §x
 - 追踪矩阵：需更新的行

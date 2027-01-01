@@ -17,4 +17,4 @@ python tools/build.py
 python tools/verify.py
 ```
 
-详细文档导航见 [docs/00-index.md](docs/00-index.md) 与 [AGENTS.md](AGENTS.md)。
+详细文档导航见 [docs/index.md](docs/index.md) 与 [AGENTS.md](AGENTS.md)。

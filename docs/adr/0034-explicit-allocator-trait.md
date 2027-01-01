@@ -1,10 +1,10 @@
 ---
 title: 显式分配器契约（Allocator trait 与静态单态化分派）
 adr_id: ADR-0034
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-22
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -93,7 +93,7 @@ source_of_truth: false
   - 静态单态化带来实例数与编译时间增长（ADR-0028 已登记的负向后果）。
   - 动态擦除被推迟，若 ADR-0028 长期不复审，跨模块通用容器接口无法统一。
 - **中性 / 后续义务**：
-  - 批准时已同步（TC-0115）：新增 FR-33、`07-traceability.md` FR-33 行、`03-requirements.md` 需求表、`05-high-level-design.md` 双前端对照、`06-low-level-design.md` 类型与诊断契约、`02-glossary.md` 术语。
+  - 批准时已同步（TC-0115）：新增 FR-33、`traceability.md` FR-33 行、`requirements.md` 需求表、`high-level-design.md` 双前端对照、`low-level-design.md` 类型与诊断契约、`glossary.md` 术语。
   - ADR-0027 已改 `Superseded` 并在正文顶部写明替代者；ADR-0028 条款**未失效**（v1 纯静态单态化不触发运行期分派），动态擦除启用时另开复审 ADR。
   - 独立 ADR（待开）：`Result(T,E)` 阶段一、借用检查器、`Box(T,A)` 自动 Drop、`AllocFlags.Atomic` 静态检查、动态擦除复审；trait 语法与双前端实现任务卡。
   - 独立任务卡与测试：trait 正例、未传分配器负例、双前端固定点复验。
@@ -128,6 +128,6 @@ source_of_truth: false
 - 决策来源：`.workbuddy/memory/2026-12-21.md`（2026-12-21 八题交互式方案评审）
 - 外部输入：《Matum 内存管理与分配器规范（RFC）》（用户提供，非本仓受控文档）
 - 需求：FR-11（`new`/`delete`）、FR-13（函数与调用约定）、FR-31（单态化泛型）、FR-28（8086-rom 拒绝）、NFR-01（确定性）、NFR-05（诊断可定位）
-- 文档：`design/next-gen-architecture.md`（蓝图标注 Draft）、`design/memory.md`、`implementation/memory-implementation.md`、`06-low-level-design.md`
+- 文档：`design/next-gen-architecture.md`（蓝图标注 Draft）、`design/memory.md`、`implementation/memory-implementation.md`、`low-level-design.md`
 - ADR：ADR-0026（函数指针，已落地）、ADR-0027（堆钩子，触发本复审）、ADR-0028（单态化泛型）、ADR-0030（三层 stdlib）、ADR-0032（unsafe 边界）
-- 追踪矩阵：`07-traceability.md`（已新增 FR-33 分配器契约对应行，实现/测试证据待后续切片补）
+- 追踪矩阵：`traceability.md`（已新增 FR-33 分配器契约对应行，实现/测试证据待后续切片补）

@@ -1,16 +1,16 @@
 ---
 title: Matum 高层设计
 doc_id: HLD
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
 # 高层设计
 
-本文件描述**分层、数据流、进程模型与可替换点**。单个模块内部的算法与数据结构见 `06-low-level-design.md` 与其指向的详细文档。
+本文件描述**分层、数据流、进程模型与可替换点**。单个模块内部的算法与数据结构见 `low-level-design.md` 与其指向的详细文档。
 
 ## 1. 系统上下文
 
@@ -28,7 +28,7 @@ source_of_truth: true
 ```
 
 - **平台外部依赖**：Windows 使用 `ml64`/`link`；Linux x86_64 使用 `tatum`/`tatum-link`。Linux stage0 由 GCC/CMake 构建。
-- **Linux C11 ABI**：Linux x86-64 后端遵守 SysV AMD64；普通目标由 Tatum 汇编并链接，`x64-freestanding` 只生成 ELF64 relocatable object，不注入 Linux syscall 或运行时胶水。聚合值与返回值分类契约见 `06-low-level-design.md` §3；该支持不代表 macOS/Mach-O 已实现。
+- **Linux C11 ABI**：Linux x86-64 后端遵守 SysV AMD64；普通目标由 Tatum 汇编并链接，`x64-freestanding` 只生成 ELF64 relocatable object，不注入 Linux syscall 或运行时胶水。聚合值与返回值分类契约见 `low-level-design.md` §3；该支持不代表 macOS/Mach-O 已实现。
 - **无网络、无服务、无运行时守护进程**：一次调用完成一次编译。
 - **两种前端**：C 前端（`src/`，功能完整）与自举前端（`matumc.mtm`，能力子集），二者共享语言规范但不共享代码。
 
@@ -128,7 +128,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 ## 7. 部署与产物
 
 - **产物形态**：单个 `matumc.exe`（Release 约 400KB Debug 量级），无安装器、无注册表项、无服务。
-- **安装方式**：把 `matumc.exe` 与 `src/lib/` 放在同一相对布局下即可；库搜索路径可用 `MATUM_LIB_PATH` 覆盖（`06-low-level-design.md` §7）。
+- **安装方式**：把 `matumc.exe` 与 `src/lib/` 放在同一相对布局下即可；库搜索路径可用 `MATUM_LIB_PATH` 覆盖（`low-level-design.md` §7）。
 - **发布门禁**：`plan/roadmap.md` 的 Gate 通过；`python tools/test.py` 全绿；`python tools/bootstrap.py --mode l2` 固定点一致。
 - **回滚**：旧版可执行文件保留即可，无数据迁移；仓库层面用 `git revert`（`process/change-control.md` §6）。
 
@@ -136,7 +136,7 @@ C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。
 
 本文件只给分层与契约边界；具体类型定义、指令集、算法伪代码、诊断格式见：
 
-- `06-low-level-design.md`（契约索引）
+- `low-level-design.md`（契约索引）
 - `design/architecture.md`（结构与算法）
 - `design/design.md`（类型系统语义）
 - `design/keywords.md`（语言关键字与语法）

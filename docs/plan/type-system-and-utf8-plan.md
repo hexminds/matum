@@ -1,10 +1,10 @@
 ---
 title: Matum 类型系统演进与 UTF-8 / C 字符串支持计划
 doc_id: PLAN-TYPE-UTF8
-version: 0.9
+version: 0.10
 status: Draft
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -12,7 +12,7 @@ source_of_truth: true
 
 本文汇总两部分内容并给出可执行路线：
 
-1. 对 Matum 当前原生数据类型（`src/ast.h`、`docs/06-low-level-design.md` §4）的系统性分析、不足与缺失类型规划；
+1. 对 Matum 当前原生数据类型（`src/ast.h`、`docs/low-level-design.md` §4）的系统性分析、不足与缺失类型规划；
 2. 面向 **Atalanta 内核以 UTF-8 为核心**的目标，设计零堆优先的完整 UTF-8 支持能力与严格的 C 字符串（NUL 结尾）双向兼容方案。
 
 > 本计划属**规划文档**（`Draft`）。任何涉及语言语法、IR 契约、类型布局或 `ADR-0008` / `ADR-0030` 语义变更的切片，开工前仍须按 `AGENTS.md` §6 开 L2/L3 ADR 并获批准（I-07 / I-10）。
@@ -21,7 +21,7 @@ source_of_truth: true
 
 ## 1. 现状基线
 
-### 1.1 原生数据类型现状（`src/ast.h`、`docs/06-low-level-design.md` §4）
+### 1.1 原生数据类型现状（`src/ast.h`、`docs/low-level-design.md` §4）
 
 | 类别 | 现有类型 | 布局 / 编码现状 |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ source_of_truth: true
 
 ## 7. 关联
 
-- 架构与规范：`docs/01-charter.md`（I-02 / I-05 / I-07 / I-08）、`docs/06-low-level-design.md` §4 / §12
+- 架构与规范：`docs/charter.md`（I-02 / I-05 / I-07 / I-08）、`docs/low-level-design.md` §4 / §12
 - 关联 ADR：`ADR-0008`（`String` 胖指针）、`ADR-0030`（三层标准库）、`ADR-0032`（`unsafe` 边界）、`ADR-0033`（引用与 `immut`）、`ADR-0036～0039`（`Result` / `match` / `?`）、`ADR-0044`（Atalanta 静态程序）、`ADR-0047`（`extern let`，Accepted，TC-0162 已交付）、`ADR-0048`（聚合负载扩展）、`ADR-0049`（`packed`/`align(N)` 与默认布局，TC-0161）
 - 姊妹计划：`docs/plan/os-kernel-plan.md`、`docs/plan/os-language-plan.md`、`docs/plan/semver-lock-improvement-plan.md`
 

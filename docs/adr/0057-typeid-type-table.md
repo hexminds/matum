@@ -1,10 +1,10 @@
 ---
 title: interned TypeId 与 TypeTable 类型池重构（T3a / NP-09）
 adr_id: ADR-0057
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -34,7 +34,7 @@ source_of_truth: false
 - `I-03`（语义只解析一次）：类型驻留（interning）与名义身份解析在前端/AST 阶段完成，后端仅查询尺寸/对齐/分类，不再做名称反查。
 - `I-05` / `NFR-01`（确定性与固定点）：同一输入下 `TypeTable` 分配序列逐字节确定（禁用指针哈希、随机种子或未初始化内存）；`NP-09` 不改对外语言语义与 ABI，L2 12 模块固定点保持不变。
 - `I-06`：新增 `tests/limits/` 用例覆盖 >256 种唯一函数指针签名与深层嵌套复合类型；不得删改或弱化既有用例断言。
-- `I-10` / `I-11`：本 ADR 获批转为 `Accepted` 后方可开实施卡（`TC-0236` 起）并动源码；落地后同步更新 `docs/06-low-level-design.md` 与 `docs/07-traceability.md`。
+- `I-10` / `I-11`：本 ADR 获批转为 `Accepted` 后方可开实施卡（`TC-0236` 起）并动源码；落地后同步更新 `docs/low-level-design.md` 与 `docs/traceability.md`。
 
 ## 决策
 
@@ -90,7 +90,7 @@ source_of_truth: false
 - `I-07`（文档如实）：合规，本 ADR 已获批准，现状态文档随实施同步。
 - `I-08`～`I-09`：合规，不引入第三方依赖，仅用 C11 标准库。
 - `I-10`（ADR 先行）：合规，先起草并等待用户批准再动代码。
-- `I-11`（追踪一致）：合规，批准与落地时同步更新 `07-traceability.md`。
+- `I-11`（追踪一致）：合规，批准与落地时同步更新 `traceability.md`。
 - `I-12`（平台隔离）：合规，`src/types.{h,c}` 纯平台无关，无 `#ifdef _WIN32`。
 
 ## 变更记录

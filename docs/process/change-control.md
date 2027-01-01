@@ -1,10 +1,10 @@
 ---
 title: Matum 变更控制与漂移防护
 doc_id: CHANGE-CONTROL
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -67,20 +67,20 @@ source_of_truth: false
 
 | # | 检查项 | 对应文档 |
 | --- | --- | --- |
-| 1 | 是否违反 I-01～I-12 | `01-charter.md` §5 |
-| 2 | 是否引入术语表外的新概念 | `02-glossary.md` |
-| 3 | 哪些 FR/NFR 的验收标准受影响 | `03-requirements.md` |
-| 4 | 是否触及技术选型 §5 暂不引入清单 | `04-tech-selection.md` |
-| 5 | HLD 的分层/数据流/双前端对照表是否需更新 | `05-high-level-design.md` |
-| 6 | LLD 的 IR/调用约定/布局/命名/诊断契约是否需更新 | `06-low-level-design.md` |
-| 7 | 追踪矩阵哪些行需改状态或映射 | `07-traceability.md` |
+| 1 | 是否违反 I-01～I-12 | `charter.md` §5 |
+| 2 | 是否引入术语表外的新概念 | `glossary.md` |
+| 3 | 哪些 FR/NFR 的验收标准受影响 | `requirements.md` |
+| 4 | 是否触及技术选型 §5 暂不引入清单 | `technology-selection.md` |
+| 5 | HLD 的分层/数据流/双前端对照表是否需更新 | `high-level-design.md` |
+| 6 | LLD 的 IR/调用约定/布局/命名/诊断契约是否需更新 | `low-level-design.md` |
+| 7 | 追踪矩阵哪些行需改状态或映射 | `traceability.md` |
 | 8 | 哪些 ADR 需标 `Superseded` | `adr/README.md` |
 | 9 | 计划/风险是否需更新 | `plan/roadmap.md`、`plan/risks.md` |
 | 10 | `design/` 下详细设计文档是否需同步 | `design/*.md` |
-| 11 | 哪些用例需新增或失效 | `tests/**`、`07-traceability.md` |
+| 11 | 哪些用例需新增或失效 | `tests/**`、`traceability.md` |
 | 12 | 是否影响固定点（自举） | ADR-0004 |
-| 13 | 是否影响已有生成程序的 ABI（与外部 C 函数交互） | `06-low-level-design.md` §3 |
-| 14 | 是否影响安全边界（`asm` 透传、库搜索路径） | `08-security-privacy.md` |
+| 13 | 是否影响已有生成程序的 ABI（与外部 C 函数交互） | `low-level-design.md` §3 |
+| 14 | 是否影响安全边界（`asm` 透传、库搜索路径） | `security-privacy.md` |
 | 15 | 是否需要新开或关闭风险 | `plan/risks.md` |
 | 16 | 本轮改动哪些受控文档、是否已 `--bump` 且只升一级 | `document-versioning.md` |
 | 17 | 收口提示音类型是否明确 | `notification-protocol.md` |

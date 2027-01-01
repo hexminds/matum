@@ -1,10 +1,10 @@
 ---
 title: Matum 语言/编译器层 OS/Shell 支撑能力开发计划
 doc_id: OS_LANG_PLAN
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -75,8 +75,8 @@ source_of_truth: false
 
 - 每项语言/ABI/IR 契约变更须守 `I-05`（双前端同步 + 固定点）与 `I-10`（ADR 先行）。
 - L3 项（B7、C1~C5）须用户逐项显式批准后才进入 ADR 流程。
-- 每片落地走：任务卡 → 基线 → TDD（先红）→ 双前端实现 → 固定点复验 → `verify.ps1` 全绿。
-- 验收判定标准写在各 ADR 与任务卡；本文件不写运行数字（以 [plan/status.md](./status.md) 为准）。
+- 每片落地走：任务卡 → 基线 → TDD（先红）→ 双前端实现 → 固定点复验 → `python tools/verify.py` 全绿。
+- 验收判定标准写在各 ADR 与任务卡；本文件不写运行数字（以 [development-status.md](../development-status.md) 为准）。
 
 ## 6. 决策记录（2026-12-18 用户裁定）
 

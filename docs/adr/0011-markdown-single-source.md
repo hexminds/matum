@@ -1,10 +1,10 @@
 ---
 title: ADR-0011 Markdown 为唯一文档来源，HTML 改为本地生成
 adr_id: ADR-0011
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-20
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -23,7 +23,7 @@ Accepted（2026-11-15，治理改造的一部分）
 ## 约束
 
 - 不得删除文档（历史价值），不得让读者误以为 HTML 是权威。
-- 不得引入静态站点框架（MkDocs/Docusaurus，`04-tech-selection.md` §5）。
+- 不得引入静态站点框架（MkDocs/Docusaurus，`technology-selection.md` §5）。
 - 生成的 HTML 必须能离线打开（无 CDN、无外部字体）。
 - 不允许出现"提交了生成物但与源不一致"的情况——要么不提交生成物，要么门禁校验。
 
@@ -53,7 +53,7 @@ Accepted（2026-11-15，治理改造的一部分）
 
 - **正面**：只有一份内容需要维护；历史 HTML 仍在（可读旧版），但不再制造新的漂移；生成的站点可离线浏览，`docs/site/index.html` 有全文目录。
 - **负面**：生成的页面没有搜索、没有样式打磨；渲染器只支持子集，复杂 Markdown（脚注、任务列表嵌套）会退化为字面文本；历史 HTML 仍会误导不看横幅的读者。
-- **中性 / 后续义务**：新增 Markdown 结构时先扩渲染器并补 `--selftest` 样例；`00-index.md` 需标注三份 HTML 为 `Deprecated`。
+- **中性 / 后续义务**：新增 Markdown 结构时先扩渲染器并补 `--selftest` 样例；`index.md` 需标注三份 HTML 为 `Deprecated`。
 
 ## 不变量合规检查
 
@@ -72,5 +72,5 @@ Accepted（2026-11-15，治理改造的一部分）
 ## 关联
 
 - 需求：NFR-07
-- 文档：`00-index.md`、`process/document-versioning.md` §1（哪些文件受版本锁）、`09-operations.md` §2
+- 文档：`index.md`、`process/document-versioning.md` §1（哪些文件受版本锁）、`operations.md` §2
 - 追踪矩阵：NFR-07 行

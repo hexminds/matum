@@ -1,10 +1,10 @@
 ---
 title: ADR-0010 文档门禁用 Python 标准库脚本 + pre-commit
 adr_id: ADR-0010
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -39,7 +39,7 @@ Accepted（2026-11-15，随 ADR-0001 的治理框架落地）
 
 ## 决策
 
-1. `tools/check_docs.py`：结构一致性（frontmatter、`doc_id` 唯一、状态合法、相对链接存在、ADR 编号连续且与索引一致、`00-index.md` 覆盖全部文档、`FR/NFR/ADR/T` 引用有效、追踪矩阵覆盖全部 FR/NFR）；带 `--selftest`。
+1. `tools/check_docs.py`：结构一致性（frontmatter、`doc_id` 唯一、状态合法、相对链接存在、ADR 编号连续且与索引一致、`index.md` 覆盖全部文档、`FR/NFR/ADR/T` 引用有效、追踪矩阵覆盖全部 FR/NFR）；带 `--selftest`。
 2. `tools/doc_version.py`：对照 `git show HEAD:<path>` 判定"正文改动未升版""一次升两级""只升版未改内容"，并提供 `--bump`；新增文档要求 `version: 0.1`。
 3. `verify.ps1`：统一入口，串联两个门禁 + 站点生成检查；`-DocsOnly` 时跳过构建与测试；检测到代码文件改动时拒绝 `-DocsOnly`。
 4. `.githooks/pre-commit`：提交前跑 `verify.ps1 -Staged`；失败即拒绝；禁止 `--no-verify`（属红区）。
@@ -55,7 +55,7 @@ Accepted（2026-11-15，随 ADR-0001 的治理框架落地）
 
 - **正面**：文档漂移从"靠自觉"变成"提交即拦"；规则可测（selftest）；门禁与构建解耦（`-DocsOnly` 让纯文档改动 2 秒内验证完）。
 - **负面**：Python 成为文档工作的前置条件（缺失时只能跳过门禁，属于流程违规）；规则过严会误伤（例如合理的内联代码块被当成链接）；`--selftest` 本身需要维护，规则改动必须同步扩自检。
-- **中性 / 后续义务**：新增文档必须同时改 `00-index.md`（否则覆盖率检查失败）；新增规则必须补 selftest 用例；`process/document-versioning.md` §5 维护"报错 → 修法"对照表。
+- **中性 / 后续义务**：新增文档必须同时改 `index.md`（否则覆盖率检查失败）；新增规则必须补 selftest 用例；`process/document-versioning.md` §5 维护"报错 → 修法"对照表。
 
 ## 不变量合规检查
 
@@ -76,5 +76,5 @@ Accepted（2026-11-15，随 ADR-0001 的治理框架落地）
 ## 关联
 
 - 需求：NFR-07
-- 文档：`process/document-versioning.md`、`process/ai-workflow.md` §7、`09-operations.md` §2、`AGENTS.md` §9
+- 文档：`process/document-versioning.md`、`process/ai-workflow.md` §7、`operations.md` §2、`AGENTS.md` §9
 - 追踪矩阵：NFR-07 行

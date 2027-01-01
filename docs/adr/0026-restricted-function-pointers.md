@@ -1,10 +1,10 @@
 ---
 title: 受限函数指针（function 类型与间接调用）
 adr_id: ADR-0026
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-18
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -21,7 +21,7 @@ T-19 剩余切片要求评估并落地函数指针，以支撑内核的运行期
 - 当前语言只有「函数定义 + 直接调用」，无法表达「运行期选定的处理函数」这一概念。
 - x64 内核 Shell 已用外部汇编手法绕过该缺口：`isr.asm` 里的 `isr_exc_stub_table_addr` / `isr_common_stub_addr` 以 `u64` 常量导出、内核侧 `cast` 成地址再手工间接跳转。这能跑通，但无类型检查、不可审计、不可复用（见 FR-30 的验收现状）。
 - 后续切片明确依赖函数指针：T-19d 的 `malloc`/`free`/`new`/`delete` 堆钩子接线、T-20 Shell 命令注册表、T-21 起的 VFS 操作表与线程入口。
-- `05-high-level-design.md` §4 已给出目标语法建议（`function(pointer(u8), pointer(u8)): i32`），本 ADR 将其收敛为可实现的受限版本。
+- `high-level-design.md` §4 已给出目标语法建议（`function(pointer(u8), pointer(u8)): i32`），本 ADR 将其收敛为可实现的受限版本。
 
 因此需要一次语言级变更：新增 `function` 类型、取函数地址、间接调用。三者均触及类型系统与 IR 指令集，按 `process/change-control.md` 属 L2 变更，须先有本 ADR。
 
@@ -79,8 +79,8 @@ T-19 剩余切片要求评估并落地函数指针，以支撑内核的运行期
   - 类型系统扩面：需新增函数签名注册/匹配（对标既有 struct 注册表），`VarType` 需承载 `function` 类别；解析、irgen、双前端同步工作量显著。
   - 类型兼容规则（结构式精确匹配 + 仅 `pointer(byte)`/`pointer(u8)` 强转）会成为新的隐性契约，后续若加协变/逆变需回看本 ADR。
 - **中性 / 后续义务**：
-  - `05-high-level-design.md` §4 需落地 `function` 语法与兼容规则；`06-low-level-design.md` 需登记签名注册表与 `IRF_INDIRECT`。
-  - FR-13 追踪行需补充函数指针用例；`07-traceability.md` 对应更新。
+  - `high-level-design.md` §4 需落地 `function` 语法与兼容规则；`low-level-design.md` 需登记签名注册表与 `IRF_INDIRECT`。
+  - FR-13 追踪行需补充函数指针用例；`traceability.md` 对应更新。
   - 新增测试：`tests/functions/` 正例（函数指针传参/返回、`struct` 字段回调、间接调用）；负例（签名不匹配、重载未消歧、`8086-rom` 拒绝）；双前端固定点复验。
   - 实现前需更新 `roadmap.md` T-19 状态，并开任务卡。
 
@@ -107,6 +107,6 @@ T-19 剩余切片要求评估并落地函数指针，以支撑内核的运行期
 ## 关联
 
 - 需求：FR-08（指针）、FR-13（函数与调用约定）、FR-28（8086-rom 拒绝）、FR-30（x64 裸机与 OS 原语）
-- 文档：`05-high-level-design.md` §4（函数类型目标语法）、`06-low-level-design.md`（类型系统与 IR 指令集）
+- 文档：`high-level-design.md` §4（函数类型目标语法）、`low-level-design.md`（类型系统与 IR 指令集）
 - ADR：ADR-0007（后端 vtable 与调用约定）、ADR-0022（x64 裸机）、ADR-0023（中断/MMIO 原语）
 - 追踪矩阵：FR-13 行补充函数指针用例；`roadmap.md` T-19 状态推进

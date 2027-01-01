@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.21
+version: 0.22
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -91,7 +91,7 @@ source_of_truth: true
 
 ## 6. 变更规则
 
-新增/替换依赖、升级大版本、把 §5 中的项目拉进白名单，都属于 **L2 变更**：必须先有 `Accepted` ADR，并同步本文件 §3–§5、`09-operations.md` 与 `plan/risks.md`。
+新增/替换依赖、升级大版本、把 §5 中的项目拉进白名单，都属于 **L2 变更**：必须先有 `Accepted` ADR，并同步本文件 §3–§5、`operations.md` 与 `plan/risks.md`。
 
 ## 7. 内存管理与访问模型选型记录（分切片落地中）
 

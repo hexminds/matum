@@ -1,10 +1,10 @@
 ---
 title: ADR-0007 后端以 Backend vtable 抽象方言与调用约定
 adr_id: ADR-0007
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-11-15
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -55,8 +55,8 @@ Accepted（回溯自提交 `b156b2a`「提取目标后端层，与平台无关�
 ## 后果
 
 - **正面**：新增后端 = 新增 `backend_<name>.c` + 在 `backend_select()` 登记；ABI 差异单点可见；`grep CODEGEN_MASM` 能快速定位残余分支。
-- **负面**：`Backend` 结构体偏大，字段语义需要文档（`06-low-level-design.md` §3）；新增一个 ABI 维度要同时改两个后端；GAS 的 `call` 落位仍沿用 Microsoft 约定，说明抽象没有覆盖"完整 SysV 调用"（RISK-02）。
-- **中性 / 后续义务**：每次 ABI 变化需同步 `06-low-level-design.md` §3 与两个后端实现；纯 MASM/GAS 文本差异不计入 ABI 契约。
+- **负面**：`Backend` 结构体偏大，字段语义需要文档（`low-level-design.md` §3）；新增一个 ABI 维度要同时改两个后端；GAS 的 `call` 落位仍沿用 Microsoft 约定，说明抽象没有覆盖"完整 SysV 调用"（RISK-02）。
+- **中性 / 后续义务**：每次 ABI 变化需同步 `low-level-design.md` §3 与两个后端实现；纯 MASM/GAS 文本差异不计入 ABI 契约。
 
 ## 不变量合规检查
 
@@ -76,5 +76,5 @@ Accepted（回溯自提交 `b156b2a`「提取目标后端层，与平台无关�
 ## 关联
 
 - 需求：FR-13、FR-16、FR-20
-- 文档：`05-high-level-design.md` §2 §6、`06-low-level-design.md` §3、`design/architecture.md` §7.0
+- 文档：`high-level-design.md` §2 §6、`low-level-design.md` §3、`design/architecture.md` §7.0
 - 追踪矩阵：FR-13、FR-20 行

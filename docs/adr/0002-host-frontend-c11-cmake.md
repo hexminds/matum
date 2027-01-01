@@ -1,10 +1,10 @@
 ---
 title: ADR-0002 宿主前端采用 C11 + CMake，零第三方依赖
 adr_id: ADR-0002
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -22,7 +22,7 @@ Accepted（回溯自既有实现：初始提交 `ff1665b`，CMake 构建自 `3db
 
 ## 约束
 
-- 零第三方依赖（`01-charter.md` P-06 / NFR-02）：不允许 vendor 目录、不允许包管理器。
+- 零第三方依赖（`charter.md` P-06 / NFR-02）：不允许 vendor 目录、不允许包管理器。
 - 必须能在 Windows + MSVC 上构建（唯一实测平台），且为将来 Linux/GCC 留出可能。
 - 必须能被一个人通读：单文件职责清晰，不做抽象层套娃。
 - 构建产物是**单文件可执行**，不需要安装器或运行时。
@@ -52,7 +52,7 @@ Accepted（回溯自既有实现：初始提交 `ff1665b`，CMake 构建自 `3db
 
 - **正面**：任何装了 VS 的机器 `git clone` + `.\build.ps1` 即可构建；CI 若启用只需一套工具链；产物体积小（Release 量级数百 KB）。
 - **负面**：需要手工管理动态数组（`grow_array`）、字符串池与生命周期；缺少泛型导致 `Vec` 只能是 `usize` 元素的过渡方案（`design/design.md` §1.6）；内存错误只能靠审查与测试发现，没有编译器兜底。
-- **中性 / 后续义务**：新增源文件必须同步 `CMakeLists.txt`；`limits` 套件负责守护扩容路径；`08-security-privacy.md` §4 登记了内存安全控制。
+- **中性 / 后续义务**：新增源文件必须同步 `CMakeLists.txt`；`limits` 套件负责守护扩容路径；`security-privacy.md` §4 登记了内存安全控制。
 
 ## 不变量合规检查
 
@@ -72,5 +72,5 @@ Accepted（回溯自既有实现：初始提交 `ff1665b`，CMake 构建自 `3db
 ## 关联
 
 - 需求：NFR-02、NFR-04
-- 文档：`04-tech-selection.md` §2 §4、`05-high-level-design.md` §2、`09-operations.md` §1
+- 文档：`technology-selection.md` §2 §4、`high-level-design.md` §2、`operations.md` §1
 - 追踪矩阵：NFR-02、NFR-04 行

@@ -1,10 +1,10 @@
 ---
 title: 范围类型 Range(T) 与范围字面量（NP-14）
 adr_id: ADR-0069
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-31
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -27,7 +27,7 @@ source_of_truth: false
 3. **词法层尚无 `..` / `..=` 与 `for` / `in`**：
    - `src/lexer.c` 与 `compiler/src/lexer.mtm` 目前仅识别单个 `.`（`TOK_DOT` / `TK_DOT()`），未识别 `..` 或 `..=`；
    - `src/tokens.h` 与 `compiler/src/tokens.mtm` 均未定义 `for`、`in` 关键字。
-4. **无现有标识符冲突**：全仓 `git grep -n '\bRange\b\|\brange\b' src/ compiler/src/ docs/01-charter.md docs/03-requirements.md` 未发现语言级 `Range` 类型或关键字冲突（仅 `src/semver.c`/`depspec.c`/`resolve.c` 的 C 结构体字段与诊断文本中出现 `range`）。
+4. **无现有标识符冲突**：全仓 `git grep -n '\bRange\b\|\brange\b' src/ compiler/src/ docs/charter.md docs/requirements.md` 未发现语言级 `Range` 类型或关键字冲突（仅 `src/semver.c`/`depspec.c`/`resolve.c` 的 C 结构体字段与诊断文本中出现 `range`）。
 
 ## 约束
 

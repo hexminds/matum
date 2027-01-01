@@ -1,10 +1,10 @@
 ---
 title: ADR-0043 依赖树递归（传递依赖闭包与逐层贪心求解）
 adr_id: ADR-0043
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-25
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -222,9 +222,9 @@ ADR-0042 D9 再次确认递归属另一 ADR。版本求解（TC-0136/0137）落�
   - 与 ADR-0042 的衔接：D8 五条文案、D4 三层算法、D5 `*` 处置全部沿用，本 ADR 不重复定义。
   - 与锁写入 ADR 的衔接：本 ADR 的闭包输出（每包 id/version/source/checksum）即锁条目集合的
     超集；锁写入 ADR 落地时以闭包为写入单位。
-  - 需同步的文档（**实现卡落地时**）：`docs/06-low-level-design.md` §7（三个 CLI 的闭包口径）、
-    `docs/07-traceability.md` FR-29 行、`docs/plan/roadmap.md` T-16 行（传递依赖改已落地）、
-    `docs/09-operations.md`、`docs/plan/risks.md`（登记「无清单叶子绕过身份校验」与
+  - 需同步的文档（**实现卡落地时**）：`docs/low-level-design.md` §7（三个 CLI 的闭包口径）、
+    `docs/traceability.md` FR-29 行、`docs/plan/roadmap.md` T-16 行（传递依赖改已落地）、
+    `docs/operations.md`、`docs/plan/risks.md`（登记「无清单叶子绕过身份校验」与
     「跨层冲突依赖声明顺序」两条风险；本 ADR 不预占编号）。
   - 实现拆卡建议（批准后按 `AGENTS.md` §6.2 开卡，先红后绿）：①`--resolve` 闭包化（BFS + 汇合 +
     D8 诊断 + 兼容承诺回归）；②`--fetch` 闭包化与 `--verify-lock` 闭包判定。
@@ -264,8 +264,8 @@ ADR-0042 D9 再次确认递归属另一 ADR。版本求解（TC-0136/0137）落�
 - 不变量：I-06、I-07、I-08、I-10、I-11
 - 前置 ADR：ADR-0016（四层模型）、ADR-0018（清单格式）、ADR-0019（spec 与锁格式）、
   ADR-0020（获取编排）、ADR-0042（版本求解）
-- 文档：`docs/plan/roadmap.md`（T-16 ① 剩余项）、`docs/plan/status.md`、`docs/plan/risks.md`
-- 追踪矩阵：`docs/07-traceability.md` FR-29 行（实现落地时同步）
+- 文档：`docs/plan/roadmap.md`（T-16 ① 剩余项）、`docs/development-status.md`、`docs/plan/risks.md`
+- 追踪矩阵：`docs/traceability.md` FR-29 行（实现落地时同步）
 - 任务：T-16 ① 的剩余项之一（传递依赖递归）；锁写入另开 ADR
 
 ## 变更记录

@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.94
+version: 0.95
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -10,7 +10,7 @@ source_of_truth: true
 
 # 文档索引
 
-这里是**文档地图**：想知道某件事去读哪一篇，只看这一页。本文件不承载事实，只承载「去哪找事实」（事实源清单见 `01-charter.md` §6）。
+这里是**文档地图**：想知道某件事去读哪一篇，只看这一页。本文件不承载事实，只承载「去哪找事实」（事实源清单见 `charter.md` §6）。
 
 > 本文件由 `tools/check_docs.py` 强制校验：`docs/` 下每个 `.md` 都必须在这里出现链接，漏一个就报错。
 
@@ -18,27 +18,27 @@ source_of_truth: true
 
 | 你是谁 / 要做什么 | 按顺序读 |
 | --- | --- |
-| **第一次接手项目** | [getting-started.md](./getting-started.md) → [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) → `01-charter.md` → `plan/status.md` |
-| **改编译器代码** | `01-charter.md` §5 不变量 → `06-low-level-design.md` → 对应 `adr/` → 目标模块源码与测试 |
-| **改语言行为** | `design/keywords.md` → `design/design.md` → `03-requirements.md` → `07-traceability.md` |
-| **加/改测试** | `process/tdd-policy.md` → `tests/<suite>/meta.json` → `07-traceability.md` |
-| **只跑起来看看** | `09-operations.md` §2 常用命令 |
-| **接手上一轮的活** | `.ai/sessions/` 最新一篇 → `process/session-handoff.md` → `plan/status.md` |
+| **第一次接手项目** | [getting-started.md](./getting-started.md) → [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) → `charter.md` → `development-status.md` |
+| **改编译器代码** | `charter.md` §5 不变量 → `low-level-design.md` → 对应 `adr/` → 目标模块源码与测试 |
+| **改语言行为** | `design/keywords.md` → `design/design.md` → `requirements.md` → `traceability.md` |
+| **加/改测试** | `process/tdd-policy.md` → `tests/<suite>/meta.json` → `traceability.md` |
+| **只跑起来看看** | `operations.md` §2 常用命令 |
+| **接手上一轮的活** | `.ai/sessions/` 最新一篇 → `process/session-handoff.md` → `development-status.md` |
 | **AI 代理首次进场** | 根 `AGENTS.md`（协议）→ 本页 → 任务对应的受控文档 |
 
 ## 2. 编号文档（主干，按序读）
 
 | 编号 | 文件 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| 01 | [项目宪章](./01-charter.md) | 愿景、范围与 Non-goals、工程原则 P-01～P-06、架构不变量 I-01～I-12、单一事实源表 | Accepted |
-| 02 | [术语表](./02-glossary.md) | 编译链路 / 表示与数据 / 自举 / 测试 / 流程 五组术语，含「禁止用法」 | Accepted |
-| 03 | [需求规格](./03-requirements.md) | 角色与场景 UC-01～UC-07、功能需求 FR-01～FR-34（FR-29 为目标态未实现，FR-33/FR-34 为部分实现）、非功能需求 NFR-01～NFR-08 | Accepted |
-| 04 | [技术选型](./04-tech-selection.md) | 选型原则、评估矩阵、依赖版本表、暂不引入清单 | Accepted |
-| 05 | [概要设计](./05-high-level-design.md) | 系统上下文、分层与依赖方向、**双前端能力对照**、数据流、进程模型、可替换点 | Accepted |
-| 06 | [详细设计](./06-low-level-design.md) | 阶段契约、IR 契约、调用约定、类型布局、命名改编、诊断、CLI、预置库、测试契约 | Accepted |
-| 07 | [需求追踪矩阵](./07-traceability.md) | FR/NFR ↔ 设计 ↔ ADR ↔ 实现 ↔ 测试 的映射，及已知覆盖缺口 | Accepted |
-| 08 | [安全与隐私](./08-security-privacy.md) | 资产与威胁模型、无网络声明、**已知安全边界**、供应链、事件响应 | Accepted |
-| 09 | [运维手册](./09-operations.md) | 环境要求、常用命令、首次配置、**已知坑表**、发布与回滚 | Accepted |
+| 01 | [项目宪章](./charter.md) | 愿景、范围与 Non-goals、工程原则 P-01～P-06、架构不变量 I-01～I-12、单一事实源表 | Accepted |
+| 02 | [术语表](./glossary.md) | 编译链路 / 表示与数据 / 自举 / 测试 / 流程 五组术语，含「禁止用法」 | Accepted |
+| 03 | [需求规格](./requirements.md) | 角色与场景 UC-01～UC-07、功能需求 FR-01～FR-34（FR-29 为目标态未实现，FR-33/FR-34 为部分实现）、非功能需求 NFR-01～NFR-08 | Accepted |
+| 04 | [技术选型](./technology-selection.md) | 选型原则、评估矩阵、依赖版本表、暂不引入清单 | Accepted |
+| 05 | [概要设计](./high-level-design.md) | 系统上下文、分层与依赖方向、**双前端能力对照**、数据流、进程模型、可替换点 | Accepted |
+| 06 | [详细设计](./low-level-design.md) | 阶段契约、IR 契约、调用约定、类型布局、命名改编、诊断、CLI、预置库、测试契约 | Accepted |
+| 07 | [需求追踪矩阵](./traceability.md) | FR/NFR ↔ 设计 ↔ ADR ↔ 实现 ↔ 测试 的映射，及已知覆盖缺口 | Accepted |
+| 08 | [安全与隐私](./security-privacy.md) | 资产与威胁模型、无网络声明、**已知安全边界**、供应链、事件响应 | Accepted |
+| 09 | [运维手册](./operations.md) | 环境要求、常用命令、首次配置、**已知坑表**、发布与回滚 | Accepted |
 
 编号含义固定：`01`～`09` 是主干，新增主干文档只能占用空缺编号（当前 `07` 已用，无其他空缺）。
 
@@ -144,9 +144,9 @@ source_of_truth: true
 | [plan/macos-hosted-target-plan.md](./plan/macos-hosted-target-plan.md) | macOS 一等宿主目标开发计划（路线 A：Tatum Mach-O + Darwin 运行时；P0～P4 波次与 `MAC-01`～`MAC-14` 切片、可判定验收与风险） |
 | [plan/type-system-and-utf8-plan.md](./plan/type-system-and-utf8-plan.md) | Matum 类型系统演进与 UTF-8 / C 字符串支持计划（原生类型不足、Atalanta 零堆 UTF-8 模型、`CStr`/`CString` 兼容与 T0～T4 路线） |
 | [plan/memory-model-plan.md](./plan/memory-model-plan.md) | Matum 内存管理、访问与分配模型演进计划与可行性评估（「带着镣铐跳舞」理念、C1/XOR/B1/V1/R1/G1～G3/A1/Arena/N1 全套定案、结合双前端代码的四维评估与三大暗礁、M1～M4 路线图，Draft） |
-| [plan/status.md](./plan/status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
+| [development-status.md](./development-status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
 | [plan/milestones.md](./plan/milestones.md) | 项目关键里程碑记录（突破摘要、证据链接与阶段复盘评价） |
-| [plan/development-log.md](./plan/development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
+| [development-log.md](./development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
 | [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 
 ### 3.3 流程（怎么做）
@@ -172,7 +172,7 @@ source_of_truth: true
 | 文件 | 内容 | 地位 |
 | --- | --- | --- |
 | [getting-started.md](./getting-started.md) | 新人 15 分钟快速上手与 L1/L2 一页源码地图（英文事实源，中文镜像见 `docs/zh-Hans/getting-started.md`） | 指南 |
-| [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) | `tatum → matum → atalanta` 三仓全景导览、统一命令与跨仓联调顺序（英文事实源） | 参考 |
+| [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) | `tatum → matum → atalanta` 三仓全景导览、统一命令与跨仓联调顺序（英文事实源，中文镜像见 `docs/zh-Hans/reference/tri-repo-overview.md`） | 参考 |
 | [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
 | [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum 自举指南：环境准备、一键自举、手工三阶段步骤与常见问题 | 指南 |
 | [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
@@ -184,8 +184,9 @@ source_of_truth: true
 | [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
 | [design/next-gen-architecture.md](./design/next-gen-architecture.md) | 面向 OS/BIOS/UEFI 的下一代架构选型蓝图（四层正交、`.o/.mtmi`、Block-Argument SSA、显式 ABI） | **Draft（2026-12-15，架构选型蓝图，未替代当前实现）** |
 | [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
-| [design/matum-指针与引用类型设计规范.md](./design/matum-指针与引用类型设计规范.md) | 指针与引用类型设计规范（双轨制：安全引用 + 裸指针、胖指针切片、unsafe 边界） | **Draft（2026-12-19，指针/引用类型设计草案，未替代当前实现）** |
-| [design/模块设计.md](./design/模块设计.md) | 模块系统草案（`require` 方案，含未实现构想） | **Deprecated（2026-12-10，被 ADR-0016 收敛替代），不得当作现状** |
+| [design/pointer-and-reference-design.md](./design/pointer-and-reference-design.md) | Pointer/reference draft (dual-track, slices, `unsafe`; mirror: `docs/zh-Hans/design/`) | **Draft** |
+| [design/module-design-deprecated.md](./design/module-design-deprecated.md) | Legacy module draft (`require`, superseded by ADR-0016) | **Deprecated** |
+| [implementation/compiler-internals.md](./implementation/compiler-internals.md) | Compiler internals (split from `design/architecture.md`) | 实现 |
 | [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR 与代码生成实现说明 | 实现 |
 | [implementation/memory-implementation.md](./implementation/memory-implementation.md) | 内存实现细节 | 实现 |
 
@@ -210,13 +211,13 @@ source_of_truth: true        # 必填；true = 该类事实的权威出处，fal
 约定：
 
 - `doc_id` 用大写短名且不复用：`CHARTER` `GLOSSARY` `REQ` `TECHSEL` `HLD` `LLD` `TRACE` `SEC` `OPS` `ROADMAP` `STATUS` `RISKS` `SOURCES` `INDEX`，专题文档按文件名取。
-- `source_of_truth: true` 的文档才能被 `01-charter.md` §6 列为事实源；新增这类文档属 L2 变更。
+- `source_of_truth: true` 的文档才能被 `charter.md` §6 列为事实源；新增这类文档属 L2 变更。
 - 版本规则与状态机见 `process/document-versioning.md`；门禁实现在 `tools/doc_version.py`。
 
 ## 5. 新增文档的登记流程
 
 1. 判断归属：主干（占空缺编号）/ `adr/` / `plan/` / `process/` / `design/` / `implementation/` / `reference/`。
-2. 加 frontmatter，`version: 0.153`，`last_reviewed` 写当天。
+2. 加 frontmatter，`version: 0.1`，`last_reviewed` 写当天；**所有新增文档默认使用英文作为唯一事实源**（如需中文镜像，置于 `docs/zh-Hans/` 对应相对路径且免升版）。
 3. 在**本文件对应表格**里加一行链接（漏了 `check_docs.py` 会报「未登记」）。
 4. 若引入新的 ID 类别（如 `GAP-xx`），同步 `tools/check_docs.py` 的校验规则并跑 `--selftest`。
 5. 跑 `python tools/check_docs.py` 与 `python tools/doc_version.py --check` 双绿。
@@ -224,4 +225,4 @@ source_of_truth: true        # 必填；true = 该类事实的权威出处，fal
 
 ## 6. 未登记区
 
-`docs/requirements/` 为空目录（历史遗留，当前需求全部在 `03-requirements.md`）。不要往里放文档；若将来启用，先在本文件登记规则。
+`docs/requirements/` 为空目录（历史遗留，当前需求全部在 `requirements.md`）。不要往里放文档；若将来启用，先在本文件登记规则。

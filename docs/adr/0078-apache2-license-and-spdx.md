@@ -1,7 +1,7 @@
 ---
 title: Migrate License from MIT to Apache-2.0 and Enforce English SPDX Headers
 adr_id: ADR-0078
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -55,7 +55,7 @@ Under the owner-approved Hexminds multi-repo governance plan (2027-01-01, D-02),
      # Copyright (c) 2026 Hexminds Technology Co., Ltd.
      # SPDX-License-Identifier: Apache-2.0
      ```
-5. Synchronize all controlled references to the license: `README.md`, `docs/01-charter.md` §8, `docs/03-requirements.md` (`NFR-08`).
+5. Synchronize all controlled references to the license: `README.md`, `docs/charter.md` §8, `docs/requirements.md` (`NFR-08`).
 
 ## Positive and Negative Examples
 
@@ -96,7 +96,7 @@ Bad (legacy attribution or MIT identifier):
 - A third-party dependency with its own notice obligations is introduced (must be appended to `NOTICE`).
 - `tools/check_copyright.py` begins reporting false positives on newly introduced file types or generated artifacts.
 
-## Invariant Compliance (`docs/01-charter.md` §5)
+## Invariant Compliance (`docs/charter.md` §5)
 
 - `I-01`～`I-12`: **Compliant / Unchanged**. Adding comment headers does not alter compiler semantics, IR dialect independence, determinism, or test contracts.
 - Related requirement: `NFR-08` (License compliance).

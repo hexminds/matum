@@ -1,10 +1,10 @@
 ---
 title: OS 原语抽象层与 UTF-8 单一文本契约
 adr_id: ADR-0055
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-29
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
@@ -14,7 +14,7 @@ source_of_truth: false
 
 `Accepted`（2026-12-29 用户批准；此前于 2026-12-29 起草为 Proposed）。本 ADR 自接受起作为 L2 变更的授权记录，按「决策 6」的切片逐卡实施，不一次性铺开：S1 由 `TC-0211` 起各片独立开卡（五要素方案先行、先红后绿、`python tools/verify.py --bootstrap` 收口）。
 
-**过渡态口径（P-04）**：截至本 ADR 接受时，`src/lib/sys.mtm` 仍直接 `extern` Win32 接口并以 `sys_*` 旧函数面服务 `compiler/src/`；POSIX 目标仍由后端 trailer 的同名 Win32 垫片承接；`sys_win`/`sys_linux`/`sys_darwin` 实现与 `std.sys` 平台无关原语面随 S1 落地，旧垫片在 S3 才从 POSIX trailer 移除。落地进度以 `docs/plan/status.md` 与 `.ai/task-cards/` 为准，未完成前不得把目标态写成现状。
+**过渡态口径（P-04）**：截至本 ADR 接受时，`src/lib/sys.mtm` 仍直接 `extern` Win32 接口并以 `sys_*` 旧函数面服务 `compiler/src/`；POSIX 目标仍由后端 trailer 的同名 Win32 垫片承接；`sys_win`/`sys_linux`/`sys_darwin` 实现与 `std.sys` 平台无关原语面随 S1 落地，旧垫片在 S3 才从 POSIX trailer 移除。落地进度以 `docs/development-status.md` 与 `.ai/task-cards/` 为准，未完成前不得把目标态写成现状。
 
 **S2 进度（滚动更新，细节以任务卡为准）**：`TC-0215`（2026-12-29）完成 S2 第一批——`src/lib/sys.mtm` 去掉全部 Win32 `extern`，旧 `sys_*` 面退化为只调 `__sys_*` 的垫片段（`sys_argv` 缓冲不足改 `-1`、argv 走 `GetCommandLineW` 分词、`sys_exec_ptr` 经 `spawn_shell`、`sys_file_close` 成功 `0`/失败 `-1`）；`compiler/src/main.mtm` 的 STDOUT/STDERR 原始写与 `Sleep` 迁到 `write_file`+`std_handle` / `sleep_ms`；`GetEnvironmentVariableA` 因 L2 跨模块 `Result` 匹配缺口（BUG-041 族，BUG-109）暂留，随该缺口修复再迁 `env_get`。目录枚举、文件属性、`SetEnvironmentVariableA` 与进程管道仍在后续卡。
 
@@ -103,13 +103,13 @@ source_of_truth: false
 - **S1 原语层与平台实现**：定义 `std.sys` 契约，落地 `sys_win` / `sys_linux` / `sys_darwin` 实现与平台探针（进程、管道、文件、目录、环境、时间、错误映射、编码往返）。旧 Win32 垫片保留给尚未迁移的调用方，测试套件新增独立 `std.sys` 原语用例。
 - **S2 编译器源码迁移**：把 `src/lib/sys.mtm` 与 `compiler/src/{main,pkg_fetch,pkg_verify,pkg_meta,codegen_x64,backend_8086}.mtm` 的 Win32 依赖迁到 `std.sys`；双前端同步（`compiler/src` 为 L2 自举输入，C11 与 L2 均须能编译该源码）。
 - **S3 后端运行时收缩与固定点重算**：移除 C11 与 L2 的 Linux/Darwin trailer 中的 Win32 命名垫片，保留入口/内存/syscall 封装；L2 12 模块固定点 SHA-256 在此切片一次性更新基准并登记（旧值、新值、切片编号与原因），此后保持稳定。`compiler_pkg` 现有 `shim_*` 探针改写为 `std.sys` 原语语义探针（Windows 与 POSIX 同一套断言）。
-- **S4 Windows 宽字符切换与实跑验证**：Windows 目标 `*A → *W` 全量切换、Windows 引号规则与环境块、控制台封装；在 Windows 机器上实跑 `verify.py` 与编码用例（macOS 本机只能验证 POSIX 分支，Windows 未验证面须登记进 `docs/plan/status.md` 与 `docs/plan/risks.md`）。
+- **S4 Windows 宽字符切换与实跑验证**：Windows 目标 `*A → *W` 全量切换、Windows 引号规则与环境块、控制台封装；在 Windows 机器上实跑 `verify.py` 与编码用例（macOS 本机只能验证 POSIX 分支，Windows 未验证面须登记进 `docs/development-status.md` 与 `docs/plan/risks.md`）。
 
 验收用例至少覆盖：中文/emoji 临时路径的创建→写入→打开→枚举→删除往返；含中文、空格、引号、反斜杠的 argv 经 spawn 原样回传；中文环境变量读/写/子进程继承；重定向捕获中文 stdout 与 stderr 逐字节一致；非法 UTF-8 输入返回统一 `InvalidEncoding`；macOS 上 NFD 文件名按原始字节返回且不归一；`compile_error` 目标能力门禁用例断言诊断片段。不得以新增 skip 或放宽断言换取通过。
 
 ### 7. 文档与发布口径
 
-- 本 ADR `Accepted` 后：`docs/03-requirements.md`（`FR-21` / `NFR-03` 补充 OS 原语抽象与编码契约）、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`（平台契约、`std.sys` 与编码契约、`stdio` 控制台口径）、`docs/09-operations.md`（Windows 编码已知坑）、`docs/07-traceability.md`（对应行同步）、`docs/plan/status.md`、`docs/plan/risks.md` 逐篇 +0.1 同批更新。
+- 本 ADR `Accepted` 后：`docs/requirements.md`（`FR-21` / `NFR-03` 补充 OS 原语抽象与编码契约）、`docs/high-level-design.md`、`docs/low-level-design.md`（平台契约、`std.sys` 与编码契约、`stdio` 控制台口径）、`docs/operations.md`（Windows 编码已知坑）、`docs/traceability.md`（对应行同步）、`docs/development-status.md`、`docs/plan/risks.md` 逐篇 +0.1 同批更新。
 - 过渡态文档必须明确写出「旧 Win32 surface 垫片仍存在、新原语层尚未成为唯一入口」，不得把目标态写成现状（`P-04`）。
 
 ## 理由
@@ -124,7 +124,7 @@ source_of_truth: false
 
 - **正面**：原语以平台无关语义定义，编译器自身成为 `std.sys` 的第一个真实用户；四份重复 Win32 垫片收敛；非 ASCII 路径/参数/环境变量在 Windows 上脱离 ACP 依赖；后续 UEFI/新目标只需实现原语面与转换例程；错误处理与编码行为跨平台一致，便于测试。
 - **负面**：新增一层标准库抽象与每个目标一份实现，短期维护面增加；迁移期间旧垫片与 `std.sys` 并存，存在双轨过渡成本；L2 12 模块固定点 SHA-256 会变更一次，需重新登记基准；Windows `*A→*W` 需在 Windows 机器重跑全量并补夹具编码假设；`std.sys` 的具体 API 形态一旦定稿即成公开库契约，后续调整需再走 ADR/版本策略。
-- **中性 / 后续义务**：`Accepted` 后同步 `docs/03-requirements.md`（`FR-21`、`NFR-03`）、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/09-operations.md`、`docs/07-traceability.md`、`docs/plan/status.md`、`docs/plan/risks.md`；S1–S4 各自开任务卡并登记 `docs/07-traceability.md`；现有 `compiler_pkg` 的 Win32 语义探针迁移时保持等价覆盖强度；Windows/Unix 未实跑面必须如实登记。
+- **中性 / 后续义务**：`Accepted` 后同步 `docs/requirements.md`（`FR-21`、`NFR-03`）、`docs/high-level-design.md`、`docs/low-level-design.md`、`docs/operations.md`、`docs/traceability.md`、`docs/development-status.md`、`docs/plan/risks.md`；S1–S4 各自开任务卡并登记 `docs/traceability.md`；现有 `compiler_pkg` 的 Win32 语义探针迁移时保持等价覆盖强度；Windows/Unix 未实跑面必须如实登记。
 
 ## 不变量合规检查
 
@@ -140,7 +140,7 @@ source_of_truth: false
 | I-08 | 是 | 受影响受控文档逐篇 +0.1 并同批提交 |
 | I-09 | 否 | 生成物与报告不作为事实源 |
 | I-10 | 是 | 本 ADR 即该 L2 变更的授权记录，`Accepted` 后方可改实现 |
-| I-11 | 是 | `Accepted` 与实施时同步 `07-traceability.md` 的 FR/NFR ↔ 设计 ↔ ADR ↔ 测试映射 |
+| I-11 | 是 | `Accepted` 与实施时同步 `traceability.md` 的 FR/NFR ↔ 设计 ↔ ADR ↔ 测试映射 |
 | I-12 | 是 | 编译器平台代码仍限于 `src/platform/**` 与 `src/backend/**`；`std.sys` 平台实现沿用 `stdio_*.mtm` 先例（按目标由平台层选择），不进入 `src/ir/` 或驱动公共路径 |
 
 ## 复审触发条件
@@ -155,6 +155,6 @@ source_of_truth: false
 ## 关联
 
 - 需求：`FR-21`（平台抽象）、`NFR-03`（跨平台）、`FR-20`（目标后端）、`NFR-02`（零第三方运行时依赖）
-- 文档：`docs/03-requirements.md`、`docs/05-high-level-design.md`、`docs/06-low-level-design.md`、`docs/09-operations.md`、`docs/07-traceability.md`、`docs/plan/status.md`、`docs/plan/risks.md`
+- 文档：`docs/requirements.md`、`docs/high-level-design.md`、`docs/low-level-design.md`、`docs/operations.md`、`docs/traceability.md`、`docs/development-status.md`、`docs/plan/risks.md`
 - ADR：`ADR-0008`（String 胖指针与 UTF-8）、`ADR-0030`（三层标准库）、`ADR-0054`（macOS hosted 目标与现有 Win32 surface 垫片口径）、`ADR-0019`（UTF-8 字节序约定）
 - 追踪矩阵：`Accepted` 并完成 S1 后同步 `FR-21` / `NFR-03` 对应行（当前为提案，尚未修改矩阵）
