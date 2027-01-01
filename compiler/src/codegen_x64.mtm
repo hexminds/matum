@@ -4454,7 +4454,9 @@ unsafe function dyn_ensure_vtable(cg: pointer(codegen_ctx::CodegenCtx), tr_tok: 
     asm_buf::asm_buf_free(address(key));
 
     let vb: pointer(asm_buf::AsmBuf) = cg.dyn_vtbl_ab;
-    ab_str(vb, "PUBLIC ");
+    /* TC-0364：vtable 数据按目标方言发射（POSIX/Tatum: global + dq；MASM 保持 PUBLIC + QWORD）。 */
+    let vpos: i32 = is_posix_target();
+    codegen_target::emit_public_prefix(vb, vpos);
     ab_span(vb, out_name.data, 0, out_name.len);
     ab_ch(vb, 10);
     ab_span(vb, out_name.data, 0, out_name.len);
@@ -4464,7 +4466,7 @@ unsafe function dyn_ensure_vtable(cg: pointer(codegen_ctx::CodegenCtx), tr_tok: 
         let is_ptr: i32 = 0;
         let impl_fi: i32 = dyn_find_impl_fn_idx(cg, methods[k], ctok, address(is_ptr));
         if (impl_fi < 0) { return 0; }
-        ab_str(vb, "    QWORD ");
+        codegen_target::emit_data_int_prefix(vb, 8, vpos);
         if (is_ptr != 0) {
             ab_fn_sym(cg, vb, impl_fi);
         } else {
@@ -12582,8 +12584,11 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     cg.ab = out_ab;
     emit_data_section(address(cg));
     if (cg.dyn_vtbl_ab != null && cg.dyn_vtbl_ab.len > 0) {
-        if (is_posix_out != 0) { ab_str(out_ab, "\n    .const\n"); }
-        else { ab_str(out_ab, "\n    .const\n    ALIGN 8\n"); }
+        if (is_posix_out != 0) {
+            ab_str(out_ab, "\nsection .rodata\n");
+        } else {
+            ab_str(out_ab, "\n    .const\n    ALIGN 8\n");
+        }
         ab_span(out_ab, cg.dyn_vtbl_ab.data, 0, cg.dyn_vtbl_ab.len);
         ab_ch(out_ab, 10);
     }

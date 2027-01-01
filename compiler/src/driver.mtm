@@ -2619,13 +2619,16 @@ unsafe function driver_main(): i32 {
     g_host_linux = host_is_linux();
     if (g_host_linux != 0) {
         backend_8086::set_host_linux(1);
+        /* TC-0364：Linux 宿主与 Darwin 宿主同理，Tatum/POSIX 方言是宿主属性；显式
+         * freestanding/uefi 目标也必须走 Tatum 语法发射（此前仅默认 hosted 分支设置，
+         * 显式目标会输出 MASM 文本导致 tatum --syntax=tatum 报 AS156/AS121）。 */
+        codegen_x64::set_linux_x64(1);
     }
     if (target_explicit == 0 && g_host_darwin != 0) {
         g_target_darwin = 1;
     }
     if (target_explicit == 0 && g_host_linux != 0) {
         g_target_linux = 1;
-        codegen_x64::set_linux_x64(1);
     }
 
     /* ADR-0056 / FR-37: cfg target snapshot for parser (shared by all units/imports) */
