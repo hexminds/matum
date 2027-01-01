@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 363 张：Confirmed 20、Done 313、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 364 张：Confirmed 20、Done 313、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 2、Unknown 24。
 
 ## By Status
 
@@ -374,11 +374,12 @@
 | --- | --- | --- | --- | --- |
 | TC-0164 | TC-0164 i128/u128 整数类型支持（ADR-0050 Proposed） | - | - | [TC-0164-i128-u128.md](TC-0164-i128-u128.md) |
 
-### Ready（1）
+### Ready（2）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
 | TC-0087 | M6 长期开发计划：Matum + Tatum x64 裸机引导与命令行操作系统（Bochs 验证） | L2 | 2026-12-16 | [TC-0087-x64-freestanding-os-plan.md](TC-0087-x64-freestanding-os-plan.md) |
+| TC-0365 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation | L3 | 2027-01-02 | [TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md](TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) |
 
 ### Unknown（24）
 
