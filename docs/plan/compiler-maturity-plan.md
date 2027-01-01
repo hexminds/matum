@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.49
+version: 0.50
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -22,7 +22,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | --- | --- | --- | --- | --- | --- |
 | P0 | **CM-01** | Re-verify Windows full baseline + sync `development-status.md` | — | **Done** (2026-12-31) | [development-status.md](../development-status.md) |
 | P0 | **CM-02** | Consume `tatum` `TC-503` receipt; re-verify Ubuntu `tcc 0.9.28rc` 109/109 zero warnings | `tatum` commits `TC-503` | **Done** (2027-01-01; Ubuntu `tcc 0.9.28rc` on `tatum` `f8b47ca2`: `109/109`, 0 errors, 0 warnings; receipt handled and deleted) | [SESSION-20270101-10](../../.ai/sessions/SESSION-20270101-10.md) |
-| P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | Pending | Card TBD |
+| P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | In Progress (S1 `TC-0360` Done-pending-commit: Linux build blocker `BUG-169` fixed, fixture platform gaps `BUG-170` fixed — stage0 failures 38→28; remaining 28 all classified: `BUG-171` L2 Linux host branch (20, `CM-12` S2), tatum elf64 section-attrs/branch-relax + UEFI subsystem (7, handoff), nasm/bochs env (1)) | [TC-0360](../../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) |
 | P0 | **CM-04** | Sync stale controlled docs (`charter.md` §3.2, `next-phase-plan.md`) | — | **Done** (2026-12-31, `ADR-0074` Accepted; invariants `I-01`–`I-12` unchanged) | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
 | P1 | **CM-05** | P1-a batch 1: clear ptr/fn `lea` `incomplete = 1` in `irgen.c` (`L2365`/`L3422`/`L3446`) | CM-01 | **Done** (2026-12-31) | [TC-0290](../../tracking/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a batch 2: clear remaining unary/binary/index/field/struct-assign `incomplete = 1` | CM-05 | **Done** (2026-12-31; `TYPE_STR .len` kept as fallback) | [TC-0291](../../tracking/task-cards/TC-0291-cm06-ssa-tuple-range.md) |

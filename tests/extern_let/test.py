@@ -254,7 +254,33 @@ def build_and_link_run(tmp, cname, src):
         if not TATUM_LINK:
             return (False, -1, out + "\ntatum-link: not found (set MATUM_TATUM_LINK)",
                     dur, cmd, asm_txt)
-        lcmd = [TATUM_LINK, "-e", "kernel_main", "-o", exe, obj, ext_obj]
+        if sys.platform.startswith("linux"):
+            # TC-0360：Linux ELF 静态可执行无 PE 那层入口返回包装（kernel32
+            # BaseProcessStartup），`ret` 会弹出 argc 当返回地址（实测 RIP=argc
+            # → SIGSEGV）。freestanding 契约禁止产物含运行时胶水，进程退出属
+            # OS 层职责——由测试提供 `_start` 启动垫片，模拟真实 OS 加载器：
+            # 调 kernel_main 后以 exit(2) 系统调用带回返回值。
+            start_asm = os.path.join(tmp, "matum_start_shim" + CAPS["asm_ext"])
+            start_obj = os.path.join(tmp, "matum_start_shim" + CAPS["obj_ext"])
+            with open(start_asm, "w", encoding="ascii", newline="\n") as f:
+                f.write(
+                    "section .text\n"
+                    "extern kernel_main\n"
+                    "global _start\n"
+                    "_start:\n"
+                    "    xor ebp, ebp\n"
+                    "    call kernel_main\n"
+                    "    mov edi, eax\n"
+                    "    mov eax, 60\n"
+                    "    syscall\n"
+                )
+            shim_cmd = [TATUM, "--syntax=tatum", "-f", OBJ_FMT, "-o", start_obj, start_asm]
+            rc_sh, out_sh, _ = run_cmd(shim_cmd, cwd=tmp)
+            if rc_sh != 0:
+                return False, rc_sh, out + "\ntatum shim: " + out_sh, dur, cmd, asm_txt
+            lcmd = [TATUM_LINK, "-e", "_start", "-o", exe, start_obj, obj, ext_obj]
+        else:
+            lcmd = [TATUM_LINK, "-e", "kernel_main", "-o", exe, obj, ext_obj]
     rc_l, out_l, _ = run_cmd(lcmd, cwd=tmp)
     if rc_l != 0:
         return False, rc_l, out + "\nlink: " + out_l, dur, cmd + [" && "] + lcmd, asm_txt

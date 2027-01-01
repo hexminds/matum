@@ -22,7 +22,8 @@ root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(root, "tests", "scripts"))
 import test_runner as tr  # noqa: E402
 EXE_EXT = ".exe" if os.name == "nt" else ""
-ASM_EXT = ".s" if sys.platform == "darwin" else ".asm"
+# TC-0360: Windows 宿主 matumc 默认发射 `.asm`，POSIX（Darwin/Linux）发射 `.s`。
+ASM_EXT = ".asm" if os.name == "nt" else ".s"
 COMPILER = os.environ.get("MATUM_COMPILER", "") or os.path.join(root, "build", "release", "matumc-stage0" + EXE_EXT)
 TMP_BASE = os.path.join(root, "tests", "_test_tmp", "l2_tmp_isolation")
 os.makedirs(TMP_BASE, exist_ok=True)

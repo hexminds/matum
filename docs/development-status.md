@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.202
+version: 0.203
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -14,7 +14,19 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 1. Latest Verified Run (2027-01-01)
 
-- **2027-01-01 Windows local full baseline (`7bf6214` + `TC-0359` working tree, `python tools/verify.py --bootstrap --force`)**:
+- **2027-01-01 Linux host first full-suite run (`TC-0360` working tree, ubuntu `/home/neo/src/hexminds/matum`, gcc 15.2.0 / cmake 4.2.3 / Python 3.14.4, `python3 tools/verify.py --bootstrap --force`)**:
+  - Gates + `build (stage0)` + `bootstrap (stage1→2→3)` all PASS (fixed point 29.70s; stage0 build 4.49s). `docs/site` needed one-time local generation (192 pages, gitignored artifact).
+  - `test (stage0)`: **63 suites | 1126/1154 passed | 28 failed** — down from 38 at baseline `89b4705` after `TC-0360` fixes (`BUG-169` missing `#include <errno.h>` blocked the Linux stage0 build; `BUG-170` fixture platform gaps: `freestanding` 29/29, `cfg` 46/46, `extern_let` 23/23 incl. `_start` ELF entry shim, `l2_tmp_isolation` 10/11).
+  - All 28 remaining failures classified (no new unknowns): `BUG-171` L2 compiler Linux host branch (`cmd /c tatum` hardcoded + `extern sym:TYPE` dialect rejected by tatum elf64) — 20 cases, `CM-12` S2 scope; tatum elf64 section-attribute syntax (`AS153`) + branch relaxation (`AS205`) + `efi_application` subsystem — 7 cases, cross-repo handoff pending; host missing nasm — 1 case (`l2_tmp_isolation/rom8086_no_asm_left`).
+  - Evidence: remote verify log `/tmp/matum_verify_cm03_final.log` (ubuntu), suite runs `freestanding 29/29`, `cfg 46/46`, `extern_let 23/23` via `python3 tools/test.py --compiler build/release/matumc-stage0`.
+- **2027-01-01 Windows full baseline re-run (`TC-0360` working tree @ `89b4705` + card changes, `python tools/verify.py --bootstrap --force` from PowerShell)**:
+  - exit code `0` (`VERIFY OK`, `174.66s`):
+    - Gates: `check_docs` 0 error / 0 warning, `doc_version` 0 error (138 locked docs), `check_copyright` OK (144 files), `check_drift` OK, `gen_ai_index` 3 ok, `check_context_budget` ok, `docs_site_selftest` OK, `docs_site` 0 error, `clang_format` OK.
+    - `build (stage0)`: `1.87s`; `bootstrap (stage1→2→3)`: 28 modules binary fixed point, SHA-256 `053589E3E8849953527627BBFB8B68AA17193333EA801D318F89E6856B14A295` (unchanged vs `TC-0359` baseline — no compiler-source change in this card), total `58.32s`.
+    - `test (stage0)`: **63 suites | 1196/1196 passed | 0 failed** (`47.91s`).
+    - `test (self-hosted)`: **63 suites | 927/927 passed | 0 failed** (`60.07s`).
+  - Environment note: verify/tests on Windows must be launched from PowerShell. From a Git Bash parent session, git-for-windows `sh.exe` fatally fails (`NtCreateDirectoryObject ... 0xC0000022`, msys shared-memory collision) and the `git` suite drops to 1/8 — recorded in `docs/process/build-environment-requirements.md`.
+- **2027-01-01 Windows local full baseline (`89b4705` incl. `TC-0359`, `python tools/verify.py --bootstrap --force`)**:
   - exit code `0` (`VERIFY OK`, `230.33s`):
     - Gates: `check_docs` 0 error / 0 warning, `doc_version` 0 error (138 locked docs), `check_copyright` OK (144 files, 0 errors), `check_drift` OK (2 files, version=0.1.0), `gen_ai_index` 3 ok, `check_context_budget` ok, `docs_site_selftest` OK, `docs_site` 0 error, `clang_format` OK (1 file).
     - `build (stage0)`: `build/release/matumc-stage0.exe` (`2.33s`).
@@ -22,7 +34,6 @@ This file is the **single source of truth for latest runtime numbers** (`charter
     - `test (stage0)`: **63 suites | 1196/1196 passed | 0 failed** (wall 60.2s; `freestanding` 29/29, `compiler_pkg` 43/43, `x64_os` 16/16).
     - `test (self-hosted)`: **63 suites | 927/927 passed | 0 failed** (wall 75.8s; `freestanding` 21/21, `compiler_pkg` 43/43, `x64_os` 8/8).
   - Covers landed changes through `3e1db8c` (`TC-0358` / `BUG-163`), `7bf6214` (`ADR-0081` active-doc naming sync), and `TC-0359` (`BUG-168` `#[interrupt]` GP register save/restore).
-  - Previous same-day baseline at `7bf6214` before `TC-0359`: `227.20s`, fixed point `D0D109DD24B3B993F16328BC4C142F3718F425BEA9CEFD2DF2957179EA96C35A`, stage0 `1195/1195`, self-hosted `926/926`.
 - **2026-12-30–2026-12-31 milestone summary (`TC-0284`–`TC-0289`)**:
   - `TC-0289` (`f1d0392`): ADR-0070 Route A S2 full TinyCC `0.9.28rc` loop (`matumc` + `tatum c8302c62` + `tatum-link`), SHA256 matches GCC 15.2 (`75e0bb40...`). `tatum` `TC-503` (`f8b47ca2`) later verified on Ubuntu `tcc 0.9.28rc`: `109/109`, 0 errors, 0 warnings (`SESSION-20270101-10`).
   - `TC-0288` (`de70957`): TinyCC `0.9.28rc` compiled `matum` stage0 (33/33, 0 errors, 0 warnings) with dual-host cross fixed-point verification.
@@ -31,7 +42,7 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 2. Unverified Surfaces & Open Items
 
-- **Linux host full language suite (`RISK-02` / `NP-13`)**: C11/Tatum hosted targets, `x64-freestanding` ELF64 (TC-0129), and ADR-0070 TinyCC bootstrap (TC-0288/0289) are verified on Linux, but the full 63-suite run is not yet automated on Linux CI/host (`sys_linux.mtm`, `i128/u128` SysV ABI, Linux `panic`/`#[cfg]` branches pending).
+- **Linux host full language suite (`RISK-02` / `NP-13`)**: First full 63-suite run executed on Linux host 2027-01-01 (`TC-0360`): build/bootstrap green, stage0 tests 1126/1154. Remaining 28 failures fully classified — L2 compiler Linux host branch (`BUG-171`, 20 cases, `CM-12` S2), tatum elf64 section attrs/branch relaxation + UEFI subsystem (7 cases, cross-repo handoff pending), host nasm (1 case). `sys_linux.mtm`, `i128/u128` SysV ABI, Linux `panic`/`#[cfg]` branches pending.
 - **`matumc` Linux default ABI drift (ADR-0053 decision 11)**: `matumc` `--target=linux-x64` still defaults to Win64 ABI via `convert_masm_to_linux`; native SysV runtime and default flip await an ADR slice.
 - **SSA fallback paths**: `src/ir/irgen.c` retains 62 `ssa_func->incomplete = 1` sites on paths not expressible in SSA (e.g. 128-bit↔float casts), which fall back to non-SSA lowering. SSA register allocation is wired (`--ssa-regalloc-codegen`, default at `-O1`).
 - **Post-push CI**: commits through `afb72ad` are pushed to `origin/master`; the GitHub Actions `build-macos` result on `macos-latest` for them has not been observed locally yet.

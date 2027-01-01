@@ -5,15 +5,16 @@
 
 ## Overview
 
-- **Task cards**: 359 (Confirmed 18, Done 312, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 360 (Confirmed 19, Done 312, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 300 (latest: [SESSION-20270101-24](sessions/SESSION-20270101-24.md))
 - **ADRs**: 81
-- **Open bugs**: 0 (none)
+- **Open bugs**: 1 (BUG-171)
 
 ## Active Task Cards
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
+| [TC-0360](../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) | Confirmed | L2 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） |
 | [TC-0234](../tracking/task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
 | [TC-0233](../tracking/task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0181](../tracking/task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
@@ -23,17 +24,16 @@
 | [TC-0121](../tracking/task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
 | [TC-0120](../tracking/task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
 | [TC-0119](../tracking/task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
-| [TC-0118](../tracking/task-cards/TC-0118-l2-int-plus-ptr-order.md) | Confirmed | L2 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0360](../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) | Confirmed | L2 | 2027-01-01T22:20:00+08:00 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） |
 | [TC-0359](../tracking/task-cards/TC-0359-interrupt-save-gp-regs.md) | Done | L2 | 2027-01-01T21:20:00+08:00 | Fix BUG-168: save/restore GP registers in x64 #[interrupt] functions on both frontends |
 | [TC-0358](../tracking/task-cards/TC-0358-bug163-str-len-nul.md) | Done | L2 | 2027-01-01T20:34:00+08:00 | Fix BUG-163: exact byte length for str literals in stage0 and 16-byte {ptr, len} str in self-hosted compiler |
 | [TC-0357](../tracking/task-cards/TC-0357-move-tracking-records-out-of-ai.md) | Done | L2 | 2027-01-01 | Move project tracking records out of .ai/ and docs/ into tracking/ |
 | [TC-0356](../tracking/task-cards/TC-0356-bug167-l2-ext-tables-dynamic-growth.md) | Done | L2 | 2027-01-01T20:05:00+08:00 | Fix BUG-167: dynamic realloc growth for L2 ext_* symbol tables |
-| [TC-0355](../tracking/task-cards/TC-0355-cm21-s2-cstr-literals.md) | Done | L2 | 2027-01-01T19:38:00+08:00 | CM-21 S2: Built-in cstr type and c"..." literals (dual frontend) |
 
 ## Recent 5 Sessions
 

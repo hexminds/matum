@@ -57,10 +57,19 @@ def main() -> int:
     compiler = tr.resolve_compiler()
     root = tr.REPO_ROOT
     exe_ext = ".exe" if os.name == "nt" else ""
+    # TC-0360: 三档宿主分支（Windows/Darwin/Linux），Linux 能力与
+    # tests/scripts/test_runner.py::detect_host_caps() 的 elf64/tatum/.s/.o 对齐。
     is_darwin = sys.platform == "darwin"
-    asm_ext = ".s" if is_darwin else ".asm"
-    obj_ext = ".o" if is_darwin else ".obj"
-    asm_args = ["--syntax=tatum", "-f", "macho64"] if is_darwin else ["--syntax=masm", "-f", "win64"]
+    is_linux = sys.platform.startswith("linux")
+    is_posix = is_darwin or is_linux
+    asm_ext = ".s" if is_posix else ".asm"
+    obj_ext = ".o" if is_posix else ".obj"
+    if is_darwin:
+        asm_args = ["--syntax=tatum", "-f", "macho64"]
+    elif is_linux:
+        asm_args = ["--syntax=tatum", "-f", "elf64"]
+    else:
+        asm_args = ["--syntax=masm", "-f", "win64"]
 
     manifest = root / "compiler" / "matum.toml"
     ext_s1_env = os.environ.get("MATUM_L2_STAGE1", "")
@@ -116,6 +125,15 @@ def main() -> int:
                     "-e", "_start",
                     "-o", str(exe_path),
                     "-l", "system",
+                    str(obj_path),
+                ]
+            elif is_linux:
+                # TC-0360: hosted Linux 产物自带 `_start`（argc/argv 捕获 +
+                # main + exit(60)），静态链接无需附加库。
+                link_cmd = [
+                    tatum_link_exe,
+                    "-e", "_start",
+                    "-o", str(exe_path),
                     str(obj_path),
                 ]
             else:

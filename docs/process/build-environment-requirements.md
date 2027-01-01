@@ -1,7 +1,7 @@
 ---
 title: Matum Build Environment Requirements by Platform
 doc_id: BUILD-ENV
-version: 0.3
+version: 0.4
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -48,6 +48,16 @@ All `tools/*.py` scripts use **PEP 604 union syntax** (`X | None`), introduced i
 
 ---
 
-## 3. Related Documents
+## 3. Windows Host Shell Requirement: Use PowerShell (Not Git Bash)
+
+**On Windows, launch builds, tests, and gates (`tools/verify.py`, `tools/test.py`, suite runners) from PowerShell by default.** Do not launch them from a Git Bash (MSYS2) session.
+
+- **Basis (observed 2027-01-01)**: from a Git Bash parent session, git-for-windows spawns `sh.exe` which fatally fails during msys shared-memory setup — `sh.exe: *** fatal error - NtCreateDirectoryObject(\BaseNamedObjects\msys-...): 0xC0000022` — and every `git`-dependent test case fails (e.g. `tests/git/test.py` drops to 1/8 with `git clone ... fatal: Could not read from remote repository`). The identical command run from PowerShell passes (`git` 8/8; full `verify.py --bootstrap` VERIFY OK).
+- **Root cause**: nesting an MSYS2 runtime (Git Bash) above the MSYS2 runtime that git-for-windows' `sh.exe` uses causes a named-object namespace collision (access denied, `0xC0000022`). This is a session-environment hazard, not a Matum code defect.
+- **Rule**: Windows verification records in `development-status.md` must state the launching shell; runs that fail with the `0xC0000022` signature must be re-run from PowerShell before any code diagnosis.
+
+---
+
+## 4. Related Documents
 
 `operations.md` §1, `technology-selection.md` §3, `AGENTS.md` §8.1, `environment-reproducibility.md`, `tools/doctor.py`, and `.githooks/{pre-commit,commit-msg}`.

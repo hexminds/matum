@@ -205,7 +205,10 @@ def main() -> int:
     base_hashes = {
         False: {  # C11 (user function blocks only; MASM on Windows, Tatum on POSIX)
             "hw": "876FC9DBDFFF049198D4873D7A1FA7CF8F902DF21393DBD944FB0AAEEEF362E9"
-                  if host_os == "windows" else "25A2B55699CB7BBBD70515BD174E254D95BEF75A0D37DEB25D95B61BD8E92863",
+                  if host_os == "windows"
+                  else "85A187013F74A32501108915993CF30FDEF28ECAD88284AC1A0CB5AE6BED74BE"
+                  if host_os == "linux"
+                  else "25A2B55699CB7BBBD70515BD174E254D95BEF75A0D37DEB25D95B61BD8E92863",
             "multi": "F1F6CB946B90DEFB763F30B9094F21A5BC7BBB84326624A03A738A46D50DCC98"
                      if host_os == "windows" else "A9423FA6FEDE384C04CDAA5DDA788597E9D5D1DF851C27AAC37EA3CDDC2C8567",
         },

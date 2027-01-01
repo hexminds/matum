@@ -2322,3 +2322,40 @@
 - **修复（`TC-0359`）**：两端 `#[interrupt]` 序言在 `push rbp` 前压入全部 14 个 GP 寄存器（`rax`/`rbx`/`rcx`/`rdx`/`rsi`/`rdi`/`r8`–`r15`，112 字节保持 16 字节调用对齐），尾声在 `mov rsp, rbp; pop rbp` 后逆序弹出再 `iretq`。新增 `tests/freestanding/test.py` 用例 `freestanding/interrupt_saves_gp_regs`。
 - **验证**：红基线（改前）`freestanding` stage0 `28/29`、self-hosted `20/21`（仅新用例缺全部 GP push/pop 失败）；绿：`python tools/verify.py --bootstrap --force` → `VERIFY OK`（230.33s；stage0 `63 suites | 1196/1196 passed`，self-hosted `63 suites | 927/927 passed`，28 模块固定点 SHA-256 `053589E3E8849953527627BBFB8B68AA17193333EA801D318F89E6856B14A295`）。
 - **关联**：`ADR-0023`、`CM-22`、`FR-30`、`TC-0359`
+
+### BUG-169 `src/ir/irgen.c` 使用 `errno`/`ERANGE` 但缺 `#include <errno.h>`，Linux/glibc 构建失败
+- **状态**：Fixed（`TC-0360`；2027-01-01T22:35:00+08:00，工作树已修待授权提交）
+- **发现时间**：2027-01-01T21:36:00+08:00
+- **位置**：`src/ir/irgen.c:1326`（`errno = 0;`）、`1329`（`ERANGE`）；引入提交 `6b2fe32`（`TC-0352` contextual integer literal typing）
+- **现象**：ubuntu 宿主（glibc/gcc 15.2.0）`python3 tools/verify.py --bootstrap --force` 在 build (stage0) 门禁失败：`irgen.c:1326:5: error: errno undeclared`、`1329:18: error: ERANGE undeclared`。Windows/MSVC 因传递包含侥幸编译通过，属平台差异回归。
+- **判定**：代码缺陷（TC-0288 之后最后一次 Linux stage0 构建于 `de70957`，`6b2fe32` 在其后落地且未经 Linux 实测）。
+- **修复（`TC-0360`）**：`src/ir/irgen.c` 头部按字母序新增 `#include <errno.h>`；全仓扫描确认仅此一处实际使用 `errno` 而缺包含（`backend_gas.c`/`x64_ir.c` 仅注释提及）。
+- **验证**：远端打 patch 后 `python3 tools/verify.py --bootstrap --force` build (stage0) PASS（4.49s），bootstrap（自举定点 29.70s）PASS。
+- **关联**：`TC-0352`、`TC-0360`、`CM-03`、`RISK-02`
+
+### BUG-170 测试夹具 Linux 宿主平台分支缺失：compiler_pkg 平台表、freestanding 物件格式期望、l2_tmp_isolation 汇编后缀、cfg POSIX 基线、extern_let ELF 入口垫片
+- **状态**：Fixed（`TC-0360`；2027-01-01T22:40:00+08:00，工作树已修待授权提交）
+- **发现时间**：2027-01-01T21:48:00+08:00
+- **位置**：
+  - `tests/compiler_pkg/test.py:60-63`（`is_darwin` 两档分支，Linux 落入 win64/masm/`.asm`/`.obj`）
+  - `tests/freestanding/test.py` `tatum_coff64_obj`（物件格式仅 COFF/Mach-O 两档，无 ELF64 档）
+  - `tests/l2_tmp_isolation/test.py:25`（`ASM_EXT` 仅 darwin 为 `.s`）
+  - `tests/cfg/test.py` `base_hashes`（C11 `hw` POSIX 档仅有 macOS 实测值）
+  - `tests/extern_let/test.py` `build_and_link_run`（POSIX 链接 `-e kernel_main`，ELF 静态可执行无 PE 入口返回包装）
+- **现象**：Linux 宿主 stage0 全量 38 例失败中，上述夹具缺陷贡献 10 例：freestanding `tatum_coff64_obj`（期望 Mach-O magic 实得 ELF `0x464c457f`）、cfg `noncfg_baseline_hw`（C11 SHA 基线不含 Linux 实测档）、l2_tmp_isolation `manifest_mtmi_contract_preserved`/`explicit_S_default_asm_preserved`（期望 `.asm` 实得 `.s`）、extern_let 6 例（`ret` 弹出 argc 当返回地址，gdb 实测 RIP=0x1=argc 导致 SIGSEGV）。
+- **判定**：测试夹具跨平台缺陷（与 BUG-115/BUG-116 macOS 同类，Linux 版本）；extern_let 段错误非 matum 编译器缺陷——freestanding 契约禁止产物含运行时胶水（`test_linux.py:252` 禁 `syscall`/`matum_start`），进程退出属 OS/链接侧职责，Windows 由 PE 入口返回语义隐式覆盖。
+- **修复（`TC-0360`）**：compiler_pkg 头部改三档宿主分支（Linux：`.s`/`.o`/`--syntax=tatum -f elf64`，hosted 链接 `-e _start`）；freestanding 物件校验加 ELF64 档（magic `0x7f454c46`、EI_CLASS=2、EI_DATA=1、e_type=1、e_machine=62）；l2_tmp_isolation `ASM_EXT` 改 Windows/POSIX 两档；cfg C11 `hw` 新增 Linux 档 `85A187013F74A32501108915993CF30FDEF28ECAD88284AC1A0CB5AE6BED74BE`（实测见卡附注；C11 `multi` 与 L2 两档 Linux 实测与既有 POSIX 档一致故不新增）；extern_let Linux 分支组装 `_start` 启动垫片（`xor ebp,ebp; call kernel_main; mov edi,eax; mov eax,60; syscall`）参与链接。
+- **验证**：远端 `python3 tools/test.py -c freestanding,cfg,extern_let,l2_tmp_isolation --compiler build/release/matumc-stage0` 后 freestanding `29/29`、cfg `46/46`、extern_let `23/23`、l2_tmp_isolation `10/11`（仅 rom8086 例阻塞于宿主未装 nasm，环境项）；全量 `--bootstrap --force` stage0 失败 38 降至 28。
+- **关联**：`TC-0360`、`BUG-115`、`BUG-116`、`TC-0334`、`CM-03`、`ADR-0054`
+
+### BUG-171 L2 自举编译器 Linux 宿主分支缺失：`driver.mtm` 硬编码 `cmd /c tatum` 且发射的方言汇编 `extern sym:TYPE` 不被 tatum elf64 接受
+- **状态**：Open（归 CM-12 S2 范畴；2027-01-01T22:45:00+08:00 登记于 `TC-0360` Linux 实测）
+- **发现时间**：2027-01-01T21:52:00+08:00
+- **位置**：
+  - `compiler/src/driver.mtm:714/723/733/806/813/821`（汇编命令硬编码 `cmd /c tatum ...`，仅 TC-0200/TC-0201 增加 Darwin 分支，无 Linux 分支）
+  - `compiler/src/codegen_x64.mtm`（hosted 产物 `extern sym:BYTE/WORD/...` 方言，tatum elf64 报 `AS156: extern requires a list of symbol names`）
+- **现象**：Linux 宿主 stage0 全量 28 例失败中 20 例由此产生：compiler_pkg 15 例（`out_exe` 为 L2 自举编译器 `build/compiler_pkg_test`：`-o` 全流程报 `/bin/sh: 1: cmd: not found` 8 例；两步汇编报 AS156 5 例）+ os_primitives_l2 5 例（同 `cmd: not found`）。
+- **判定**：L2 编译器 Linux 宿主支持缺口（`ADR-0053` 决策 11 与 `docs/development-status.md` §2 "matumc Linux default ABI drift" 已登记的方向，属 `CM-12` S2/S3 SysV 路径范畴）。
+- **建议修法**：另开 L2 任务卡（CM-12 S2）：`driver.mtm` 增加 Linux 分支（直接调 tatum，`--syntax=tatum -f elf64`）并消除 L2 产物对 elf64 不兼容的 `extern sym:TYPE` 方言发射；改 `compiler/src/*.mtm` 需重自举并重算固定点。
+- **验证**：待 CM-12 S2 卡实施后 Linux 全量复跑。
+- **关联**：`CM-12`、`ADR-0053`、`ADR-0072`、`TC-0360`、`NP-15`

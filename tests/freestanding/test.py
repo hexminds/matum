@@ -104,6 +104,16 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         if obj_fmt == "coff64":
             magic_ok = (hdr[:2] == b"\x64\x86")
             hdr_actual = f"magic_ok={magic_ok}"
+        elif obj_fmt == "elf64":
+            # TC-0360: ELF64 小端 ET_REL——magic 0x7f454c46、EI_CLASS=2
+            # （64 位）、EI_DATA=1（LSB）、e_type=1（ET_REL）、
+            # e_machine=62（x86-64）。
+            e_type, e_machine = struct.unpack_from("<HH", hdr, 16)
+            magic_ok = (hdr[:4] == b"\x7fELF" and hdr[4] == 2 and hdr[5] == 1
+                        and e_type == 1 and e_machine == 62)
+            hdr_actual = (f"magic=0x{struct.unpack_from('<I', hdr, 0)[0]:08x}, "
+                          f"ei_class={hdr[4]}, ei_data={hdr[5]}, "
+                          f"e_type={e_type}, e_machine={e_machine}, magic_ok={magic_ok}")
         else:
             magic, cputype, _cpusub, filetype = struct.unpack_from("<IIII", hdr, 0)
             magic_ok = (magic == 0xfeedfacf and cputype == 0x01000007 and filetype == 1)
@@ -111,6 +121,9 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
                           f"filetype={filetype}, magic_ok={magic_ok}")
     if obj_fmt == "coff64":
         obj_expect = "exit=0, COFF64 magic 0x8664"
+    elif obj_fmt == "elf64":
+        obj_expect = ("exit=0, ELF64 ET_REL magic 0x7f454c46, ei_class=2, ei_data=1, "
+                      "e_type=1, e_machine=62 (x86-64)")
     else:
         obj_expect = ("exit=0, Mach-O 64-bit object magic 0xfeedfacf, "
                       "cputype 0x01000007, filetype 1 (MH_OBJECT)")
