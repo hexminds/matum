@@ -65,7 +65,27 @@ endif()
 
 add_executable(matumc ${SOURCES})
 set_target_properties(matumc PROPERTIES OUTPUT_NAME matumc-stage0)
-target_compile_definitions(matumc PRIVATE MATUM_VERSION="${PROJECT_VERSION}")
+
+# ADR-0082 / FR-38 / TC-0366: build identity header generated into the build tree
+# (write-only-if-changed) and included by src/main.c. tools/build.py refreshes it
+# before every build so incremental builds never keep a stale stamp.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    set(MATUM_PYTHON "${Python3_EXECUTABLE}")
+else()
+    find_program(MATUM_PYTHON NAMES python3 python REQUIRED)
+endif()
+set(MATUM_VERSION_HEADER "${CMAKE_BINARY_DIR}/generated/matum_version.h")
+execute_process(
+    COMMAND "${MATUM_PYTHON}" "${CMAKE_SOURCE_DIR}/tools/version.py" --header
+            "${MATUM_VERSION_HEADER}"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    RESULT_VARIABLE MATUM_VERSION_RC
+)
+if(NOT MATUM_VERSION_RC EQUAL 0)
+    message(FATAL_ERROR "tools/version.py --header failed (rc=${MATUM_VERSION_RC})")
+endif()
+set_source_files_properties(src/main.c PROPERTIES OBJECT_DEPENDS "${MATUM_VERSION_HEADER}")
 
 target_include_directories(matumc PRIVATE
     src
@@ -74,6 +94,7 @@ target_include_directories(matumc PRIVATE
     src/platform/windows
     src/platform/linux
     src/platform/macos
+    ${CMAKE_BINARY_DIR}/generated
 )
 
 if(MSVC)

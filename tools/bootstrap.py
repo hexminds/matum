@@ -35,6 +35,7 @@ if str(TOOLS_DIR) not in sys.path:
 
 import build as build_mod  # noqa: E402
 import env_config as ec  # noqa: E402
+import version as version_mod  # noqa: E402
 
 REPO_ROOT = ec.REPO_ROOT
 IS_WIN = sys.platform == "win32"
@@ -81,11 +82,17 @@ def _resolve_host_compiler(cfg: str, local_cfg: dict, env: dict[str, str]) -> Pa
     raise AssertionError("unreachable")
 
 
+def _build_define_flags(stamp: dict[str, object]) -> list[str]:
+    """ADR-0082 / FR-38: every stage compiles with the same injected triple."""
+    return version_mod.build_define_args(stamp)
+
+
 def _run_windows(
     stage0: Path,
     boot_dir: Path,
     toolchain: str,
     env: dict[str, str],
+    defines: list[str],
 ) -> None:
     manifest = REPO_ROOT / "compiler" / "matum.toml"
     if not manifest.is_file():
@@ -107,21 +114,21 @@ def _run_windows(
 
     print(f"\n[stage1] {stage0.name} --manifest compiler/matum.toml -> matumc-stage1.exe (toolchain={toolchain})", flush=True)
     t0 = time.perf_counter()
-    if _run([str(stage0), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0 or not s1.is_file():
+    if _run([str(stage0), *defines, "--manifest", str(manifest), "-o", str(s1)], run_env) != 0 or not s1.is_file():
         _fail("stage1 build failed")
     t_s1 = time.perf_counter() - t0
     print(f"  [TIME] stage1: {t_s1:.2f}s", flush=True)
 
     print("[stage2] matumc-stage1.exe --manifest compiler/matum.toml -> matumc-stage2.exe", flush=True)
     t0 = time.perf_counter()
-    if _run([str(s1), "--manifest", str(manifest), "-o", str(s2)], run_env) != 0 or not s2.is_file():
+    if _run([str(s1), *defines, "--manifest", str(manifest), "-o", str(s2)], run_env) != 0 or not s2.is_file():
         _fail("stage2 build failed")
     t_s2 = time.perf_counter() - t0
     print(f"  [TIME] stage2: {t_s2:.2f}s", flush=True)
 
     print("[stage3] matumc-stage2.exe --manifest compiler/matum.toml -> matumc-stage3.exe", flush=True)
     t0 = time.perf_counter()
-    if _run([str(s2), "--manifest", str(manifest), "-o", str(s3)], run_env) != 0 or not s3.is_file():
+    if _run([str(s2), *defines, "--manifest", str(manifest), "-o", str(s3)], run_env) != 0 or not s3.is_file():
         _fail("stage3 build failed")
     t_s3 = time.perf_counter() - t0
     print(f"  [TIME] stage3: {t_s3:.2f}s", flush=True)
@@ -152,6 +159,7 @@ def _run_linux(
     asm_dialect: str,
     local_cfg: dict,
     env: dict[str, str],
+    defines: list[str],
 ) -> None:
     run_env = dict(env)
     tatum_exe, _ = ec.resolve_tatum(local_cfg=local_cfg, env=run_env, repo_root=REPO_ROOT)
@@ -173,14 +181,14 @@ def _run_linux(
     s3_dir.mkdir(parents=True, exist_ok=True)
 
     print("=== [stage1] matumc-stage0 --manifest compiler/matum.toml -> bootstrap/matumc-stage1 ===", flush=True)
-    if _run([str(stage0), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
+    if _run([str(stage0), *defines, "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
         _fail("stage1 build failed")
 
     s2 = s2_dir / "matumc-stage2"
     s3 = s3_dir / "matumc-stage3"
-    if _run([str(s1), "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(s2)], run_env) != 0:
+    if _run([str(s1), *defines, "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(s2)], run_env) != 0:
         _fail("stage2 build failed")
-    if _run([str(s2), "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(s3)], run_env) != 0:
+    if _run([str(s2), *defines, "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(s3)], run_env) != 0:
         _fail("stage3 build failed")
 
     b2, b3 = _sha256(s2), _sha256(s3)
@@ -197,6 +205,7 @@ def _run_darwin(
     boot_dir: Path,
     local_cfg: dict,
     env: dict[str, str],
+    defines: list[str],
 ) -> None:
     """macOS native multi-module bootstrap (`matumc-stage0` -> `matumc-stage1` -> `s2/matumc-stage2` -> `s3/matumc-stage3` -> `matumc`)."""
     run_env = dict(env)
@@ -219,14 +228,14 @@ def _run_darwin(
     s3_dir.mkdir(parents=True, exist_ok=True)
 
     print("=== [stage1] matumc-stage0 --manifest compiler/matum.toml -> bootstrap/matumc-stage1 ===", flush=True)
-    if _run([str(stage0), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
+    if _run([str(stage0), *defines, "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
         _fail("stage1 build failed")
 
     s2 = s2_dir / "matumc-stage2"
     s3 = s3_dir / "matumc-stage3"
-    if _run([str(s1), "--manifest", str(manifest), "-o", str(s2)], run_env) != 0:
+    if _run([str(s1), *defines, "--manifest", str(manifest), "-o", str(s2)], run_env) != 0:
         _fail("stage2 build failed")
-    if _run([str(s2), "--manifest", str(manifest), "-o", str(s3)], run_env) != 0:
+    if _run([str(s2), *defines, "--manifest", str(manifest), "-o", str(s3)], run_env) != 0:
         _fail("stage3 build failed")
 
     b2, b3 = _sha256(s2), _sha256(s3)
@@ -273,12 +282,15 @@ def main(argv: list[str] | None = None) -> int:
     boot_dir = REPO_ROOT / args.out_dir
     boot_dir.mkdir(parents=True, exist_ok=True)
 
+    # ADR-0082 / FR-38: compute the stamp once; every stage receives the same triple.
+    defines = _build_define_flags(version_mod.compute_stamp())
+
     if IS_WIN:
-        _run_windows(stage0, boot_dir, args.toolchain, env)
+        _run_windows(stage0, boot_dir, args.toolchain, env, defines)
     elif IS_DARWIN:
-        _run_darwin(stage0, boot_dir, local_cfg, env)
+        _run_darwin(stage0, boot_dir, local_cfg, env, defines)
     else:
-        _run_linux(stage0, boot_dir, args.asm_dialect, local_cfg, env)
+        _run_linux(stage0, boot_dir, args.asm_dialect, local_cfg, env, defines)
 
     return 0
 

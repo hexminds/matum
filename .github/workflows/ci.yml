@@ -29,6 +29,7 @@ jobs:
         run: |
           python tools/check_docs.py
           python tools/doc_version.py --check
+          python tools/version.py --check
           python tools/gen_ai_index.py --check
           python tools/check_context_budget.py
 

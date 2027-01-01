@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 import env_config  # noqa: F401
+import version as version_mod  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VSWHERE = Path(
@@ -281,6 +282,12 @@ def _build_and_test(
 
     if args.target:
         build_args.extend(["--target", args.target])
+
+    # ADR-0082 / FR-38: refresh the stage0 identity header before every build
+    # (configure-time generation alone goes stale on incremental builds). The
+    # writer leaves the file untouched when the stamp is unchanged.
+    header_path = build_path / "generated" / "matum_version.h"
+    version_mod.write_header_if_changed(header_path)
 
     print(f"==> {' '.join(build_args[1:])}  [parallel={args.jobs}]")
     t0 = time.monotonic()

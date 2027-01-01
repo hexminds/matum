@@ -276,6 +276,9 @@ def main(argv: list[str] | None = None) -> int:
     if not _run_gate("doc_version", [sys.executable, str(TOOLS_DIR / "doc_version.py"), "--check"], env, records):
         failed.append("doc_version")
 
+    if not _run_gate("version", [sys.executable, str(TOOLS_DIR / "version.py"), "--check"], env, records):
+        failed.append("version")
+
     check_copy = TOOLS_DIR / "check_copyright.py"
     if check_copy.is_file():
         if not _run_gate("check_copyright", [sys.executable, str(check_copy)], env, records):
