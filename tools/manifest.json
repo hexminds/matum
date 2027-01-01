@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "source": "hexminds/native-tools",
+  "version": "0.1.0",
+  "generated": "2027-01-01",
+  "algorithm": "sha256",
+  "content": "text-lf",
+  "files": {
+    "tools/check_copyright.py": "f6dddd8f758bfd1fd467212b853ba749b8e23823885f99acbd5e26d8e4a72692",
+    "tools/check_drift.py": "ee23647db768199bcfd2583f5fc970fd54f7ec0e36006a163facb3a46d0d28f9"
+  }
+}

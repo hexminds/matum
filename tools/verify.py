@@ -280,6 +280,11 @@ def main(argv: list[str] | None = None) -> int:
         if not _run_gate("check_copyright", [sys.executable, str(check_copy)], env, records):
             failed.append("check_copyright")
 
+    check_drift = TOOLS_DIR / "check_drift.py"
+    if check_drift.is_file():
+        if not _run_gate("check_drift", [sys.executable, str(check_drift)], env, records):
+            failed.append("check_drift")
+
     gen_ai = TOOLS_DIR / "gen_ai_index.py"
     if gen_ai.is_file():
         if not _run_gate("gen_ai_index", [sys.executable, str(gen_ai), "--check"], env, records):

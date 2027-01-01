@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 350 (Confirmed 18, Done 303, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 351 (Confirmed 18, Done 304, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 291 (latest: [SESSION-20270101-15](sessions/SESSION-20270101-15.md))
 - **ADRs**: 79
 - **Open bugs**: 1 (BUG-163)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0351](task-cards/TC-0351-shared-tools-config-and-drift-manifest.md) | Done | L2 | 2027-01-01 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) |
 | [TC-0350](task-cards/TC-0350-english-source-of-truth-docs-translation.md) | Done | L2 | 2027-01-01 | Translate key controlled documents to English source of truth with zh-Hans mirrors |
 | [TC-0349](task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) | Done | L2 | 2027-01-01T15:45:00+08:00 | CM-15 S2：零堆 dynamic(Trait) 确定性 vtable 发射、值接收者 thunk 与间接调用降级（ADR-0077） |
 | [TC-0348](task-cards/TC-0348-apache2-license-and-spdx.md) | Done | L3 | 2027-01-01T04:08:00+08:00 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） |
 | [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Done | L2 | 2027-01-01T02:06:00+08:00 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
-| [TC-0346](task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) | Done | L2 | 2027-01-01T01:30:00+08:00 | CM-14 S2：硬件打包位域读/写降级、符号扩展与双前端端到端验证（ADR-0076） |
 
 ## Recent 5 Sessions
 

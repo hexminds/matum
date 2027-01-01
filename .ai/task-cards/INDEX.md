@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 350 张：Confirmed 18、Done 303、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 351 张：Confirmed 18、Done 304、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（303）
+### Done（304）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -336,6 +336,7 @@
 | TC-0348 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） | L3 | 2027-01-01T04:08:00+08:00 | [TC-0348-apache2-license-and-spdx.md](TC-0348-apache2-license-and-spdx.md) |
 | TC-0349 | CM-15 S2：零堆 dynamic(Trait) 确定性 vtable 发射、值接收者 thunk 与间接调用降级（ADR-0077） | L2 | 2027-01-01T15:45:00+08:00 | [TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md](TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) |
 | TC-0350 | Translate key controlled documents to English source of truth with zh-Hans mirrors | L2 | 2027-01-01 | [TC-0350-english-source-of-truth-docs-translation.md](TC-0350-english-source-of-truth-docs-translation.md) |
+| TC-0351 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) | L2 | 2027-01-01 | [TC-0351-shared-tools-config-and-drift-manifest.md](TC-0351-shared-tools-config-and-drift-manifest.md) |
 
 ### Completed（2）
 

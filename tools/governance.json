@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "product": "Matum",
+  "copyright": {
+    "skip_dirs": [
+      "tests/",
+      ".ai/",
+      ".git/",
+      "build/",
+      "bootstrap/",
+      "docs/site/",
+      "temp/",
+      ".local/",
+      ".trae/",
+      ".trae-html-share-packages/",
+      ".freebuff/",
+      ".workbuddy/"
+    ],
+    "slash_exts": [
+      ".mtm"
+    ]
+  }
+}
