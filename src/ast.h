@@ -62,6 +62,7 @@ typedef enum {
     AST_TUPLE_LIT,      /* (e0, ...) 元组字面量或元组解构模式（ADR-0066 S2） */
     AST_RANGE,          /* start..end / start..=end 范围表达式（ADR-0069） */
     AST_COMPTIME_BLOCK, /* comptime { ... } 编译期求值块（ADR-0075） */
+    AST_BUILD_CONST,    /* build_const("KEY") 构建输入常量（ADR-0082 / FR-38） */
 } ASTNodeType;
 
 /* 变量类型（ADR-0057：基础类型保留固定 TypeId 0..21，复合与限定类型由 TypeTable 动态驻留） */
@@ -393,6 +394,7 @@ ASTNode *ast_new_alignof(VarType target_type);
 ASTNode *ast_new_offsetof(VarType struct_type, const char *field_name);
 ASTNode *ast_new_static_assert(ASTNode *cond, const char *msg);
 ASTNode *ast_new_comptime_block(ASTNode *body);
+ASTNode *ast_new_build_const(const char *key, int len);
 ASTNode *ast_new_deref_assign(ASTNode *target, ASTNode *value);
 ASTNode *ast_new_struct_decl(const char *name);
 ASTNode *ast_new_enum_decl(const char *name);

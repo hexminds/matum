@@ -123,6 +123,84 @@ unsafe function cmd_append_u32(dst: pointer(byte), pos: i32, v: u32): i32 {
     return p;
 }
 
+/* ADR-0082 / FR-38: --build-define validation (mirrors src/main.c). */
+unsafe function driver_bdef_name_ok(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (len < 1 || len > 64) { return 0; }
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + off + i));
+        let alpha: i32 = 0;
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95) { alpha = 1; }
+        let digit: i32 = 0;
+        if (c >= 48 && c <= 57) { digit = 1; }
+        if (i == 0) {
+            if (alpha == 0) { return 0; }
+        } else {
+            if (alpha == 0 && digit == 0) { return 0; }
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function driver_bdef_value_ok(buf: pointer(byte), off: i32, len: i32): i32 {
+    let i: i32 = 0;
+    while (i < len) {
+        let c: i32 = cast(i32, dereference(buf + off + i));
+        if (c < 128) {
+            if (c < 32 || c == 127) { return 0; }
+            i = i + 1;
+        } elseif (c >= 194 && c <= 223) {
+            if (i + 1 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            if ((c1 / 64) != 2) { return 0; }
+            i = i + 2;
+        } elseif (c == 224) {
+            if (i + 2 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            let c2: i32 = cast(i32, dereference(buf + off + i + 2));
+            if (c1 < 160 || c1 > 191 || (c2 / 64) != 2) { return 0; }
+            i = i + 3;
+        } elseif ((c >= 225 && c <= 236) || c == 238 || c == 239) {
+            if (i + 2 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            let c2: i32 = cast(i32, dereference(buf + off + i + 2));
+            if ((c1 / 64) != 2 || (c2 / 64) != 2) { return 0; }
+            i = i + 3;
+        } elseif (c == 237) {
+            if (i + 2 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            let c2: i32 = cast(i32, dereference(buf + off + i + 2));
+            if (c1 < 128 || c1 > 159 || (c2 / 64) != 2) { return 0; }
+            i = i + 3;
+        } elseif (c == 240) {
+            if (i + 3 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            let c2: i32 = cast(i32, dereference(buf + off + i + 2));
+            let c3: i32 = cast(i32, dereference(buf + off + i + 3));
+            if (c1 < 144 || c1 > 191 || (c2 / 64) != 2 || (c3 / 64) != 2) { return 0; }
+            i = i + 4;
+        } elseif (c >= 241 && c <= 243) {
+            if (i + 3 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            let c2: i32 = cast(i32, dereference(buf + off + i + 2));
+            let c3: i32 = cast(i32, dereference(buf + off + i + 3));
+            if ((c1 / 64) != 2 || (c2 / 64) != 2 || (c3 / 64) != 2) { return 0; }
+            i = i + 4;
+        } elseif (c == 244) {
+            if (i + 3 >= len) { return 0; }
+            let c1: i32 = cast(i32, dereference(buf + off + i + 1));
+            let c2: i32 = cast(i32, dereference(buf + off + i + 2));
+            let c3: i32 = cast(i32, dereference(buf + off + i + 3));
+            if (c1 < 128 || c1 > 143 || (c2 / 64) != 2 || (c3 / 64) != 2) { return 0; }
+            i = i + 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 unsafe function cstr_len(s: pointer(byte)): i32 {
     let n: i32 = 0;
     while (cast(i32, dereference(s + n)) != 0) { n = n + 1; }
@@ -444,6 +522,7 @@ unsafe function ast_kind_name(k: i32): String {
     if (k == ast::AST_IDENT()) { return "IDENT"; }
     if (k == ast::AST_NUMBER()) { return "NUMBER"; }
     if (k == ast::AST_STRING()) { return "STRING"; }
+    if (k == ast::AST_BUILD_CONST()) { return "BUILD_CONST"; }
     if (k == ast::AST_FIELD()) { return "FIELD"; }
     if (k == ast::AST_INDEX()) { return "INDEX"; }
     if (k == ast::AST_CAST()) { return "CAST"; }
@@ -2193,8 +2272,23 @@ unsafe function read_config_registry_root(cfg_path: pointer(byte), cfg_len: i32,
     return 0;
 }
 
+unsafe function print_version_identity(): void {
+    print("matumc ");
+    print(build_const("MATUM_VERSION"));
+    let rev: String = build_const("MATUM_REVISION");
+    if (str_len(rev) > 0) {
+        print("+g");
+        print(rev);
+        let dirty: String = build_const("MATUM_DIRTY");
+        if (str_len(dirty) == 1 && str_byte_at(dirty, 0) == 49) {
+            print(".dirty");
+        }
+    }
+    println("");
+}
+
 unsafe function print_usage(): void {
-    println("matum compiler v0.0.1");
+    print_version_identity();
     println("Usage: matumc [options] <input.mtm>");
     println("Options:");
     println("  -o <file>             Output executable name");
@@ -2205,6 +2299,8 @@ unsafe function print_usage(): void {
     println("  --tokens              Print tokens (debug)");
     println("  --ast                 Print AST (debug)");
     println("  -L, --lib-path <dir>  Add a library search directory");
+    println("  --build-define NAME=VALUE");
+    println("                        Compile-time build_const value (repeatable; VALUE <=256 bytes, max 64)");
     println("  --config <file>       Read library search directories / registry_root from JSON");
     println("  --manifest <file>     Validate matum.toml or build package modules");
     println("  --check-specs         Validate every 'dependencies' spec (requires --manifest)");
@@ -2214,6 +2310,7 @@ unsafe function print_usage(): void {
     println("  --registry <dir>      Local registry mirror root for 'registry:' deps");
     println("  --lock <file>         Validate a matum.lock v1 file");
     println("  --verbose             Verbose output");
+    println("  -V, --version         Show compiler version identity");
     println("  --help                Show this help");
     println("Environment:");
     println("  MATUM_LIB_PATH        Library search directories");
@@ -2355,6 +2452,21 @@ unsafe function driver_main(): i32 {
     let entry_buf: char[256];
     let entry_len: i32 = 0;
 
+    /* ADR-0082 / FR-38: build-input define tables (copied by value into codegen). */
+    let bdef_name_buf: pointer(byte) = cast(pointer(byte), malloc(64 * 65));
+    if (bdef_name_buf == null) { return 1; }
+    defer free(bdef_name_buf);
+    let bdef_val_buf: pointer(byte) = cast(pointer(byte), malloc(64 * 257));
+    if (bdef_val_buf == null) { return 1; }
+    defer free(bdef_val_buf);
+    let bdef_name_offs: i32[64];
+    let bdef_name_lens: i32[64];
+    let bdef_val_offs: i32[64];
+    let bdef_val_lens: i32[64];
+    let bdef_name_total: i32 = 0;
+    let bdef_val_total: i32 = 0;
+    let bdef_count: i32 = 0;
+
     let ai: i32 = 1;
     while (ai < argc) {
         let arg_buf: char[512];
@@ -2362,6 +2474,119 @@ unsafe function driver_main(): i32 {
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--help") || cstr_eq_lit(address(arg_buf[0]), alen, "-h")) {
             print_usage();
             return 0;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--version") || cstr_eq_lit(address(arg_buf[0]), alen, "-V")) {
+            print_version_identity();
+            return 0;
+        }
+        if (cstr_eq_lit(address(arg_buf[0]), alen, "--build-define")) {
+            if (ai + 1 >= argc) {
+                let mb: char[64];
+                let mp: i32 = 0;
+                mp = cmd_append_str(address(mb[0]), mp, "error: --build-define requires NAME=VALUE\n");
+                err_bytes(address(mb[0]), mp);
+                return 1;
+            }
+            let dbuf: char[512];
+            let dlen: i32 = sys::sys_argv(ai + 1, dbuf, 512);
+            let dbp: pointer(byte) = address(dbuf[0]);
+            let eq: i32 = -1;
+            let qi: i32 = 0;
+            while (qi < dlen) {
+                if (cast(i32, dereference(dbp + qi)) == 61) {
+                    eq = qi;
+                    break;
+                }
+                qi = qi + 1;
+            }
+            if (eq < 0) {
+                let eb: char[1024];
+                let ep: i32 = 0;
+                ep = cmd_append_str(address(eb[0]), ep, "error: malformed --build-define '");
+                ep = cmd_append_cstr(address(eb[0]), ep, dbp, dlen);
+                ep = cmd_append_str(address(eb[0]), ep, "' (expected NAME=VALUE)\n");
+                err_bytes(address(eb[0]), ep);
+                return 1;
+            }
+            if (driver_bdef_name_ok(dbp, 0, eq) == 0) {
+                let eb: char[1024];
+                let ep: i32 = 0;
+                ep = cmd_append_str(address(eb[0]), ep, "error: invalid --build-define name '");
+                ep = cmd_append_cstr(address(eb[0]), ep, dbp, eq);
+                ep = cmd_append_str(address(eb[0]), ep, "'\n");
+                err_bytes(address(eb[0]), ep);
+                return 1;
+            }
+            if (bdef_count >= 64) {
+                let eb: char[128];
+                let ep: i32 = 0;
+                ep = cmd_append_str(address(eb[0]), ep, "error: too many --build-define entries (max 64)\n");
+                err_bytes(address(eb[0]), ep);
+                return 1;
+            }
+            let dup: i32 = 0;
+            let di: i32 = 0;
+            while (di < bdef_count) {
+                if (dereference(address(bdef_name_lens[0]) + di) == eq) {
+                    let dn_off: i32 = dereference(address(bdef_name_offs[0]) + di);
+                    let same: i32 = 1;
+                    let di2: i32 = 0;
+                    while (di2 < eq) {
+                        if (dereference(bdef_name_buf + dn_off + di2) != dereference(dbp + di2)) { same = 0; break; }
+                        di2 = di2 + 1;
+                    }
+                    if (same != 0) { dup = 1; break; }
+                }
+                di = di + 1;
+            }
+            if (dup != 0) {
+                let eb: char[1024];
+                let ep: i32 = 0;
+                ep = cmd_append_str(address(eb[0]), ep, "error: duplicate --build-define '");
+                ep = cmd_append_cstr(address(eb[0]), ep, dbp, eq);
+                ep = cmd_append_str(address(eb[0]), ep, "'\n");
+                err_bytes(address(eb[0]), ep);
+                return 1;
+            }
+            let vstart: i32 = eq + 1;
+            let vlen: i32 = dlen - vstart;
+            if (vlen > 256) {
+                let eb: char[1024];
+                let ep: i32 = 0;
+                ep = cmd_append_str(address(eb[0]), ep, "error: --build-define value for '");
+                ep = cmd_append_cstr(address(eb[0]), ep, dbp, eq);
+                ep = cmd_append_str(address(eb[0]), ep, "' exceeds 256 bytes\n");
+                err_bytes(address(eb[0]), ep);
+                return 1;
+            }
+            if (driver_bdef_value_ok(dbp, vstart, vlen) == 0) {
+                let eb: char[1024];
+                let ep: i32 = 0;
+                ep = cmd_append_str(address(eb[0]), ep, "error: invalid --build-define value for '");
+                ep = cmd_append_cstr(address(eb[0]), ep, dbp, eq);
+                ep = cmd_append_str(address(eb[0]), ep, "' (must be valid UTF-8 without control bytes)\n");
+                err_bytes(address(eb[0]), ep);
+                return 1;
+            }
+            dereference(address(bdef_name_offs[0]) + bdef_count) = bdef_name_total;
+            dereference(address(bdef_name_lens[0]) + bdef_count) = eq;
+            let ni: i32 = 0;
+            while (ni < eq) {
+                dereference(bdef_name_buf + bdef_name_total + ni) = dereference(dbp + ni);
+                ni = ni + 1;
+            }
+            bdef_name_total = bdef_name_total + eq;
+            dereference(address(bdef_val_offs[0]) + bdef_count) = bdef_val_total;
+            dereference(address(bdef_val_lens[0]) + bdef_count) = vlen;
+            let vi: i32 = 0;
+            while (vi < vlen) {
+                dereference(bdef_val_buf + bdef_val_total + vi) = dereference(dbp + vstart + vi);
+                vi = vi + 1;
+            }
+            bdef_val_total = bdef_val_total + vlen;
+            bdef_count = bdef_count + 1;
+            ai = ai + 2;
+            continue;
         }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "--verbose")) {
             ai = ai + 1;
@@ -2654,6 +2879,13 @@ unsafe function driver_main(): i32 {
         parser::set_cfg_target(0, 0, 0);
     }
 
+    /* ADR-0082 / FR-38: hand the copied build-define table to codegen before any
+     * module/lowering work (identical triple must reach every compilation unit). */
+    codegen_x64::set_build_defines(bdef_name_buf, bdef_name_total,
+                                   address(bdef_name_offs[0]), address(bdef_name_lens[0]),
+                                   bdef_val_buf, bdef_val_total,
+                                   address(bdef_val_offs[0]), address(bdef_val_lens[0]),
+                                   bdef_count);
     load_env_lib_paths(lib_pool, address(lib_pool_len), address(lib_offs[0]), address(lib_lens[0]), address(lib_count));
 
     if (has_checksum != 0) {

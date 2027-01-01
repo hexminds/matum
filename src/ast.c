@@ -1106,6 +1106,18 @@ ASTNode *ast_new_string_len(const char *value, int len) {
 
 ASTNode *ast_new_string(const char *value) { return ast_new_string_len(value, -1); }
 
+ASTNode *ast_new_build_const(const char *key, int len) {
+    ASTNode *node = ast_alloc(AST_BUILD_CONST);
+    if (len < 0)
+        len = key ? (int)strlen(key) : 0;
+    node->value = (char *)malloc((size_t)len + 1);
+    if (key && len > 0)
+        memcpy(node->value, key, (size_t)len);
+    node->value[len] = '\0';
+    node->value_len = len;
+    return node;
+}
+
 ASTNode *ast_new_cstring(const char *value) {
     ASTNode *node = ast_alloc(AST_CSTRING);
     node->value = strdup(value);
@@ -1984,6 +1996,7 @@ void ast_free(ASTNode *node) {
     case AST_FLOAT:
     case AST_IDENT:
     case AST_STRING:
+    case AST_BUILD_CONST:
     case AST_RUNE:
     case AST_NULL:
     case AST_ASM:
@@ -2524,6 +2537,11 @@ ASTNode *ast_clone_subst(const ASTNode *node, const TypeArg *args, int argc) {
         n->value = safe_strdup(node->value);
         break;
 
+    case AST_BUILD_CONST:
+        n->value = safe_strdup(node->value);
+        n->value_len = node->value_len;
+        break;
+
     case AST_ARRAY_ACCESS:
         n->array_access_name = safe_strdup(node->array_access_name);
         n->array_access_index = ast_clone_subst(node->array_access_index, args, argc);
@@ -2770,6 +2788,10 @@ void ast_print(ASTNode *node, int indent) {
 
     case AST_STRING:
         printf("STRING: \"%s\"\n", node->value);
+        break;
+
+    case AST_BUILD_CONST:
+        printf("BUILD_CONST: \"%s\"\n", node->value);
         break;
 
     case AST_RUNE:

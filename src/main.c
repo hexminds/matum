@@ -8,9 +8,11 @@
 #include "depclosure.h"
 #include "depverify.h"
 #include "fetch.h"
+#include "ir/irgen.h"
 #include "lexer.h"
 #include "lockfile.h"
 #include "manifest.h"
+#include "matum_version.h"
 #include "module.h"
 #include "parser.h"
 #include "platform/platform.h"
@@ -20,6 +22,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#include <wchar.h>
+/* Declared directly to avoid <windows.h> colliding with project typedefs
+ * (TokenType, LockFile). x64 ignores __stdcall. */
+__declspec(dllimport) wchar_t *__stdcall GetCommandLineW(void);
+__declspec(dllimport) int __stdcall WideCharToMultiByte(unsigned int code_page, unsigned long flags,
+                                                        const wchar_t *src, int src_len, char *dst,
+                                                        int dst_len, const char *def_char,
+                                                        int *used_default);
+#define MAIN_CP_UTF8 65001u
+#define MAIN_WC_ERR_INVALID_CHARS 0x00000080u
+#endif
 
 /* BUG-047 / TC-0147：registry 根上限与下游 CL_PATH_MAX / FETCH_PATH_MAX（2048）对齐，
  * 超限一律诊断，禁止 snprintf 静默截断到 1023 字节。 */
@@ -206,8 +220,135 @@ static void pre_register_imported_types(const char *source, const char *source_p
     lexer_free(import_lexer);
 }
 
+/* ADR-0082 / FR-38 / TC-0366: compile-time build-input constants. */
+#define MAIN_BUILD_DEFINE_MAX 64
+#define MAIN_BUILD_DEFINE_NAME_MAX 64
+#define MAIN_BUILD_DEFINE_VALUE_MAX 256
+
+static char g_build_define_names[MAIN_BUILD_DEFINE_MAX][MAIN_BUILD_DEFINE_NAME_MAX + 1];
+static char g_build_define_values[MAIN_BUILD_DEFINE_MAX][MAIN_BUILD_DEFINE_VALUE_MAX + 1];
+static const char *g_build_define_name_ptrs[MAIN_BUILD_DEFINE_MAX];
+static const char *g_build_define_value_ptrs[MAIN_BUILD_DEFINE_MAX];
+static int g_build_define_count = 0;
+
+/* Identity format shared with the L2 driver (ADR-0082 Decision 1A):
+ * matumc <X.Y.Z>[+g<rev12>][.dirty], one stdout line. */
+static void print_version_identity(void) {
+    printf("matumc %s", MATUM_VERSION);
+    if (MATUM_REVISION[0] != '\0') {
+        printf("+g%s", MATUM_REVISION);
+        if (strcmp(MATUM_DIRTY, "1") == 0)
+            printf(".dirty");
+    }
+    printf("\n");
+}
+
+/* Strict UTF-8 (no overlongs, no surrogates, <= U+10FFFF) without control bytes
+ * (< 0x20 or 0x7F), matching ADR-0082's VALUE contract. */
+static int build_define_value_valid(const unsigned char *s, size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        unsigned char c = s[i];
+        if (c < 0x80) {
+            if (c < 0x20 || c == 0x7F)
+                return 0;
+            i++;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            if (i + 1 >= n || (s[i + 1] & 0xC0) != 0x80)
+                return 0;
+            i += 2;
+        } else if (c == 0xE0) {
+            if (i + 2 >= n || s[i + 1] < 0xA0 || s[i + 1] > 0xBF || (s[i + 2] & 0xC0) != 0x80)
+                return 0;
+            i += 3;
+        } else if ((c >= 0xE1 && c <= 0xEC) || c == 0xEE || c == 0xEF) {
+            if (i + 2 >= n || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80)
+                return 0;
+            i += 3;
+        } else if (c == 0xED) {
+            if (i + 2 >= n || s[i + 1] < 0x80 || s[i + 1] > 0x9F || (s[i + 2] & 0xC0) != 0x80)
+                return 0;
+            i += 3;
+        } else if (c == 0xF0) {
+            if (i + 3 >= n || s[i + 1] < 0x90 || s[i + 1] > 0xBF || (s[i + 2] & 0xC0) != 0x80 ||
+                (s[i + 3] & 0xC0) != 0x80)
+                return 0;
+            i += 4;
+        } else if (c >= 0xF1 && c <= 0xF3) {
+            if (i + 3 >= n || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80 ||
+                (s[i + 3] & 0xC0) != 0x80)
+                return 0;
+            i += 4;
+        } else if (c == 0xF4) {
+            if (i + 3 >= n || s[i + 1] < 0x80 || s[i + 1] > 0x8F || (s[i + 2] & 0xC0) != 0x80 ||
+                (s[i + 3] & 0xC0) != 0x80)
+                return 0;
+            i += 4;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int build_define_parse(const char *arg) {
+    const char *eq = strchr(arg, '=');
+    if (!eq) {
+        fprintf(stderr, "error: malformed --build-define '%s' (expected NAME=VALUE)\n", arg);
+        return 0;
+    }
+    size_t nlen = (size_t)(eq - arg);
+    int name_ok = nlen >= 1 && nlen <= MAIN_BUILD_DEFINE_NAME_MAX;
+    for (size_t i = 0; name_ok && i < nlen; i++) {
+        unsigned char c = (unsigned char)arg[i];
+        int alpha = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+        int digit = c >= '0' && c <= '9';
+        if (i == 0 && !alpha)
+            name_ok = 0;
+        else if (i > 0 && !alpha && !digit)
+            name_ok = 0;
+    }
+    if (!name_ok) {
+        fprintf(stderr, "error: invalid --build-define name '%.*s'\n", (int)nlen, arg);
+        return 0;
+    }
+    if (g_build_define_count >= MAIN_BUILD_DEFINE_MAX) {
+        fprintf(stderr, "error: too many --build-define entries (max %d)\n", MAIN_BUILD_DEFINE_MAX);
+        return 0;
+    }
+    for (int i = 0; i < g_build_define_count; i++) {
+        if (strlen(g_build_define_names[i]) == nlen &&
+            memcmp(g_build_define_names[i], arg, nlen) == 0) {
+            fprintf(stderr, "error: duplicate --build-define '%.*s'\n", (int)nlen, arg);
+            return 0;
+        }
+    }
+    const char *val = eq + 1;
+    size_t vlen = strlen(val);
+    if (vlen > MAIN_BUILD_DEFINE_VALUE_MAX) {
+        fprintf(stderr, "error: --build-define value for '%.*s' exceeds %d bytes\n", (int)nlen, arg,
+                MAIN_BUILD_DEFINE_VALUE_MAX);
+        return 0;
+    }
+    if (!build_define_value_valid((const unsigned char *)val, vlen)) {
+        fprintf(stderr,
+                "error: invalid --build-define value for '%.*s' (must be valid UTF-8 without "
+                "control bytes)\n",
+                (int)nlen, arg);
+        return 0;
+    }
+    int idx = g_build_define_count;
+    memcpy(g_build_define_names[idx], arg, nlen);
+    g_build_define_names[idx][nlen] = '\0';
+    memcpy(g_build_define_values[idx], val, vlen + 1);
+    g_build_define_name_ptrs[idx] = g_build_define_names[idx];
+    g_build_define_value_ptrs[idx] = g_build_define_values[idx];
+    g_build_define_count = idx + 1;
+    return 1;
+}
+
 static void print_usage(const char *prog) {
-    printf("matum compiler v0.0.1\n");
+    print_version_identity();
     printf("Usage: %s [options] <input." MATUM_SRC_EXT ">\n", prog);
     printf("Options:\n");
     char exe_demo[64];
@@ -272,8 +413,11 @@ static void print_usage(const char *prog) {
     printf(
         "  --object-format=win64  Use Tatum Win64 COFF and Win64 ABI for freestanding objects\n");
     printf("  --entry <symbol>      Entry symbol for freestanding target (default: kernel_main)\n");
+    printf("  --build-define NAME=VALUE\n");
+    printf(
+        "              Compile-time build_const value (repeatable; VALUE <=256 bytes, max 64)\n");
     printf("  --verbose   Verbose output\n");
-    printf("  --version   Show compiler version\n");
+    printf("  -V, --version   Show compiler version identity\n");
     printf("  --help      Show this help\n");
     printf("\nEnvironment:\n");
     printf("  MATUM_LIB_PATH        Library search directories ('%c'-separated)\n",
@@ -980,7 +1124,124 @@ static int default_lock_path(const char *manifest_path, char *out, size_t cap) {
     return 1;
 }
 
+#if defined(_WIN32)
+static int win_utf8_ws(unsigned int c) { return c == ' ' || c == '\t'; }
+
+/* MSVCRT command-line splitting over the UTF-16 command line, then strict
+ * CP_UTF8 conversion (TC-0366 / ADR-0082 / FR-38). */
+static char **win_utf8_argv(int *out_argc) {
+    const wchar_t *p = GetCommandLineW();
+    if (!p)
+        return NULL;
+    size_t wlen = wcslen(p);
+    wchar_t *tok = (wchar_t *)malloc((wlen + 1) * sizeof(wchar_t));
+    if (!tok)
+        return NULL;
+    int cap = 16;
+    int argc = 0;
+    char **args = (char **)malloc((size_t)cap * sizeof(char *));
+    if (!args) {
+        free(tok);
+        return NULL;
+    }
+    int i = 0;
+    for (;;) {
+        while (win_utf8_ws((unsigned int)p[i]))
+            i++;
+        if (p[i] == 0)
+            break;
+        if (argc + 1 >= cap) {
+            int ncap = cap * 2;
+            char **na = (char **)realloc(args, (size_t)ncap * sizeof(char *));
+            if (!na) {
+                free(tok);
+                free(args);
+                return NULL;
+            }
+            args = na;
+            cap = ncap;
+        }
+        size_t tl = 0;
+        int inq = 0;
+        for (;;) {
+            wchar_t ch = p[i];
+            if (ch == 0)
+                break;
+            if (ch == L'\\') {
+                int bs = 0;
+                while (p[i] == L'\\') {
+                    bs++;
+                    i++;
+                }
+                if (p[i] == L'"') {
+                    int half = bs / 2;
+                    for (int k = 0; k < half; k++)
+                        tok[tl++] = L'\\';
+                    if (bs % 2 == 1)
+                        tok[tl++] = L'"';
+                    else
+                        inq = !inq;
+                    i++;
+                } else {
+                    for (int k = 0; k < bs; k++)
+                        tok[tl++] = L'\\';
+                }
+                continue;
+            }
+            if (ch == L'"') {
+                inq = !inq;
+                i++;
+                continue;
+            }
+            if (!inq && win_utf8_ws((unsigned int)ch))
+                break;
+            tok[tl++] = ch;
+            i++;
+        }
+        int need = WideCharToMultiByte(MAIN_CP_UTF8, MAIN_WC_ERR_INVALID_CHARS, tok, (int)tl, NULL,
+                                       0, NULL, NULL);
+        if (need <= 0) {
+            for (int k = 0; k < argc; k++)
+                free(args[k]);
+            free(args);
+            free(tok);
+            return NULL;
+        }
+        char *u = (char *)malloc((size_t)need + 1);
+        if (!u) {
+            for (int k = 0; k < argc; k++)
+                free(args[k]);
+            free(args);
+            free(tok);
+            return NULL;
+        }
+        WideCharToMultiByte(MAIN_CP_UTF8, MAIN_WC_ERR_INVALID_CHARS, tok, (int)tl, u, need, NULL,
+                            NULL);
+        u[need] = '\0';
+        args[argc++] = u;
+    }
+    free(tok);
+    args[argc] = NULL;
+    *out_argc = argc;
+    return args;
+}
+#endif
+
 int main(int argc, char **argv) {
+#if defined(_WIN32)
+    /* TC-0366 / ADR-0082: decode the Unicode Windows command line to UTF-8 argv
+     * (strict CP_UTF8), mirroring the self-hosted sys::argv scanner so that
+     * --build-define values with UTF-8 bytes and non-ASCII paths behave the same
+     * on both frontends regardless of the process ANSI code page. */
+    {
+        int wargc = 0;
+        char **wargv = win_utf8_argv(&wargc);
+        if (wargv) {
+            argc = wargc;
+            argv = wargv;
+        }
+    }
+#endif
     char *input_file = NULL;
     char *output_exe = NULL;
     char *output_asm = NULL;
@@ -1029,12 +1290,15 @@ int main(int argc, char **argv) {
             print_usage(argv[0]);
             return 0;
         } else if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-V") == 0) {
-#ifdef MATUM_VERSION
-            printf("matumc %s\n", MATUM_VERSION);
-#else
-            printf("matumc 0.1.0\n");
-#endif
+            print_version_identity();
             return 0;
+        } else if (strcmp(argv[i], "--build-define") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "error: --build-define requires NAME=VALUE\n");
+                return 1;
+            }
+            if (!build_define_parse(argv[++i]))
+                return 1;
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             output_exe = argv[++i];
             if (!main_check_len(output_exe, MAIN_PATH_MAX, "output file path", "-o"))
@@ -1202,6 +1466,9 @@ int main(int argc, char **argv) {
         }
         parser_set_cfg_target(cfg_info);
     }
+    /* ADR-0082 / FR-38: install the build-define table before any lowering. */
+    irgen_set_build_consts((const char *const *)g_build_define_name_ptrs,
+                           (const char *const *)g_build_define_value_ptrs, g_build_define_count);
     if (win64_tatum && (!target_freestanding || manifest_file || target_8086)) {
         fprintf(stderr,
                 "error: --object-format=win64 requires a single-file x64-freestanding target\n");

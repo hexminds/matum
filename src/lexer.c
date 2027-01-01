@@ -780,6 +780,8 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_CONST, buf, lex->line, start_col);
     if (strcmp(buf, "comptime") == 0)
         return token_new(TOK_COMPTIME, buf, lex->line, start_col);
+    if (strcmp(buf, "build_const") == 0)
+        return token_new(TOK_BUILD_CONST, buf, lex->line, start_col);
     return token_new(TOK_IDENT, buf, lex->line, start_col);
 }
 

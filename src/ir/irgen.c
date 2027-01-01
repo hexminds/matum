@@ -33,6 +33,46 @@ static int g_freestanding = 0; /* 裸机模式 */
 
 void irgen_set_freestanding(int enabled) { g_freestanding = enabled; }
 
+/* ---- build_const 键值表（ADR-0082 / FR-38）----
+ * 驱动解析 --build-define 后按值拷贝到这里；键查找只发生在 IR 降级
+ * （I-03：语义一次解析，后端不再看键名），命中后按普通字符串字面量发射。 */
+#define IRGEN_BUILD_DEFINE_MAX 64
+#define IRGEN_BUILD_DEFINE_NAME_MAX 64
+#define IRGEN_BUILD_DEFINE_VALUE_MAX 256
+static char g_build_const_names[IRGEN_BUILD_DEFINE_MAX][IRGEN_BUILD_DEFINE_NAME_MAX + 1];
+static char g_build_const_values[IRGEN_BUILD_DEFINE_MAX][IRGEN_BUILD_DEFINE_VALUE_MAX + 1];
+static int g_build_const_count = 0;
+
+void irgen_set_build_consts(const char *const *names, const char *const *values, int count) {
+    if (count < 0)
+        count = 0;
+    if (count > IRGEN_BUILD_DEFINE_MAX)
+        count = IRGEN_BUILD_DEFINE_MAX;
+    g_build_const_count = 0;
+    for (int i = 0; i < count; i++) {
+        const char *n = (names && names[i]) ? names[i] : "";
+        const char *v = (values && values[i]) ? values[i] : "";
+        if (strlen(n) > IRGEN_BUILD_DEFINE_NAME_MAX)
+            continue;
+        snprintf(g_build_const_names[g_build_const_count], IRGEN_BUILD_DEFINE_NAME_MAX + 1, "%s",
+                 n);
+        snprintf(g_build_const_values[g_build_const_count], IRGEN_BUILD_DEFINE_VALUE_MAX + 1, "%s",
+                 v);
+        g_build_const_count++;
+    }
+}
+
+static const char *irgen_build_const_lookup(const char *name, int len) {
+    if (!name || len < 1)
+        return NULL;
+    for (int i = 0; i < g_build_const_count; i++) {
+        if ((int)strlen(g_build_const_names[i]) == len &&
+            memcmp(g_build_const_names[i], name, (size_t)len) == 0)
+            return g_build_const_values[i];
+    }
+    return NULL;
+}
+
 /* ---- #[panic_handler] 登记（ADR-0051 / TC-0172）----
  * 全程序至多一个处理器。属性节点在 add_function_symbol 里按函数符号归并
  * （原型与定义视为同一函数），collect_symbols 收尾时统一判定唯一性与签名；
@@ -1762,7 +1802,7 @@ static const char *expr_struct_name_cx(GenCtx *cx, ASTNode *node) {
 static int expr_is_string_cx(GenCtx *cx, ASTNode *node) {
     if (!node)
         return 0;
-    if (node->type == AST_STRING)
+    if (node->type == AST_STRING || node->type == AST_BUILD_CONST)
         return 1;
     if (node->type == AST_IDENT) {
         GenLocal *v = gen_find_local(cx, node->value);
@@ -1872,6 +1912,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return node->var_type;
         return question_expr_type_cx(cx, node);
     case AST_STRING:
+        return TYPE_STRING;
+    case AST_BUILD_CONST:
         return TYPE_STRING;
     case AST_CSTRING:
         return TYPE_CSTR;
@@ -5766,7 +5808,8 @@ static int check_str_rune_implicit_conv(ASTNode *node, VarType from, VarType to,
     if (f == t)
         return 0;
     /* String literals may adapt directly to str (zero-heap .rdata) or String (ADR-0008). */
-    if (expr && expr->type == AST_STRING && (t == TYPE_STR || t == TYPE_STRING))
+    if (expr && (expr->type == AST_STRING || expr->type == AST_BUILD_CONST) &&
+        (t == TYPE_STR || t == TYPE_STRING))
         return 0;
     if (f == TYPE_STR && t == TYPE_STRING) {
         irgen_error_at(node, "cannot implicitly convert 'str' to 'String'");
@@ -6841,6 +6884,26 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         int idx = ir_add_string_len(P, node->value, node->value_len);
         if (cx->ssa_on && ssa_scalar_ok(TYPE_STRING))
             cx->ssa_last = ssa_value_str(g_ssa_prog, idx, node->value);
+        IrOperand op = ir_none();
+        op.kind = IRV_STR;
+        op.type = TYPE_STRING;
+        op.lit_index = idx;
+        return op;
+    }
+    case AST_BUILD_CONST: {
+        const char *bc_val = irgen_build_const_lookup(node->value, node->value_len);
+        if (!bc_val) {
+            char bc_msg[600];
+            int bc_klen = node->value_len > 500 ? 500 : node->value_len;
+            snprintf(bc_msg, sizeof(bc_msg), "unknown build_const key '%.*s'", bc_klen,
+                     node->value ? node->value : "");
+            irgen_error_at(node, bc_msg);
+            return ir_imm(0, TYPE_I32);
+        }
+        int bc_len = (int)strlen(bc_val);
+        int idx = ir_add_string_len(P, bc_val, bc_len);
+        if (cx->ssa_on && ssa_scalar_ok(TYPE_STRING))
+            cx->ssa_last = ssa_value_str(g_ssa_prog, idx, bc_val);
         IrOperand op = ir_none();
         op.kind = IRV_STR;
         op.type = TYPE_STRING;
@@ -11783,6 +11846,18 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     if (init->type == AST_STRING && is_string) {
         g->init_kind = IR_INIT_STRING;
         g->init_str = ir_add_string_len(P, init->value, init->value_len);
+    } else if (init->type == AST_BUILD_CONST && is_string) {
+        const char *bc_val = irgen_build_const_lookup(init->value, init->value_len);
+        if (!bc_val) {
+            char bc_msg[600];
+            int bc_klen = init->value_len > 500 ? 500 : init->value_len;
+            snprintf(bc_msg, sizeof(bc_msg), "unknown build_const key '%.*s'", bc_klen,
+                     init->value ? init->value : "");
+            irgen_error_at(init, bc_msg);
+        } else {
+            g->init_kind = IR_INIT_STRING;
+            g->init_str = ir_add_string_len(P, bc_val, (int)strlen(bc_val));
+        }
     } else if (ast_is_contextual_int_lit(init, NULL, NULL, NULL) &&
                is_contextual_int_type(stmt->var_type)) {
         int_lit_fits_type(init, stmt->var_type, 1);

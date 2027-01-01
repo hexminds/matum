@@ -36,4 +36,8 @@ void irgen_set_ssa_dump(int enabled);
 /* 获取最近一次 irgen_build 产出的 SSA 程序（未开启双发射时为 NULL）。 */
 const SsaProgram *irgen_get_ssa(void);
 
+/* 安装 build_const 键值表（ADR-0082 / FR-38）。按值拷贝字符串；
+ * 必须在 irgen_build 之前调用，键值表对整个编译（含导入模块）生效。 */
+void irgen_set_build_consts(const char *const *names, const char *const *values, int count);
+
 #endif /* MATUM_IRGEN_H */

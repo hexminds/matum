@@ -1565,6 +1565,21 @@ static ASTNode *parse_match(Parser *p) {
 }
 
 /* primary = NUMBER | STRING | IDENT [ "[" expr "]" | "(" args ")" ] | "(" expr ")" */
+static int build_const_key_valid(const char *key, int len) {
+    if (!key || len < 1 || len > 64)
+        return 0;
+    for (int i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)key[i];
+        int alpha = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+        int digit = c >= '0' && c <= '9';
+        if (i == 0 && !alpha)
+            return 0;
+        if (i > 0 && !alpha && !digit)
+            return 0;
+    }
+    return 1;
+}
+
 static ASTNode *parse_primary(Parser *p) {
     if (handle_misplaced_cfg(p))
         return NULL;
@@ -1637,6 +1652,47 @@ static ASTNode *parse_primary(Parser *p) {
         advance(p);
         ASTNode *body = parse_block(p);
         return at_line(ast_new_comptime_block(body), line);
+    }
+
+    if (tok->type == TOK_BUILD_CONST) {
+        int line = tok->line;
+        advance(p);
+        if (current(p)->type != TOK_LPAREN) {
+            diag_error(p->path, line, 0, "expected '(' after build_const");
+            p->had_error = 1;
+            return at_line(ast_new_string(""), line);
+        }
+        advance(p);
+        if (current(p)->type != TOK_STRING) {
+            diag_error(p->path, line, 0, "build_const requires a string literal key");
+            p->had_error = 1;
+            while (current(p)->type != TOK_RPAREN && current(p)->type != TOK_SEMICOLON &&
+                   current(p)->type != TOK_EOF) {
+                advance(p);
+            }
+            if (current(p)->type == TOK_RPAREN)
+                advance(p);
+            return at_line(ast_new_string(""), line);
+        }
+        Token *key_tok = advance(p);
+        if (current(p)->type != TOK_RPAREN) {
+            diag_error(p->path, line, 0, "expected ')' after build_const");
+            p->had_error = 1;
+            return at_line(ast_new_string(""), line);
+        }
+        advance(p);
+        if (!build_const_key_valid(key_tok->literal, key_tok->literal_len)) {
+            char msg[600];
+            int klen = key_tok->literal_len;
+            if (klen > 480)
+                klen = 480;
+            snprintf(msg, sizeof(msg), "invalid build_const key '%.*s'", klen,
+                     key_tok->literal ? key_tok->literal : "");
+            diag_error(p->path, line, 0, "%s", msg);
+            p->had_error = 1;
+            return at_line(ast_new_string(""), line);
+        }
+        return at_line(ast_new_build_const(key_tok->literal, key_tok->literal_len), line);
     }
 
     if (tok->type == TOK_SIZEOF || tok->type == TOK_ALIGNOF) {

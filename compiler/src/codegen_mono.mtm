@@ -1205,6 +1205,7 @@ unsafe function mono_import_clone_pool(pool: pointer(ast::AstPool),
         np.text_len = op.text_len;
         if (op.text_off >= 0 && (op.kind == ast::AST_IDENT() || op.kind == ast::AST_NUMBER() ||
                                  op.kind == ast::AST_FLOAT() || op.kind == ast::AST_STRING() ||
+                                 op.kind == ast::AST_BUILD_CONST() ||
                                  op.kind == ast::AST_ASM())) {
             np.text_off = op.text_off + src_base;
         }
@@ -1738,7 +1739,7 @@ unsafe function mono_infer_expr_tok(cg: pointer(codegen_ctx::CodegenCtx), pool: 
     if (ap == null) { return -1; }
     let k: i32 = ap.kind;
     if (k == ast::AST_NUMBER()) { return mono_lit_tok(cg, 1); }
-    if (k == ast::AST_STRING()) { return mono_lit_tok(cg, 2); }
+    if (k == ast::AST_STRING() || k == ast::AST_BUILD_CONST()) { return mono_lit_tok(cg, 2); }
     if (k == ast::AST_FLOAT()) { return mono_lit_tok(cg, 3); }
     if (k == ast::AST_UNARY()) {
         let inner: pointer(ast::AstNode) = ast::ast_get(pool, ap.a);

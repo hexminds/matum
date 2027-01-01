@@ -146,6 +146,8 @@ const char *tok_type_name(TokenType type) {
         return "CONST";
     case TOK_COMPTIME:
         return "COMPTIME";
+    case TOK_BUILD_CONST:
+        return "BUILD_CONST";
     case TOK_IDENT:
         return "IDENT";
     case TOK_NUMBER:

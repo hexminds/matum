@@ -74,6 +74,9 @@ public unsafe function AST_RANGE(): i32 { return 51; }
 public unsafe function AST_COMPTIME_BLOCK(): i32 { return 52; }
 /* ADR-0079: c"..." C 字符串字面量。 */
 public unsafe function AST_CSTRING(): i32 { return 53; }
+/* ADR-0082 / FR-38: build_const("KEY") 构建输入常量。text_off/text_len 为字符串
+ * 字面量 token 的源码 span（含引号），tok_idx 为该 token 下标。 */
+public unsafe function AST_BUILD_CONST(): i32 { return 54; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）

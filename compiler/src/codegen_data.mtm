@@ -282,6 +282,25 @@ public unsafe function cd_emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)
     while (s < cg.str_count) {
         let off: i32 = dereference(cg.str_offs + s);
         let len: i32 = dereference(cg.str_lens + s);
+        let is_raw: i32 = 0;
+        if (cg.str_is_raw != null) { is_raw = dereference(cg.str_is_raw + s); }
+        if (is_raw != 0) {
+            /* ADR-0082 / FR-38: build-define value bytes are injected UTF-8,
+             * never re-lexed; emit them verbatim without escape decoding. */
+            asm_buf::buf_str(ab, "matum_str_");
+            codegen_abi::cfg_ab_int(ab, cast(i64, s));
+            codegen_target::emit_db_prefix(ab, is_posix);
+            let bi: i32 = 0;
+            while (bi < len) {
+                let rb: i32 = cast(i32, dereference(cg.bdef_val_pool + off + bi));
+                codegen_abi::cfg_ab_int(ab, cast(i64, rb));
+                asm_buf::buf_str(ab, ", ");
+                bi = bi + 1;
+            }
+            asm_buf::buf_str(ab, "0\n");
+            s = s + 1;
+            continue;
+        }
         asm_buf::buf_str(ab, "matum_str_");
         codegen_abi::cfg_ab_int(ab, cast(i64, s));
         codegen_target::emit_db_prefix(ab, is_posix);

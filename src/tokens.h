@@ -77,13 +77,14 @@ typedef enum {
     TOK_DYNAMIC, /* dynamic(Trait) 动态 trait 对象（ADR-0077 / CM-15） */
     TOK_NEW,
     TOK_DELETE,
-    TOK_ASM,      /* 内联汇编: asm { ... } */
-    TOK_UNSAFE,   /* unsafe block / unsafe function marker (ADR-0032) */
-    TOK_REF,      /* ref(T)：只读引用（ADR-0033） */
-    TOK_MUT,      /* mut ref(T)：可变引用（ADR-0033） */
-    TOK_IMMUT,    /* pointer(immut T)：只读原始指针（ADR-0033） */
-    TOK_CONST,    /* const T：不可重赋值绑定（ADR-0033） */
-    TOK_COMPTIME, /* comptime function / comptime { ... }（ADR-0075） */
+    TOK_ASM,         /* 内联汇编: asm { ... } */
+    TOK_UNSAFE,      /* unsafe block / unsafe function marker (ADR-0032) */
+    TOK_REF,         /* ref(T)：只读引用（ADR-0033） */
+    TOK_MUT,         /* mut ref(T)：可变引用（ADR-0033） */
+    TOK_IMMUT,       /* pointer(immut T)：只读原始指针（ADR-0033） */
+    TOK_CONST,       /* const T：不可重赋值绑定（ADR-0033） */
+    TOK_COMPTIME,    /* comptime function / comptime { ... }（ADR-0075） */
+    TOK_BUILD_CONST, /* build_const("KEY") 构建输入常量（ADR-0082 / FR-38） */
 
     /* 标识符和字面量 */
     TOK_IDENT,

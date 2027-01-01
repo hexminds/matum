@@ -509,7 +509,7 @@ unsafe function gate_expr(g: pointer(GateCtx), idx: i32): i32 {
         g.failed = 1;
         return -1;
     }
-    if (np.kind == ast::AST_STRING()) {
+    if (np.kind == ast::AST_STRING() || np.kind == ast::AST_BUILD_CONST()) {
         b86_diag(g.path, np.line, "String is not supported on target 8086-rom");
         g.failed = 1;
         return -1;

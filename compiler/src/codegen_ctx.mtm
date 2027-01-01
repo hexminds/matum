@@ -462,6 +462,9 @@ public struct CodegenCtx {
     // Strings (up to 512)
     str_offs: pointer(i32);
     str_lens: pointer(i32);
+    /* ADR-0082 / FR-38: 1 = raw build-define value entry (bytes live in
+     * bdef_val_pool at [off, off+len), emitted without quote/escape decoding). */
+    str_is_raw: pointer(i32);
     str_count: i32;
     // Loop break/continue stack (depth 64)
     brk_lbls: pointer(i32);
@@ -480,6 +483,15 @@ public struct CodegenCtx {
     dyn_vtbl_ab: pointer(asm_buf::AsmBuf);
     dyn_thunk_ab: pointer(asm_buf::AsmBuf);
     dyn_seen_ab: pointer(asm_buf::AsmBuf);
+    /* ADR-0082 / FR-38: build-input define table copied by value on the compile
+     * context (BUG-043 guardrail: never alias the driver's temporary buffers). */
+    bdef_name_pool: pointer(byte);
+    bdef_val_pool: pointer(byte);
+    bdef_name_offs: pointer(i32);
+    bdef_name_lens: pointer(i32);
+    bdef_val_offs: pointer(i32);
+    bdef_val_lens: pointer(i32);
+    bdef_count: i32;
 }
 
 public unsafe function ctx_sr_intern(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): i32 {

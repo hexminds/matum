@@ -106,11 +106,112 @@ let g_tmpb_count: i32 = 0;
 let g_tmpb_off: i32[64];
 let g_tmpb_len: i32[64];
 
+/* ADR-0082 / FR-38: build-input define table (owned copy by value; BUG-043). */
+let g_bdef_names: pointer(byte) = null;
+let g_bdef_vals: pointer(byte) = null;
+let g_bdef_name_offs: pointer(i32) = null;
+let g_bdef_name_lens: pointer(i32) = null;
+let g_bdef_val_offs: pointer(i32) = null;
+let g_bdef_val_lens: pointer(i32) = null;
+let g_bdef_count: i32 = 0;
+
+public unsafe function set_build_defines(names_buf: pointer(byte), names_len: i32,
+                                         name_offs: pointer(i32), name_lens: pointer(i32),
+                                         vals_buf: pointer(byte), vals_len: i32,
+                                         val_offs: pointer(i32), val_lens: pointer(i32),
+                                         count: i32): void {
+    if (g_bdef_names != null) { free(g_bdef_names); g_bdef_names = null; }
+    if (g_bdef_vals != null) { free(g_bdef_vals); g_bdef_vals = null; }
+    if (g_bdef_name_offs != null) { free(cast(pointer(byte), g_bdef_name_offs)); g_bdef_name_offs = null; }
+    if (g_bdef_name_lens != null) { free(cast(pointer(byte), g_bdef_name_lens)); g_bdef_name_lens = null; }
+    if (g_bdef_val_offs != null) { free(cast(pointer(byte), g_bdef_val_offs)); g_bdef_val_offs = null; }
+    if (g_bdef_val_lens != null) { free(cast(pointer(byte), g_bdef_val_lens)); g_bdef_val_lens = null; }
+    g_bdef_count = 0;
+    if (count < 0) { count = 0; }
+    if (count > 64) { count = 64; }
+    if (names_len > 0 && names_buf != null) {
+        g_bdef_names = cast(pointer(byte), malloc(cast(usize, names_len)));
+        if (g_bdef_names == null) { return; }
+        let i: i32 = 0;
+        while (i < names_len) {
+            dereference(g_bdef_names + i) = dereference(names_buf + i);
+            i = i + 1;
+        }
+    }
+    if (vals_len > 0 && vals_buf != null) {
+        g_bdef_vals = cast(pointer(byte), malloc(cast(usize, vals_len)));
+        if (g_bdef_vals == null) { return; }
+        let i: i32 = 0;
+        while (i < vals_len) {
+            dereference(g_bdef_vals + i) = dereference(vals_buf + i);
+            i = i + 1;
+        }
+    }
+    g_bdef_name_offs = cast(pointer(i32), malloc(64 * 4));
+    g_bdef_name_lens = cast(pointer(i32), malloc(64 * 4));
+    g_bdef_val_offs = cast(pointer(i32), malloc(64 * 4));
+    g_bdef_val_lens = cast(pointer(i32), malloc(64 * 4));
+    if (g_bdef_name_offs == null || g_bdef_name_lens == null ||
+        g_bdef_val_offs == null || g_bdef_val_lens == null) { return; }
+    let k: i32 = 0;
+    while (k < count) {
+        dereference(g_bdef_name_offs + k) = dereference(name_offs + k);
+        dereference(g_bdef_name_lens + k) = dereference(name_lens + k);
+        dereference(g_bdef_val_offs + k) = dereference(val_offs + k);
+        dereference(g_bdef_val_lens + k) = dereference(val_lens + k);
+        k = k + 1;
+    }
+    g_bdef_count = count;
+}
+
 
 unsafe function ab_reserve(ab: pointer(asm_buf::AsmBuf), extra: i32): void { asm_buf::buf_reserve(ab, extra); }
 unsafe function ab_ch(ab: pointer(asm_buf::AsmBuf), b: i32): void { asm_buf::buf_ch(ab, b); }
 unsafe function ab_str(ab: pointer(asm_buf::AsmBuf), s: String): void { asm_buf::buf_str(ab, s); }
 unsafe function ab_span(ab: pointer(asm_buf::AsmBuf), buf: pointer(byte), off: i32, len: i32): void { asm_buf::buf_span(ab, buf, off, len); }
+
+/* ADR-0082 / FR-38: resolve a build_const AST node against the define table.
+ * Returns the matching define index or -1 (after emitting the unknown-key
+ * diagnostic on the node's line/col-0, matching the C11 frontend). */
+unsafe function bdef_find(cg: pointer(codegen_ctx::CodegenCtx), name_buf: pointer(byte), name_len: i32): i32 {
+    if (cg.bdef_count <= 0 || cg.bdef_name_offs == null || cg.bdef_name_pool == null) { return -1; }
+    let i: i32 = 0;
+    while (i < cg.bdef_count) {
+        let nlen: i32 = dereference(cg.bdef_name_lens + i);
+        if (nlen == name_len) {
+            let noff: i32 = dereference(cg.bdef_name_offs + i);
+            let same: i32 = 1;
+            let j: i32 = 0;
+            while (j < nlen) {
+                if (dereference(cg.bdef_name_pool + noff + j) != dereference(name_buf + j)) { same = 0; break; }
+                j = j + 1;
+            }
+            if (same != 0) { return i; }
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function bdef_resolve(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    let kbuf: char[65];
+    let klen: i32 = tokens::decode_string_span(cg.src, np.text_off, np.text_len, address(kbuf[0]), 64);
+    let bi: i32 = -1;
+    if (klen > 0 && klen <= 64) { bi = bdef_find(cg, address(kbuf[0]), klen); }
+    if (bi < 0) {
+        let show: i32 = klen;
+        if (show < 0) { show = 0; }
+        if (show > 64) { show = 64; }
+        let mb: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(mb));
+        ab_str(address(mb), "unknown build_const key '");
+        ab_span(address(mb), address(kbuf[0]), 0, show);
+        ab_ch(address(mb), 39);
+        diag::diag_error_raw(np.line, 0, mb.data, mb.len);
+        asm_buf::asm_buf_free(address(mb));
+    }
+    return bi;
+}
 
 public unsafe function set_default_abi(abi: i32): void { codegen_abi::cfg_set_default_abi(abi); }
 public unsafe function get_default_abi(): i32 { return codegen_abi::cfg_get_default_abi(); }
@@ -458,7 +559,7 @@ unsafe function check_l2_str_rune_conv(cg: pointer(codegen_ctx::CodegenCtx), lin
     if (from_t == to_t) { return 0; }
     if (rhs_idx >= 0) {
         let rnp: pointer(ast::AstNode) = ast::ast_get(cg.pool, rhs_idx);
-        if (rnp != null && rnp.kind == ast::AST_STRING() &&
+        if (rnp != null && (rnp.kind == ast::AST_STRING() || rnp.kind == ast::AST_BUILD_CONST()) &&
             (to_t == TY_STR() || to_t == TY_STRING())) {
             return 0;
         }
@@ -1432,8 +1533,26 @@ unsafe function add_string(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: 
     let idx: i32 = cg.str_count;
     dereference(cg.str_offs + idx) = off;
     dereference(cg.str_lens + idx) = len;
+    if (cg.str_is_raw != null) { dereference(cg.str_is_raw + idx) = 0; }
     cg.str_count = idx + 1;
     return idx;
+}
+
+/* ADR-0082 / FR-38: add a build-define value as a raw string-table entry
+ * (bytes live in cg.bdef_val_pool; emitted without quote/escape decoding). */
+unsafe function add_bdef_string(cg: pointer(codegen_ctx::CodegenCtx), bi: i32): i32 {
+    if (bi < 0 || cg.str_count >= 8192) { return 0; }
+    let idx: i32 = cg.str_count;
+    dereference(cg.str_offs + idx) = dereference(cg.bdef_val_offs + bi);
+    dereference(cg.str_lens + idx) = dereference(cg.bdef_val_lens + bi);
+    if (cg.str_is_raw != null) { dereference(cg.str_is_raw + idx) = 1; }
+    cg.str_count = idx + 1;
+    return idx;
+}
+
+unsafe function bdef_val_len(cg: pointer(codegen_ctx::CodegenCtx), bi: i32): i32 {
+    if (bi < 0 || cg.bdef_val_lens == null) { return 0; }
+    return dereference(cg.bdef_val_lens + bi);
 }
 
 unsafe function new_label(cg: pointer(codegen_ctx::CodegenCtx)): i32 {
@@ -4926,7 +5045,7 @@ unsafe function expr_is_string(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): 
     if (idx < 0) { return 0; }
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { return 0; }
-    if (np.kind == ast::AST_STRING()) { return 1; }
+    if (np.kind == ast::AST_STRING() || np.kind == ast::AST_BUILD_CONST()) { return 1; }
     if (np.kind == ast::AST_CAST()) { return node_is_string_type(cg, np); }
     if (np.kind == ast::AST_IDENT()) {
         let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
@@ -5399,7 +5518,7 @@ unsafe function expr_type_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, ou
         return TY_I32();
     }
     if (np.kind == ast::AST_FLOAT()) { return TY_F64(); }
-    if (np.kind == ast::AST_STRING()) { return TY_STRING(); }
+    if (np.kind == ast::AST_STRING() || np.kind == ast::AST_BUILD_CONST()) { return TY_STRING(); }
     if (np.kind == ast::AST_CSTRING()) { return TY_CSTR(); }
     if (np.kind == ast::AST_RUNE()) { return TY_RUNE(); }
     if (np.kind == ast::AST_UNIT()) { return TY_UNIT(); }
@@ -6429,6 +6548,24 @@ unsafe function emit_expr_as_type(cg: pointer(codegen_ctx::CodegenCtx), idx: i32
             }
             return;
         }
+        if (str_np != null && str_np.kind == ast::AST_BUILD_CONST()) {
+            let bbi: i32 = bdef_resolve(cg, str_np);
+            let sid: i32 = add_bdef_string(cg, bbi);
+            let slen: i32 = bdef_val_len(cg, bbi);
+            let is_posix_sl: i32 = is_posix_target();
+            codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_sl);
+            ab_str(ab, "matum_str_");
+            ab_int(ab, cast(i64, sid));
+            codegen_target::emit_lea_sym_suffix(ab, is_posix_sl);
+            if (slen == 0) {
+                ab_str(ab, "    xor edx, edx\n");
+            } else {
+                ab_str(ab, "    mov rdx, ");
+                ab_int(ab, cast(i64, slen));
+                ab_ch(ab, 10);
+            }
+            return;
+        }
         emit_expr(cg, idx);
         return;
     }
@@ -6581,6 +6718,23 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
     if (arg.kind == ast::AST_STRING()) {
         let sid: i32 = add_string(cg, arg.text_off, arg.text_len);
         let slen: i32 = decoded_str_len(cg.src, arg.text_off, arg.text_len);
+        let is_posix_ps: i32 = is_posix_target();
+        codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_ps);
+        ab_str(ab, "matum_str_");
+        ab_int(ab, cast(i64, sid));
+        codegen_target::emit_lea_sym_suffix(ab, is_posix_ps);
+        ab_str(ab, "    mov edx, ");
+        ab_int(ab, cast(i64, slen));
+        ab_str(ab, "\n    call __mtm_w64_print_str\n");
+        if (with_nl != 0) {
+            ab_str(ab, "    call __matum_print_nl\n");
+        }
+        return;
+    }
+    if (arg.kind == ast::AST_BUILD_CONST()) {
+        let bbi: i32 = bdef_resolve(cg, arg);
+        let sid: i32 = add_bdef_string(cg, bbi);
+        let slen: i32 = bdef_val_len(cg, bbi);
         let is_posix_ps: i32 = is_posix_target();
         codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_ps);
         ab_str(ab, "matum_str_");
@@ -8530,6 +8684,17 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
 
     if (np.kind == ast::AST_STRING() || np.kind == ast::AST_CSTRING()) {
         let sid: i32 = add_string(cg, np.text_off, np.text_len);
+        let is_posix_sl: i32 = is_posix_target();
+        codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_sl);
+        ab_str(ab, "matum_str_");
+        ab_int(ab, cast(i64, sid));
+        codegen_target::emit_lea_sym_suffix(ab, is_posix_sl);
+        return;
+    }
+
+    if (np.kind == ast::AST_BUILD_CONST()) {
+        let bbi: i32 = bdef_resolve(cg, np);
+        let sid: i32 = add_bdef_string(cg, bbi);
         let is_posix_sl: i32 = is_posix_target();
         codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_sl);
         ab_str(ab, "matum_str_");
@@ -11990,7 +12155,15 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
 
     cg.str_offs = cast(pointer(i32), malloc(8192 * 4));
     cg.str_lens = cast(pointer(i32), malloc(8192 * 4));
+    cg.str_is_raw = cast(pointer(i32), malloc(8192 * 4));
     cg.str_count = 0;
+    cg.bdef_name_pool = g_bdef_names;
+    cg.bdef_val_pool = g_bdef_vals;
+    cg.bdef_name_offs = g_bdef_name_offs;
+    cg.bdef_name_lens = g_bdef_name_lens;
+    cg.bdef_val_offs = g_bdef_val_offs;
+    cg.bdef_val_lens = g_bdef_val_lens;
+    cg.bdef_count = g_bdef_count;
     cg.flt_bits = cast(pointer(u64), malloc(8192 * 8));
     cg.flt_count = 0;
 
@@ -12106,6 +12279,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     defer free(cast(pointer(byte), cg.fld_struct_idx));
     defer free(cast(pointer(byte), cg.str_offs));
     defer free(cast(pointer(byte), cg.str_lens));
+    defer free(cast(pointer(byte), cg.str_is_raw));
     defer free(cast(pointer(byte), cg.flt_bits));
     defer free(cast(pointer(byte), cg.brk_lbls));
     defer free(cast(pointer(byte), cg.cnt_lbls));
