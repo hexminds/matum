@@ -1535,7 +1535,7 @@ def main() -> int:
                 "        dereference(get_u8_ptr()) = cast(u8, 3);\n"
                 "        dereference(get_u8_ptr() + 1) = cast(u8, 4);\n"
                 "        dereference(get_u16_ptr()) = cast(u16, 5);\n"
-                "        let p_inferred = cast(pointer(u8), 0x1000);\n"
+                "        let p_inferred: pointer(u8) = cast(pointer(u8), 0x1000);\n"
                 "        dereference(p_inferred) = cast(u8, 9);\n"
                 "    }\n"
                 "    return 0;\n"

@@ -17,6 +17,7 @@ TEST_CASES = [
     {"Name": "basics/test_invalid_octal", "File": "tests/basics/test_invalid_octal.mtm", "Type": "compile_error", "ExpectErrors": "test_invalid_octal.mtm:3:11: error: invalid octal literal '0o8'"},
     {"Name": "basics/test_negative_prefixed_literal", "File": "tests/basics/test_negative_prefixed_literal.mtm", "Type": "compile_error", "ExpectErrors": "test_negative_prefixed_literal.mtm:3: error: '-' cannot prefix a hexadecimal, octal or binary literal '0xFF'"},
     {"Name": "basics/test_invalid_literal", "File": "tests/basics/test_invalid_literal.mtm", "Type": "compile_error", "ExpectErrors": "test_invalid_literal.mtm:3:11: error: invalid binary literal '0b102'"},
+    {"Name": "basics/test_let_missing_type", "File": "tests/basics/test_let_missing_type.mtm", "Type": "compile_error", "ExpectErrors": "expected :"},
     {"Name": "basics/test_bitwise", "File": "tests/basics/test_bitwise.mtm", "Type": "run", "ExpectOutput": "=== Bitwise AND ===0\n170\n=== Bitwise OR ===255\n60\n=== Bitwise XOR ===240\n255\n=== Bitwise NOT ===-1\n-16\n=== Left Shift ===1\n2\n4\n16\n12\n=== Right Shift ===16\n8\n4\n1\n=== Combined ===15\n19"},
 ]
 

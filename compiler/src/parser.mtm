@@ -1724,7 +1724,9 @@ unsafe function parse_var_decl(p: pointer(Parser)): i32 {
         return dn;
     }
     let name: i32 = expect_kind(p, tokens::TK_IDENT(), "expected variable name");
-    if (name >= 0 && cur_kind(p) == tokens::TK_ASSIGN()) {
+    if (name >= 0 && cur_kind(p) == tokens::TK_ASSIGN() &&
+        tokens::buf_eq_lit(p.src, dereference(p.tl.offs + name),
+                           dereference(p.tl.lens + name), "_") != 0) {
         let _ = advance(p);
         let init: i32 = parse_expr(p);
         let _ = expect_kind(p, tokens::TK_SEMICOLON(), "expected ';'");
@@ -1734,7 +1736,7 @@ unsafe function parse_var_decl(p: pointer(Parser)): i32 {
         np.a = init;
         return n;
     }
-    let _ = expect_kind(p, tokens::TK_COLON(), "expected ':'");
+    let _ = expect_kind(p, tokens::TK_COLON(), "expected :");
     let n: i32 = ast::ast_new(p.pool, ast::AST_VAR_DECL(), ln, cl);
     let np0: pointer(ast::AstNode) = ast::ast_get(p.pool, n);
     np0.tok_idx = name;
