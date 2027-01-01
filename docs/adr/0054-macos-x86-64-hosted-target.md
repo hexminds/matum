@@ -1,16 +1,31 @@
 ---
-title: macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）
+title: macOS hosted 目标（x86_64 已交付 + arm64 / Apple Silicon 纳入范围）
 adr_id: ADR-0054
-version: 0.2
+version: 0.3
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-27
+last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
-# ADR-0054：macOS x86_64 作为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）
+# ADR-0054：macOS hosted 目标（x86_64 已交付 + arm64 / Apple Silicon 纳入范围）
 
-> 状态：`Accepted`（2026-12-27 用户批准）。实施计划见 [plan/macos-hosted-target-plan.md](../plan/macos-hosted-target-plan.md)；`MAC-01`（批准与文档同步）已由 `TC-0184` 落地，后续切片按计划逐卡实施。
+> 状态：`Accepted`（2026-12-27 用户批准 `x86_64`；2027-01-01 v0.3 修订，用户指令将 **macOS `arm64` / Apple Silicon** 纳入支持范围）。实施计划见 [plan/macos-hosted-target-plan.md](../plan/macos-hosted-target-plan.md)；`MAC-01`～`MAC-14`（`x86_64`）已交付；**`arm64` 原生后端目前处于待立项分切片实施状态（`I-07` / `P-04`）**，未落地前不得写成既有能力。
+
+## 2027-01-01 v0.3 修订：纳入 macOS arm64 / Apple Silicon
+
+1. **触发原因**：命中 v0.2 复审触发条件「需要支持 arm64 / Apple Silicon 原生目标」。Apple Silicon（`arm64`）是当前 macOS 主流架构，也是 GitHub Actions 托管 macOS runner（`macos-latest`）的默认架构；老款 Intel `x86_64`（`macos-15-intel`）已出现 Homebrew 警告及瓶包缺失导致的超长安装耗时（实测 run `53111714483` 单步 `brew install` 耗时 31 分 44 秒）。
+2. **双架构口径（`I-07` 状态区分）**：
+   - **`macOS arm64`（Apple Silicon）**：主流行版本目标，**已批准纳入 ADR 范围、待分切片实施**。在原生 `arm64` 代码生成后端落地前，CI 在 `macos-latest` 上通过 Rosetta 2 执行 `x86_64` Mach-O 产物作为过渡方案。
+   - **`macOS x86_64`（Intel）**：**已交付**（`MAC-01`～`MAC-14`），继续保留作为兼容目标，日常验证由本地 Intel Mac 硬件兜底，远程 CI 不再每次 push 双跑 `macos-15-intel`。
+3. **架构约束与边界**：
+   - 严格保持 `I-02`（`src/ir/` 平台无关，不泄漏 AArch64 / x86_64 指令或寄存器细节）、`I-04`（目标码与链接仍经外部 `tatum` / `tatum-link` 产出；若上游缺少 `arm64` / Mach-O arm64 编码或链接能力，必须通过 `tatum/.ai/inbox/` 交接单协调）、`I-05`（C11 与 L2 双前端同步支持）、`I-06`/`I-08`/`I-10`/`I-12`。
+   - `.dylib` 动态链接、`.app` 打包、公证与 Developer ID 签名仍不在本期范围，除非另有 ADR 授权。
+4. **后续实施切片前置（待立项开卡）**：
+   - 与 `tatum` / `tatum-link` 确认 AArch64（`arm64`）Mach-O 汇编、重定位与链接支持状态；
+   - 新增/扩展平台无关后端接口与 Darwin AArch64 ABI（AAPCS64 + Darwin ARM64 系统调用约定 `svc #0x80`、`x16` 系统调用号与 `x0..x7` 传参）；
+   - 扩展 `#[cfg(target_arch = "...")]` 谓词集合（纳入 `"aarch64"`）并同步 `docs/03-requirements.md`（FR-20 / FR-37 / NFR-03）、`docs/06-low-level-design.md` 与 `docs/07-traceability.md`；
+   - 双前端（C11 与 L2）同步支持后，在 GitHub Actions `macos-latest` 上切为原生 `arm64` Mach-O 全量回归。
 
 ## 背景
 
@@ -30,7 +45,7 @@ source_of_truth: false
 - `I-06`/`I-08`/`I-10`：TDD、文档升版与 ADR 先行。
 - 红线 11：`tatum` / `tatum-link` 仓库只读；能力缺口只能走对方 `.ai/inbox/` 交接单。
 - 不引入第三方依赖（`docs/04-tech-selection.md`）；Windows 基线不得下降；不得以新增跳过或放宽断言换取 macOS 绿灯。
-- 首期只覆盖 macOS **x86_64**（Darwin）；arm64/Apple Silicon、动态链接 `dylib`、`.app`、公证与 Developer ID 签名不在本期。
+- 首期（v0.2）覆盖 macOS **x86_64**（Darwin，已交付）；**v0.3（2027-01-01）将 macOS arm64 / Apple Silicon 纳入主流行目标范围（待分切片实施）**。动态链接 `dylib`、`.app`、公证与 Developer ID 签名仍不在本期。
 
 ## 备选方案
 
@@ -89,7 +104,7 @@ source_of_truth: false
 
 - 首次在 macOS 上执行 `python3 tools/test.py --compiler build/debug/matumc` 出现任何失败且回归到 `MAC-07`/`MAC-11` 范围外无法归因；
 - `tools/verify.py --bootstrap` 在 macOS 上连续两次固定点不一致（12 模块 SHA-256 漂移）；
-- 需要支持 arm64 / Apple Silicon 原生目标，或需产出 `.dylib`/动态链接、公证签名；
+- 需要新增动态链接 `.dylib`、`.app`、公证或 Developer ID 签名（`arm64 / Apple Silicon` 触发条件已由 2027-01-01 v0.3 修订受理）；
 - Tatum 升级导致 `macho64` 目标、入口符号或链接参数行为变化，影响本 ADR 决策 2/4；
 - 发现平台差异被迫泄漏进 `src/ir/` 或驱动层（`I-02`/`I-12` 不变量被破坏）。
 

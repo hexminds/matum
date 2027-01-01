@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.93
+version: 0.94
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -103,7 +103,7 @@ source_of_truth: true
 | [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
 | [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | 汇编中间文件由平台层统一管理（Accepted，L2，2026-12-27 用户批准；实施见 TC-0174） |
 | [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI 边界与节区控制（Accepted，TC-0177） |
-| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS x86_64 hosted 目标（Accepted，2026-12-27，`MAC-01` / `TC-0184`） |
+| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS hosted 目标（x86_64 已交付；2027-01-01 v0.3 纳入 arm64 / Apple Silicon，待分切片实施） |
 | [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29） |
 | [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（Accepted，2026-12-29，`TC-0214` / `FR-37`） |
 | [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池（Accepted，2026-12-29，`TC-0236`） |
