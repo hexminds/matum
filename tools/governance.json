@@ -16,7 +16,11 @@
       ".freebuff/",
       ".workbuddy/"
     ],
-    "slash_exts": [
+    "c_exts": [
+      ".c",
+      ".h",
+      ".cpp",
+      ".hpp",
       ".mtm"
     ]
   }

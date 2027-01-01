@@ -1,5 +1,7 @@
-// Copyright (c) 2026 Hexminds Technology Co., Ltd.
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 // core 层标准库（ADR-0030 / FR-34）
 // Result 与通用错误码枚举的权威落点。

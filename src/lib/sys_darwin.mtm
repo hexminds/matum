@@ -1,5 +1,7 @@
-// Copyright (c) 2026 Hexminds Technology Co., Ltd.
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * Copyright (c) 2026 Hexminds Technology Co., Ltd.
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 // macOS（Darwin）平台实现：ADR-0055 S1 的 std.sys 原语面。
 // 仅实现 sys.mtm 声明的内部函数 __sys_*；系统调用号、errno 数值与
