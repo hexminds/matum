@@ -125,6 +125,8 @@ const char *tok_type_name(TokenType type) {
         return "TYPE";
     case TOK_TRAIT:
         return "TRAIT";
+    case TOK_DYNAMIC:
+        return "DYNAMIC";
     case TOK_NEW:
         return "NEW";
     case TOK_DELETE:

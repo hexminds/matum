@@ -327,6 +327,7 @@ unsafe function prim_size_span(cg: pointer(codegen_ctx::CodegenCtx), off: i32, l
 }
 
 unsafe function node_type_size(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np.is_dyn_trait != 0) { return 16; }
     if (node_is_fn(np) != 0) { return 8; }
     if (np.ptr_depth > 0) { return 8; }
     if (np.b >= 0) {
@@ -338,6 +339,7 @@ unsafe function node_type_size(cg: pointer(codegen_ctx::CodegenCtx), np: pointer
 }
 
 unsafe function node_type_align(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(ast::AstNode)): i32 {
+    if (np.is_dyn_trait != 0) { return 8; }
     if (node_is_fn(np) != 0) { return 8; }
     if (np.ptr_depth > 0) { return 8; }
     if (np.type_tok < 0) { return 8; }

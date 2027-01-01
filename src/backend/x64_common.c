@@ -14,6 +14,8 @@ int type_size(VarType t) {
         return 8;
     if (type_is_fn(t))
         return 8; /* 函数指针（ADR-0026）：x64 下与指针同宽 */
+    if (type_is_dyn_trait(t))
+        return 16; /* dynamic(Trait) 胖指针：{data_ptr, vtable_ptr}（ADR-0077） */
     switch (t) {
     case TYPE_VOID:
     case TYPE_UNIT:

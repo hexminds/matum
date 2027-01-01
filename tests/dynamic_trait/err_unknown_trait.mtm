@@ -1,0 +1,6 @@
+function bad_unknown(x: dynamic(NoSuchTrait)): void {
+}
+
+function main(): i32 {
+    return 0;
+}

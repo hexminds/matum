@@ -1453,6 +1453,10 @@ static int gate_type(VarType t, const char *what, const char *name, int line, co
                    what, nm);
         return -1;
     }
+    if (type_is_dyn_trait(t)) {
+        diag_error(path, line, 0, "dynamic trait objects are not supported on 8086-rom");
+        return -1;
+    }
     if (type_is_pointer(t)) {
         VarType base = type_pointee(t);
         if (base != TYPE_VOID && width8086(base) == 0) {

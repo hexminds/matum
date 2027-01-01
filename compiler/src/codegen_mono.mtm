@@ -2011,6 +2011,102 @@ unsafe function mono_check_trait_satisfies(cg: pointer(codegen_ctx::CodegenCtx),
     return 1;
 }
 
+unsafe function mono_validate_dyn_trait_object_safe(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
+                                                    tr_idx: i32, line: i32, col: i32,
+                                                    is_super: i32, depth: i32): i32 {
+    if (tr_idx < 0 || depth > 16) { return 1; }
+    let trp: pointer(ast::AstNode) = ast::ast_get(pool, tr_idx);
+    let ttok: i32 = trp.tok_idx;
+    let sc: i32 = 0;
+    let mc: i32 = 0;
+    mono_trait_counts(pool, tr_idx, address(sc), address(mc));
+    if (mc == 0 && sc == 0) {
+        if (is_super != 0) { return 1; }
+        let mb: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(mb));
+        ab_str(address(mb), "trait '");
+        ab_span(address(mb), cg.src, tok_off(cg, ttok), tok_len(cg, ttok));
+        ab_str(address(mb), "' is not object-safe: empty marker trait");
+        diag::diag_error_raw(line, col, mb.data, mb.len);
+        asm_buf::asm_buf_free(address(mb));
+        return 0;
+    }
+    let has_any: i32 = 0;
+    if (mc > 0) { has_any = 1; }
+    let scur: i32 = trp.child_head;
+    while (scur >= 0) {
+        let sp: pointer(ast::AstNode) = ast::ast_get(pool, scur);
+        if (sp == null) { break; }
+        if (sp.kind == ast::AST_TYPE_PARAM()) {
+            let st_idx: i32 = mono_find_trait(cg, pool, sp.tok_idx);
+            if (st_idx < 0) {
+                let mb: asm_buf::AsmBuf;
+                asm_buf::asm_buf_init(address(mb));
+                ab_str(address(mb), "unknown supertrait '");
+                ab_span(address(mb), cg.src, tok_off(cg, sp.tok_idx), tok_len(cg, sp.tok_idx));
+                ab_str(address(mb), "'");
+                diag::diag_error_raw(line, col, mb.data, mb.len);
+                asm_buf::asm_buf_free(address(mb));
+                return 0;
+            }
+            let ssc: i32 = 0;
+            let smc: i32 = 0;
+            mono_trait_counts(pool, st_idx, address(ssc), address(smc));
+            if (smc > 0) { has_any = 1; }
+            if (mono_validate_dyn_trait_object_safe(cg, pool, st_idx, line, col, 1, depth + 1) == 0) {
+                return 0;
+            }
+        }
+        scur = sp.next;
+    }
+    if (is_super == 0 && has_any == 0) {
+        let mb: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(mb));
+        ab_str(address(mb), "trait '");
+        ab_span(address(mb), cg.src, tok_off(cg, ttok), tok_len(cg, ttok));
+        ab_str(address(mb), "' is not object-safe: empty marker trait");
+        diag::diag_error_raw(line, col, mb.data, mb.len);
+        asm_buf::asm_buf_free(address(mb));
+        return 0;
+    }
+    let mcur: i32 = trp.child_head;
+    while (mcur >= 0) {
+        let mp: pointer(ast::AstNode) = ast::ast_get(pool, mcur);
+        if (mp == null) { break; }
+        if (mp.kind == ast::AST_EXTERN_DECL() && mp.gen_role == 3 && mp.gen_tok_count > 0) {
+            let mb: asm_buf::AsmBuf;
+            asm_buf::asm_buf_init(address(mb));
+            ab_str(address(mb), "trait '");
+            ab_span(address(mb), cg.src, tok_off(cg, ttok), tok_len(cg, ttok));
+            ab_str(address(mb), "' is not object-safe: generic method '");
+            ab_span(address(mb), cg.src, tok_off(cg, mp.tok_idx), tok_len(cg, mp.tok_idx));
+            ab_str(address(mb), "'");
+            diag::diag_error_raw(line, col, mb.data, mb.len);
+            asm_buf::asm_buf_free(address(mb));
+            return 0;
+        }
+        mcur = mp.next;
+    }
+    return 1;
+}
+
+unsafe function mono_validate_dyn_trait_name(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
+                                             tok_idx: i32, line: i32, col: i32): i32 {
+    if (tok_idx < 0) { return 0; }
+    let tr_idx: i32 = mono_find_trait(cg, pool, tok_idx);
+    if (tr_idx < 0) {
+        let mb: asm_buf::AsmBuf;
+        asm_buf::asm_buf_init(address(mb));
+        ab_str(address(mb), "unknown trait '");
+        ab_span(address(mb), cg.src, tok_off(cg, tok_idx), tok_len(cg, tok_idx));
+        ab_str(address(mb), "'");
+        diag::diag_error_raw(line, col, mb.data, mb.len);
+        asm_buf::asm_buf_free(address(mb));
+        return 0;
+    }
+    return mono_validate_dyn_trait_object_safe(cg, pool, tr_idx, line, col, 0, 0);
+}
+
 unsafe function mono_validate_traits_and_impls(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool)): void {
     let i: i32 = 0;
     while (i < pool.count) {
@@ -2054,6 +2150,52 @@ unsafe function mono_validate_traits_and_impls(cg: pointer(codegen_ctx::CodegenC
             }
         }
         j = j + 1;
+    }
+    /* ADR-0077 / CM-15 S1: 校验所有 dynamic(Trait) 类型节点与 as_dynamic(Trait, ptr_or_ref) 调用。 */
+    let d: i32 = 0;
+    while (d < pool.count) {
+        let dp: pointer(ast::AstNode) = ast::ast_get(pool, d);
+        if (dp != null && dp.is_dyn_trait != 0) {
+            let _ = mono_validate_dyn_trait_name(cg, pool, dp.type_tok, dp.line, dp.col);
+        }
+        if (dp != null && dp.kind == ast::AST_CALL() && dp.a >= 0) {
+            let cal: pointer(ast::AstNode) = ast::ast_get(pool, dp.a);
+            if (cal != null && cal.kind == ast::AST_IDENT() && cal.tok_idx >= 0 &&
+                tokens::buf_eq_lit(cg.src, tok_off(cg, cal.tok_idx), tok_len(cg, cal.tok_idx), "as_dynamic") != 0) {
+                let a0_idx: i32 = dp.child_head;
+                let a0: pointer(ast::AstNode) = ast::ast_get(pool, a0_idx);
+                let a1_idx: i32 = -1;
+                if (a0 != null) { a1_idx = a0.next; }
+                let a1: pointer(ast::AstNode) = ast::ast_get(pool, a1_idx);
+                if (a0 == null || a1 == null || a0.kind != ast::AST_IDENT() || a0.tok_idx < 0) {
+                    diag::diag_error(dp.line, dp.col, "as_dynamic expects (Trait, pointer_or_ref)");
+                } else {
+                    let ok_t: i32 = mono_validate_dyn_trait_name(cg, pool, a0.tok_idx, dp.line, dp.col);
+                    if (ok_t != 0) {
+                        let tr_idx: i32 = mono_find_trait(cg, pool, a0.tok_idx);
+                        if (a1.kind == ast::AST_UNARY() && a1.a >= 0) {
+                            let inner: pointer(ast::AstNode) = ast::ast_get(pool, a1.a);
+                            if (inner != null && inner.kind == ast::AST_IDENT() && inner.tok_idx >= 0) {
+                                let ctok: i32 = -1;
+                                let v: i32 = 0;
+                                while (v < pool.count) {
+                                    let vp: pointer(ast::AstNode) = ast::ast_get(pool, v);
+                                    if (vp != null && vp.kind == ast::AST_VAR_DECL() && vp.tok_idx >= 0 &&
+                                        mono_tok_span_eq(cg, vp.tok_idx, inner.tok_idx) != 0 && vp.type_tok >= 0) {
+                                        ctok = vp.type_tok;
+                                    }
+                                    v = v + 1;
+                                }
+                                if (ctok >= 0) {
+                                    let _ = mono_check_trait_satisfies(cg, pool, tr_idx, ctok, 0, dp.line, dp.col, 0);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        d = d + 1;
     }
 }
 

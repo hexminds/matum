@@ -1832,6 +1832,13 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return fn_call_ret_type(fp_type);
         if (strcmp(node->call_name, "read_file_arg") == 0)
             return TYPE_INT;
+        if (strcmp(node->call_name, "as_dynamic") == 0) {
+            if (node->arg_count == 2 && node->args[0] && node->args[0]->type == AST_IDENT &&
+                node->args[0]->value) {
+                return type_make_dyn_trait(node->args[0]->value);
+            }
+            return TYPE_VOID;
+        }
         if (strcmp(node->call_name, "volatile_read") == 0) {
             if (node->arg_count != 1)
                 return TYPE_INT;
@@ -2076,6 +2083,78 @@ static int check_trait_satisfies(const ASTNode *tr, const TypeArg *arg, const AS
     return 1;
 }
 
+static int validate_dynamic_trait_object_safe(const ASTNode *tr, const ASTNode *site, int is_super,
+                                              int depth) {
+    if (!tr || depth > 16)
+        return 1;
+    /* ADR-0077 §3: 空体标记 trait 不能作为 dynamic(T) 对象（父 trait 为空标记时跳过）。 */
+    if (tr->trait_method_count == 0 && tr->trait_super_count == 0) {
+        if (is_super)
+            return 1;
+        char msg[256];
+        snprintf(msg, sizeof(msg), "trait '%s' is not object-safe: empty marker trait",
+                 tr->trait_name ? tr->trait_name : "?");
+        irgen_error_at(site ? site : tr, msg);
+        return 0;
+    }
+    int has_any_method = tr->trait_method_count > 0;
+    for (int s = 0; s < tr->trait_super_count; s++) {
+        const char *sname = tr->trait_supers[s];
+        ASTNode *super_tr = trait_named(sname);
+        if (!super_tr) {
+            char msg[192];
+            snprintf(msg, sizeof(msg), "unknown supertrait '%s'", sname ? sname : "?");
+            irgen_error_at(site ? site : tr, msg);
+            return 0;
+        }
+        if (super_tr->trait_method_count > 0)
+            has_any_method = 1;
+        if (!validate_dynamic_trait_object_safe(super_tr, site, 1, depth + 1))
+            return 0;
+    }
+    if (!is_super && !has_any_method) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "trait '%s' is not object-safe: empty marker trait",
+                 tr->trait_name ? tr->trait_name : "?");
+        irgen_error_at(site ? site : tr, msg);
+        return 0;
+    }
+    for (int m = 0; m < tr->trait_method_count; m++) {
+        ASTNode *sig = tr->trait_methods[m];
+        if (sig && sig->func_type_param_count > 0) {
+            char msg[256];
+            snprintf(msg, sizeof(msg), "trait '%s' is not object-safe: generic method '%s'",
+                     tr->trait_name ? tr->trait_name : "?", sig->func_name ? sig->func_name : "?");
+            irgen_error_at(site ? site : sig, msg);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int validate_dynamic_trait_name(const char *tname, const ASTNode *site) {
+    if (!tname || !tname[0]) {
+        irgen_error_at(site, "unknown trait ''");
+        return 0;
+    }
+    ASTNode *tr = trait_named(tname);
+    if (!tr) {
+        char msg[192];
+        snprintf(msg, sizeof(msg), "unknown trait '%s'", tname);
+        irgen_error_at(site, msg);
+        return 0;
+    }
+    return validate_dynamic_trait_object_safe(tr, site, 0, 0);
+}
+
+static void validate_dynamic_trait_type(VarType t, const ASTNode *site) {
+    t = type_strip_const(t);
+    while (type_is_pointer(t) || type_is_ref(t) || type_is_mref(t))
+        t = type_strip_const(type_pointee(t));
+    if (type_is_dyn_trait(t))
+        validate_dynamic_trait_name(type_dyn_trait_name(t), site);
+}
+
 static void validate_trait_decls_and_impls(void) {
     for (int i = 0; i < g_trait_count; i++) {
         ASTNode *tr = g_traits[i];
@@ -2102,6 +2181,15 @@ static void validate_trait_decls_and_impls(void) {
         arg.type_name = im->impl_target_type;
         arg.type = type_make_struct(im->impl_target_type);
         check_trait_satisfies(tr, &arg, im, 0, 0);
+    }
+    /* ADR-0077 / CM-15 S1: 校验所有顶层声明中出现的 dynamic(Trait) */
+    for (int i = 0; i < g_function_count; i++) {
+        ASTNode *fn = g_functions[i].decl;
+        if (!fn)
+            continue;
+        validate_dynamic_trait_type(fn->func_ret_type, fn);
+        for (int p = 0; p < fn->param_count; p++)
+            validate_dynamic_trait_type(fn->param_types[p], fn);
     }
 }
 
@@ -4501,6 +4589,33 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     }
     if (strcmp(name, "panic") == 0)
         return lower_panic(cx, node);
+    if (strcmp(name, "as_dynamic") == 0) {
+        if (node->arg_count != 2 || !node->args[0] || node->args[0]->type != AST_IDENT ||
+            !node->args[0]->value) {
+            irgen_error_at(node, "as_dynamic expects (Trait, pointer_or_ref)");
+            return ir_imm(0, TYPE_I64);
+        }
+        const char *tname = node->args[0]->value;
+        if (!validate_dynamic_trait_name(tname, node))
+            return ir_imm(0, TYPE_I64);
+        ASTNode *tr = trait_named(tname);
+        VarType ptr_t = expr_type_cx(cx, node->args[1]);
+        if (!type_is_pointer(ptr_t) && !type_is_ref(ptr_t) && !type_is_mref(ptr_t)) {
+            irgen_error_at(node, "as_dynamic second argument must be a pointer or reference");
+            return ir_imm(0, TYPE_I64);
+        }
+        VarType inner = type_strip_const(type_pointee(ptr_t));
+        const char *cname = type_aggregate_name(inner);
+        TypeArg arg;
+        memset(&arg, 0, sizeof(arg));
+        arg.type = inner;
+        arg.type_name = cname ? strdup(cname) : NULL;
+        check_trait_satisfies(tr, &arg, node, 0, 0);
+        if (arg.type_name)
+            free(arg.type_name);
+        /* S1: 仅做解析与语义校验；S2 承接 vtable 发射与胖指针构造 */
+        return lower_expr(cx, node->args[1]);
+    }
 
     if (strcmp(name, "__write_cp") == 0 && node->arg_count == 1)
         return lower_intrinsic(cx, node, IRI_WRITE_CP);
@@ -6099,10 +6214,12 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     case AST_CAST:
         return lower_cast(cx, node);
     case AST_SIZEOF:
+        validate_dynamic_trait_type(node->var_type, node);
         return ir_imm(
             (long long)type_size_named(node->var_type, type_aggregate_name(node->var_type)),
             TYPE_USIZE);
     case AST_ALIGNOF:
+        validate_dynamic_trait_type(node->var_type, node);
         return ir_imm(type_align_named(node->var_type, type_aggregate_name(node->var_type)),
                       TYPE_USIZE);
     case AST_OFFSETOF:

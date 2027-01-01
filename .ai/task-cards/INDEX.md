@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 348 张：Confirmed 20、Done 299、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 348 张：Confirmed 18、Done 301、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Confirmed（20）
+### Confirmed（18）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -28,10 +28,8 @@
 | TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
-| TC-0347 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） | L2 | 2027-01-01T02:06:00+08:00 | [TC-0347-cm15-s1-dynamic-trait-parse-validate.md](TC-0347-cm15-s1-dynamic-trait-parse-validate.md) |
-| TC-0348 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） | L3 | 2027-01-01T04:08:00+08:00 | [TC-0348-apache2-license-and-spdx.md](TC-0348-apache2-license-and-spdx.md) |
 
-### Done（299）
+### Done（301）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -334,6 +332,8 @@
 | TC-0344 | CM-13 S3：定长数组 comptime 常量表（let TABLE: T[N] = comptime { ... };，双前端同步） | L2 | 2027-01-01T01:05:00+08:00 | [TC-0344-cm13-s3-comptime-array-tables.md](TC-0344-cm13-s3-comptime-array-tables.md) |
 | TC-0345 | CM-14 S1：硬件打包位域语法解析、布局校验与双前端诊断（ADR-0076） | L2 | 2027-01-01T01:18:00+08:00 | [TC-0345-cm14-s1-packed-bitfield-parse-validate.md](TC-0345-cm14-s1-packed-bitfield-parse-validate.md) |
 | TC-0346 | CM-14 S2：硬件打包位域读/写降级、符号扩展与双前端端到端验证（ADR-0076） | L2 | 2027-01-01T01:30:00+08:00 | [TC-0346-cm14-s2-packed-bitfield-rw.md](TC-0346-cm14-s2-packed-bitfield-rw.md) |
+| TC-0347 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） | L2 | 2027-01-01T02:06:00+08:00 | [TC-0347-cm15-s1-dynamic-trait-parse-validate.md](TC-0347-cm15-s1-dynamic-trait-parse-validate.md) |
+| TC-0348 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） | L3 | 2027-01-01T04:08:00+08:00 | [TC-0348-apache2-license-and-spdx.md](TC-0348-apache2-license-and-spdx.md) |
 
 ### Completed（2）
 

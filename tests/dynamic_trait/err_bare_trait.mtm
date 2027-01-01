@@ -1,0 +1,10 @@
+trait Writer {
+    function write_byte(b: u8): i32;
+}
+
+function bad_bare(w: Writer): void {
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -2,7 +2,7 @@
 card_id: TC-0347
 title: CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2027-01-01T02:06:00+08:00
 adr: ADR-0077
@@ -58,10 +58,10 @@ requirements: [FR-33]
 
 ## 3. 验收标准
 
-- [ ] `size_of(dynamic(Writer))` 在双前端均返回 `16`。
-- [ ] 裸 trait 名 `w: Writer` 仍报 `trait 'Writer' cannot be used as a type`。
-- [ ] 空标记 trait 报 `trait '<T>' is not object-safe: empty marker trait`。
-- [ ] 含泛型方法的 trait 报 `trait '<T>' is not object-safe: generic method '<m>'`。
-- [ ] 未实现 trait 的具体类型调用 `as_dynamic(Trait, ptr)` 报 `does not implement trait`。
-- [ ] `8086-rom` 目标拒绝 `dynamic(Trait)` 报 `dynamic trait objects are not supported on 8086-rom`。
-- [ ] `python tools/verify.py --bootstrap` 退出码 `0`。
+- [x] `size_of(dynamic(Writer))` 在双前端均返回 `16`。
+- [x] 裸 trait 名 `w: Writer` 仍报 `trait 'Writer' cannot be used as a type`。
+- [x] 空标记 trait 报 `trait '<T>' is not object-safe: empty marker trait`。
+- [x] 含泛型方法的 trait 报 `trait '<T>' is not object-safe: generic method '<m>'`。
+- [x] 未实现 trait 的具体类型调用 `as_dynamic(Trait, ptr)` 报 `does not implement trait`。
+- [x] `8086-rom` 目标拒绝 `dynamic(Trait)` 报 `dynamic trait objects are not supported on 8086-rom`。
+- [x] `python tools/verify.py --bootstrap` 退出码 `0`。

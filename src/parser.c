@@ -1055,6 +1055,40 @@ static ASTNode *parse_trait_decl(Parser *p) {
         if (!mname || mname->type != TOK_IDENT)
             break;
 
+        /* ADR-0077 / CM-15: 解析可选泛型参数列表 [T, ...] 以供对象安全校验 */
+        char **m_type_params = NULL;
+        int m_type_param_count = 0;
+        int saved_tp_count = p->type_param_count;
+        if (current(p)->type == TOK_LBRACKET) {
+            advance(p); /* 吞掉 [ */
+            if (current(p)->type != TOK_RBRACKET) {
+                do {
+                    Token *tp = expect(p, TOK_IDENT, "type parameter name");
+                    if (!tp || tp->type != TOK_IDENT)
+                        break;
+                    if (m_type_param_count == 0) {
+                        m_type_params = (char **)malloc(sizeof(char *) * PARSER_MAX_TYPE_PARAMS);
+                    }
+                    if (m_type_param_count < PARSER_MAX_TYPE_PARAMS) {
+                        m_type_params[m_type_param_count++] = strdup(tp->literal);
+                    }
+                    if (p->type_param_count < PARSER_MAX_TYPE_PARAMS) {
+                        p->type_param_names[p->type_param_count++] = strdup(tp->literal);
+                    }
+                    if (current(p)->type == TOK_COLON) {
+                        advance(p); /* skip optional bound */
+                        expect(p, TOK_IDENT, "trait bound");
+                        if ((current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
+                            peek_token(p)->type == TOK_IDENT) {
+                            advance(p);
+                            advance(p);
+                        }
+                    }
+                } while (current(p)->type == TOK_COMMA && advance(p));
+            }
+            expect(p, TOK_RBRACKET, "]");
+        }
+
         expect(p, TOK_LPAREN, "(");
         ASTNode **params = NULL;
         VarType *param_types = NULL;
@@ -1088,6 +1122,13 @@ static ASTNode *parse_trait_decl(Parser *p) {
         ASTNode *sig = ast_new_extern_decl(rt, mname->literal, params, param_types, param_count,
                                            is_array_param, 0);
         sig->line = fnkw->line;
+        sig->func_type_params = m_type_params;
+        sig->func_type_param_count = m_type_param_count;
+        while (p->type_param_count > saved_tp_count) {
+            p->type_param_count--;
+            free(p->type_param_names[p->type_param_count]);
+            p->type_param_names[p->type_param_count] = NULL;
+        }
         if (current(p)->type == TOK_LBRACE) {
             diag_error(p->path, current(p)->line, 0, "trait method cannot have a body");
             p->had_error = 1;
@@ -2128,6 +2169,31 @@ static VarType parse_type_spec(Parser *p) {
     }
     if (t == TOK_FUNCTION) {
         return parse_function_type(p);
+    }
+    if (t == TOK_DYNAMIC) {
+        advance(p); /* 吞掉 dynamic */
+        expect(p, TOK_LPAREN, "(");
+        Token *tfirst = expect(p, TOK_IDENT, "trait name");
+        if (!tfirst || tfirst->type != TOK_IDENT) {
+            expect(p, TOK_RPAREN, ")");
+            return TYPE_VOID;
+        }
+        char *tname = strdup(tfirst->literal);
+        if ((current(p)->type == TOK_SCOPE || current(p)->type == TOK_DOT) &&
+            peek_token(p)->type == TOK_IDENT) {
+            int old_dot = current(p)->type == TOK_DOT;
+            advance(p);
+            Token *tmem = expect(p, TOK_IDENT, "trait name after separator");
+            if (old_dot)
+                error_alias_dot(p, tfirst->literal, tmem->literal, tfirst->line);
+            char *qual = join_qualified_name(tfirst->literal, tmem->literal);
+            free(tname);
+            tname = qual;
+        }
+        expect(p, TOK_RPAREN, ")");
+        VarType dt = type_make_dyn_trait(tname);
+        free(tname);
+        return dt;
     }
     if (t == TOK_INT) {
         advance(p);

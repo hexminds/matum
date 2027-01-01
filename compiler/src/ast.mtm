@@ -144,6 +144,8 @@ public struct AstNode {
     is_extern_decl: i32;
     /* ADR-0075 / CM-13 S2: 1 = comptime function（独立字段，不占 flags 掩码）。 */
     is_comptime: i32;
+    /* ADR-0077 / CM-15 S1: 1 = dynamic(Trait) 类型节点（独立字段，不占 flags 掩码）。 */
+    is_dyn_trait: i32;
 }
 
 public struct AstPool {
@@ -224,6 +226,7 @@ public unsafe function ast_new(pool: pointer(AstPool), kind: i32, line: i32, col
     np.call_abi = 0;
     np.is_extern_decl = 0;
     np.is_comptime = 0;
+    np.is_dyn_trait = 0;
     return idx;
 }
 

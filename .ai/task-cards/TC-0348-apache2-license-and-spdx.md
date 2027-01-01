@@ -2,7 +2,7 @@
 card_id: TC-0348
 title: 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2027-01-01T04:08:00+08:00
 adr: ADR-0078

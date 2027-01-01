@@ -1,0 +1,11 @@
+trait Writer {
+    function write_byte(b: u8): i32;
+}
+
+function bad_rom(w: dynamic(Writer)): i32 {
+    return 0;
+}
+
+function main(): i32 {
+    return 0;
+}

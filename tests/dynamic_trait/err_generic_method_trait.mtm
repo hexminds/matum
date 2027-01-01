@@ -1,0 +1,10 @@
+trait GenTrait {
+    function foo[T](x: T): i32;
+}
+
+function bad_gen(g: dynamic(GenTrait)): void {
+}
+
+function main(): i32 {
+    return 0;
+}

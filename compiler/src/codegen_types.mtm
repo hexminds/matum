@@ -27,6 +27,7 @@ public unsafe function cty_STR(): i32 { return 20; }
 public unsafe function cty_RUNE(): i32 { return 21; }
 public unsafe function cty_UNIT(): i32 { return 22; }
 public unsafe function cty_NEVER(): i32 { return 23; }
+public unsafe function cty_DYN(): i32 { return 24; }
 
 public unsafe function cty_is_128(t: i32): i32 {
     if (t == 18 || t == 19) { return 1; }

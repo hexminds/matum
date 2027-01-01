@@ -33,6 +33,7 @@ typedef enum {
     TYK_STRUCT,
     TYK_ENUM,
     TYK_ARRAY,
+    TYK_DYN_TRAIT,
 } TypeKind;
 
 typedef struct {

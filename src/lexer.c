@@ -742,6 +742,8 @@ static Token *read_ident(Lexer *lex) {
         return token_new(TOK_TYPE, buf, lex->line, start_col);
     if (strcmp(buf, "trait") == 0)
         return token_new(TOK_TRAIT, buf, lex->line, start_col);
+    if (strcmp(buf, "dynamic") == 0)
+        return token_new(TOK_DYNAMIC, buf, lex->line, start_col);
     if (strcmp(buf, "new") == 0)
         return token_new(TOK_NEW, buf, lex->line, start_col);
     if (strcmp(buf, "unsafe") == 0)

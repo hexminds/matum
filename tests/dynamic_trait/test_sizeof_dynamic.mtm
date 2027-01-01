@@ -1,0 +1,9 @@
+trait Writer {
+    function write_byte(b: u8): i32;
+}
+
+function main(): i32 {
+    println(size_of(dynamic(Writer)));
+    println(align_of(dynamic(Writer)));
+    return 0;
+}

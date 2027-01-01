@@ -207,10 +207,10 @@ TypeId type_table_make_indexed(TypeKind kind, uint32_t index) {
 }
 
 TypeId type_make_nominal(TypeKind kind, const char *name) {
-    if (kind != TYK_STRUCT && kind != TYK_ENUM)
+    if (kind != TYK_STRUCT && kind != TYK_ENUM && kind != TYK_DYN_TRAIT)
         return TYPE_ID_INVALID;
     if (!name || !name[0])
-        return kind == TYK_STRUCT ? 20u : 21u; /* legacy TYPE_STRUCT / TYPE_ENUM */
+        return kind == TYK_STRUCT ? 20u : (kind == TYK_ENUM ? 21u : TYPE_ID_INVALID);
     const char *canon = nominal_resolve(kind, name);
     for (uint32_t i = 0; i < g_nominal_count; i++) {
         NominalSlot *slot = &g_nominals[i];
@@ -254,7 +254,7 @@ TypeId type_make_nominal(TypeKind kind, const char *name) {
 
 const char *type_nominal_stored_name(TypeId id) {
     const TypeDesc *d = type_table_get(id);
-    if (d && (d->kind == TYK_STRUCT || d->kind == TYK_ENUM))
+    if (d && (d->kind == TYK_STRUCT || d->kind == TYK_ENUM || d->kind == TYK_DYN_TRAIT))
         return d->name;
     return NULL;
 }

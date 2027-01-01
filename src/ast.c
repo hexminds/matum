@@ -24,6 +24,8 @@ static int struct_field_type_size(VarType t) {
         return 8;
     if (type_is_fn(t))
         return 8; /* 函数指针字段（ADR-0026）：x64 指针宽度 */
+    if (type_is_dyn_trait(t))
+        return 16; /* dynamic(Trait) 胖指针：{data_ptr, vtable_ptr}（ADR-0077） */
     if (type_is_struct(t)) {
         const char *sn = type_struct_name(t);
         int size = sn ? struct_registry_total_size(sn) : 0;
@@ -526,6 +528,12 @@ static void format_var_type(VarType t, char *buf, size_t cap, int *pos) {
             append_fmt(buf, cap, pos, "enum");
             return;
         }
+        if (d && d->kind == TYK_DYN_TRAIT) {
+            append_fmt(buf, cap, pos, "dynamic(");
+            append_fmt(buf, cap, pos, d->name ? d->name : "?");
+            append_fmt(buf, cap, pos, ")");
+            return;
+        }
     }
     append_fmt(buf, cap, pos, var_type_name(t));
 }
@@ -739,6 +747,13 @@ VarType type_make_enum(const char *name) {
     return type_make_nominal(TYK_ENUM, name);
 }
 
+VarType type_make_dyn_trait(const char *name) {
+    ensure_nominal_resolver();
+    if (!name || !name[0])
+        return TYPE_ID_INVALID;
+    return type_make_nominal(TYK_DYN_TRAIT, name);
+}
+
 int type_is_struct(VarType type) {
     const TypeDesc *d = type_table_get(type_strip_const(type));
     return (d && d->kind == TYK_STRUCT) || type_strip_const(type) == TYPE_STRUCT;
@@ -747,6 +762,11 @@ int type_is_struct(VarType type) {
 int type_is_enum(VarType type) {
     const TypeDesc *d = type_table_get(type_strip_const(type));
     return (d && d->kind == TYK_ENUM) || type_strip_const(type) == TYPE_ENUM;
+}
+
+int type_is_dyn_trait(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    return d && d->kind == TYK_DYN_TRAIT;
 }
 
 int type_is_aggregate(VarType type) { return type_is_struct(type) || type_is_enum(type); }
@@ -773,6 +793,13 @@ const char *type_enum_name(VarType type) {
     if (!d || d->kind != TYK_ENUM)
         return NULL;
     return type_aggregate_name(type);
+}
+
+const char *type_dyn_trait_name(VarType type) {
+    const TypeDesc *d = type_table_get(type_strip_const(type));
+    if (!d || d->kind != TYK_DYN_TRAIT)
+        return NULL;
+    return d->name;
 }
 
 const char *type_agg_name_deep(VarType type) {

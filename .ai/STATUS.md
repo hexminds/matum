@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 348 (Confirmed 20, Done 299, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 286 (latest: [SESSION-20270101-10](sessions/SESSION-20270101-10.md))
+- **Task cards**: 348 (Confirmed 18, Done 301, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 287 (latest: [SESSION-20270101-11](sessions/SESSION-20270101-11.md))
 - **ADRs**: 78
 - **Open bugs**: 1 (BUG-163)
 
@@ -14,8 +14,6 @@
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
-| [TC-0348](task-cards/TC-0348-apache2-license-and-spdx.md) | Confirmed | L3 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） |
-| [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Confirmed | L2 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
 | [TC-0234](task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
 | [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
 | [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
@@ -24,13 +22,15 @@
 | [TC-0122](task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
 | [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
 | [TC-0120](task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
+| [TC-0119](task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
+| [TC-0118](task-cards/TC-0118-l2-int-plus-ptr-order.md) | Confirmed | L2 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0348](task-cards/TC-0348-apache2-license-and-spdx.md) | Confirmed | L3 | 2027-01-01T04:08:00+08:00 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） |
-| [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Confirmed | L2 | 2027-01-01T02:06:00+08:00 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
+| [TC-0348](task-cards/TC-0348-apache2-license-and-spdx.md) | Done | L3 | 2027-01-01T04:08:00+08:00 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） |
+| [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Done | L2 | 2027-01-01T02:06:00+08:00 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
 | [TC-0346](task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) | Done | L2 | 2027-01-01T01:30:00+08:00 | CM-14 S2：硬件打包位域读/写降级、符号扩展与双前端端到端验证（ADR-0076） |
 | [TC-0345](task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md) | Done | L2 | 2027-01-01T01:18:00+08:00 | CM-14 S1：硬件打包位域语法解析、布局校验与双前端诊断（ADR-0076） |
 | [TC-0344](task-cards/TC-0344-cm13-s3-comptime-array-tables.md) | Done | L2 | 2027-01-01T01:05:00+08:00 | CM-13 S3：定长数组 comptime 常量表（let TABLE: T[N] = comptime { ... };，双前端同步） |
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-11](sessions/SESSION-20270101-11.md) | CM-15 S1（TC-0347）双前端零堆 `dynamic(Trait)` 解析与校验收口 |
 | 2027-01-01 | [SESSION-20270101-10](sessions/SESSION-20270101-10.md) | 处理两份 inbox 交接单（Apache-2.0 / SPDX + tatum TinyCC Ubuntu 复验） |
 | 2027-01-01 | [SESSION-20270101-09](sessions/SESSION-20270101-09.md) | CM-15 起草 ADR-0077（零堆 `dyn(Trait)` 动态 trait 对象）并同步 CM-14 状态 |
 | 2027-01-01 | [SESSION-20270101-08](sessions/SESSION-20270101-08.md) | 修复 BUG-162（C11 `diag_error` 未累计错误计数导致退出码误为 `0`） |
 | 2027-01-01 | [SESSION-20270101-07](sessions/SESSION-20270101-07.md) | 修复 BUG-161（C11 `parse_struct_decl` 提前注册导致 `#[packed]` 位域误报） |
-| 2027-01-01 | [SESSION-20270101-06](sessions/SESSION-20270101-06.md) | CM-14 S2（TC-0346）双前端硬件打包位域读/写降级 |

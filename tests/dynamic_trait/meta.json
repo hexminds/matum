@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "零堆 dynamic(Trait) 动态 trait 对象",
+    "description": "ADR-0077 / CM-15 S1：dynamic(Trait) 语法解析、16 字节布局、对象安全校验、as_dynamic 一致性检查与 8086-rom 拒绝（双前端）"
+  },
+  "en": {
+    "name": "Zero-Heap dynamic(Trait) Dynamic Trait Objects",
+    "description": "ADR-0077 / CM-15 S1: dynamic(Trait) parsing, 16-byte layout, object-safety validation, as_dynamic conformance check, and 8086-rom rejection (dual-frontend)"
+  },
+  "order": 60
+}

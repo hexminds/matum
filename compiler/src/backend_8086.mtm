@@ -370,6 +370,11 @@ unsafe function gate_is_top_var(g: pointer(GateCtx), off: i32, len: i32): i32 {
 }
 
 unsafe function gate_check_type(g: pointer(GateCtx), np: pointer(ast::AstNode), line: i32): i32 {
+    if (np.is_dyn_trait != 0) {
+        b86_diag(g.path, line, "dynamic trait objects are not supported on 8086-rom");
+        g.failed = 1;
+        return -1;
+    }
     if ((np.flags / 1) % 2) {
         b86_diag(g.path, line, "function pointer is not supported on target 8086-rom");
         g.failed = 1;

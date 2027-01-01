@@ -71,8 +71,9 @@ typedef enum {
     TOK_UNION, /* 非标签联合体（ADR-0068） */
     TOK_CLASS,
     TOK_ENUM,
-    TOK_TYPE,  /* type 别名/参数化类型声明（ADR-0028） */
-    TOK_TRAIT, /* trait 声明（ADR-0035，显式分配器 v1 第一刀） */
+    TOK_TYPE,    /* type 别名/参数化类型声明（ADR-0028） */
+    TOK_TRAIT,   /* trait 声明（ADR-0035，显式分配器 v1 第一刀） */
+    TOK_DYNAMIC, /* dynamic(Trait) 动态 trait 对象（ADR-0077 / CM-15） */
     TOK_NEW,
     TOK_DELETE,
     TOK_ASM,      /* 内联汇编: asm { ... } */

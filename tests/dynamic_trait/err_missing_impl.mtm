@@ -1,0 +1,14 @@
+trait Writer {
+    function write_byte(b: u8): i32;
+}
+
+struct Broken {
+    x: i32;
+}
+
+function main(): i32 {
+    let b: Broken;
+    b.x = 0;
+    let w: dynamic(Writer) = as_dynamic(Writer, address(b));
+    return 0;
+}

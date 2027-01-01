@@ -1,0 +1,9 @@
+trait Marker {
+}
+
+function bad_marker(m: dynamic(Marker)): void {
+}
+
+function main(): i32 {
+    return 0;
+}

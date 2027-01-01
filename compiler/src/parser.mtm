@@ -1021,6 +1021,28 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
             }
             return;
         }
+        if (tokens::buf_eq_lit(p.src, toff, tlen, "dynamic") && cur_kind(p) == tokens::TK_LPAREN()) {
+            let _ = advance(p);
+            let dt_tok: i32 = expect_kind(p, tokens::TK_IDENT(), "expected trait name in dynamic(...)");
+            while (cur_kind(p) == tokens::TK_SCOPE() || cur_kind(p) == tokens::TK_DOT()) {
+                let is_dot: i32 = cur_kind(p) == tokens::TK_DOT();
+                let qln: i32 = cur_line(p);
+                let qcl: i32 = cur_col(p);
+                let _ = advance(p);
+                if (cur_kind(p) == tokens::TK_IDENT()) {
+                    dt_tok = advance(p);
+                    if (is_dot != 0) {
+                        diag::diag_error(qln, qcl, "'a.Point' uses deprecated '.' for module alias; use 'a::Point' instead (ADR-0017)");
+                    }
+                }
+            }
+            let _ = expect_kind(p, tokens::TK_RPAREN(), "expected ')' after trait name in dynamic(...)");
+            if (np != null) {
+                np.is_dyn_trait = 1;
+                np.type_tok = dt_tok;
+            }
+            return;
+        }
         if (tokens::buf_eq_lit(p.src, toff, tlen, "pointer") && cur_kind(p) == tokens::TK_LPAREN()) {
             let _ = advance(p);
             if (np != null) { np.ptr_depth = np.ptr_depth + 1; }

@@ -123,11 +123,14 @@ int type_fn_sig(VarType type);
 /* 名义聚合类型（ADR-0057 S3）：struct/enum 身份随 TypeId 携带，不再旁路字符串。 */
 VarType type_make_struct(const char *name);
 VarType type_make_enum(const char *name);
+VarType type_make_dyn_trait(const char *name);
 int type_is_struct(VarType type);
 int type_is_enum(VarType type);
+int type_is_dyn_trait(VarType type);
 int type_is_aggregate(VarType type);
 const char *type_struct_name(VarType type);
 const char *type_enum_name(VarType type);
+const char *type_dyn_trait_name(VarType type);
 const char *type_aggregate_name(VarType type);
 /* 沿 const / pointer / ref / mut ref / pointer(immut) 链下钻，返回首个聚合名义名。 */
 const char *type_agg_name_deep(VarType type);
