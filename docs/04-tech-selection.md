@@ -1,7 +1,7 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.20
+version: 0.21
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -1657,5 +1657,159 @@ function bad_missing(): void {
 function known_bug_embedded_nul(): usize {
     let s: str = "a\u0000bc";
     return s.len;
+}
+```
+
+### 9.10 无后缀整数字面量上下文化推导、禁止隐式默认匹配与名义 `CStr` / `c"..."` 字面量（CM-21 / ADR-0079）
+
+#### 1. 背景与问题
+
+在 `atalanta` 内核与用户态实战中，暴露出两类直接影响代码可读性、安全性与 FFI 互操作的痛点：
+
+1. **无后缀整数字面量缺少上下文推导，被迫满屏强转**：
+   - C11 前端（`src/ir/irgen.c:1676-1687`）目前仅识别 `i128`/`u128` 后缀，其余无后缀整数字面量一律按数值大小固定判为 `TYPE_I32` 或 `TYPE_I64`。
+   - 由于 Matum 严格禁止不同整数类型间的隐式窄化/宽化转换，`atalanta/kernel/heap.mtm` 等底层代码几乎每一行都充斥着 `cast(u64, ...)` / `cast(u32, ...)`：
+     ```matum
+     g_heap_base = cast(u64, 0x20000000);
+     g_heap_cap = g_heap_base + cast(u64, 0x200000);
+     g_heap_free_head = cast(u64, 0);
+     if ((dereference(cast(pointer(u64), block)) & cast(u64, 1)) == cast(u64, 0)) { return 1; }
+     if (dereference(cast(pointer(u32), block + cast(u64, 8))) == cast(u32, 0x48454150)) { return 1; }
+     ```
+   - 噪音过大不仅降低可读性，还会掩盖真正危险的跨宽度强转。
+
+2. **隐式默认推断与重载默认匹配违背「明确、零猜测」设计原则**：
+   - 讨论中同时暴露出一个历史漏检：C11（`src/parser.c:2537-2545`）早已禁止普通变量声明省略 `: Type`（仅允许 `let _ = expr;` 丢弃与 `let (a, b) = expr;` 元组解构），但 L2（`compiler/src/parser.mtm:1726-1736`）漏掉了变量名必须为 `"_"` 的校验，意外放行了 `let x = 0x20000000;`（已登记并修复 **`BUG-164`**，`0fe0252`）。
+   - 若在重载函数同时存在 `foo(i32)` 与 `foo(u64)` 时，传 `foo(8)` 静默默认匹配 `foo(i32)`，同样属于“编译器替人猜类型”的隐患来源。
+
+3. **C/ABI 互操作字符串需要类型级契约（`atalanta/BUG-011`）**：
+   - 字符串在系统编程中有两种表示：
+     - **胖指针 / 切片 `{ptr, len}`**（Matum `String`/`str`、Rust `&str`）：取长度 O(1)、允许内嵌 `\0`，占 2 个槽位，不能直接按单个指针参数传给 C 函数。
+     - **NUL 结尾 C 字符串 `const char *` / `pointer(u8)`**：单指针，遇 `0x00` 结束，是 C 标准库、OS API 与内核 `sys_open` 的通用约定。
+   - `atalanta/BUG-011`（2026-12-25）曾记录把 `"..."` 直接传给 `extern function(path: pointer(u8), flags: i32, mode: i32)` 时被展开为 `{ptr, len}` 双槽导致参数右移错位；源码核查确认 C11 已在 `BUG-158`（`src/ir/irgen.c:3201-3210`）改为只传首地址单槽，L2（`compiler/src/codegen_x64.mtm:8251`）也是单指针 `rax` 且末尾自带 `\0`。
+   - 但单靠 `pointer(u8)` 仍无法在类型层面把“保证末尾有 `\0` 且中间无 `\0` 的 C 字符串”与普通字节指针严格区分。
+
+#### 2. 备选方案对比
+
+**整数常数表达**：
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **A（采纳）**：无后缀整数字面量**上下文化推导** + 编译期越界检查 + 重载歧义直接报错（无新后缀） | 消除 `atalanta` 绝大部分 `cast(u64, ...)`；不引入不直观的字面量后缀；保持“显式、零猜测”；无需改双前端词法器 | 极少数重载歧义调用点（如同时存在 `foo(i32)`/`foo(u64)`）需写 `cast(u64, 8)` | **采纳** |
+| **B（否决）**：同时引入整数后缀（`8u64`、`0x1F7u16`、`1usize`、`0b10101010u8`、`0o755u32`、`-1i16`） | 无上下文或重载歧义时可直接在数字后钉死类型 | 语法不直观、增加双前端词法器与测试面；且普通 `let x = ...;` 已被禁止，收益有限 | 否决 |
+| **C（否决）**：允许变量间的隐式整数转换（C 式算术提升） | 强转最少 | 破坏 Matum 显式强转安全防线，极易静默引入截断与符号扩展 Bug | 否决 |
+| **D（否决）**：重载歧义时静默默认选 `i32` | 少写少数 `cast` | 违背“禁止隐式默认匹配/零猜测”的设计原则，容易静默调错重载 | 否决 |
+
+**`extern` C 字符串互操作**：
+
+| 方案 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| **A（采纳）**：名义类型 **`CStr`**（8 字节单指针）+ **`c"..."` 字面量**（编译期禁内嵌 `\0`、末尾自动补 `\0`） | 一眼区分 C 字符串与胖指针 `str`/`String`；编译期拦住内嵌 `\0`；零堆、单 ABI 槽、freestanding 直接可用 | 需双前端词法/类型/代码生成同步新增 `CStr` 与 `c"..."` | **采纳** |
+| **B（否决）**：仅冻结 `pointer(u8)` 单槽契约，不加 `CStr` | 零新类型 | 无法在类型层面区分 NUL 结尾 C 字符串与普通字节指针，也无法编译期拒绝内嵌 `\0` | 否决 |
+| **C（否决）**：用 `CStr::from("...")` 替代 `c"..."` 字面量 | 无词法器改动 | 静态字面量写法冗余、像运行期调用；且容易让人误以为任意动态 `str`（可能含 `\0` 或无结尾 `\0`）都能零成本安全转为 `CStr` | 否决 |
+
+#### 3. 结论与取舍理由
+
+1. **Q1 定案（纯上下文化推导，不加整数后缀）**：
+   - 在 7 类类型导向位置（变量/全局/常量初始化、赋值与解引用写右值、`return` 表达式、唯一匹配的调用实参、结构体字段与数组元素初始化、二元运算、一元 `-`/`~`），无后缀整数字面量直接采纳唯一的目标整数类型 `T`，并在编译期校验是否落在 `[min(T), max(T)]`。
+   - **明确禁止三类隐式行为**：
+     1. 普通 `let` 必须显式写 `: Type`（仅 `let _ = expr;` 与 `let (a, b) = expr;` 例外；`BUG-164` 已收紧 L2）；
+     2. 重载函数同时匹配多个整数重载时**禁止静默默认选 `i32`**，必须编译报错并要求显式 `cast(T, lit)` 消歧；
+     3. 变量与变量之间仍禁止隐式整数转换。
+   - **为何不加后缀**：用户拍板 `8u64` / `0x1F7u16` 等后缀表示法不直观；在禁用无类型 `let` 后，绝大多数常数都能由上下文唯一确定，仅在极少数歧义处使用统一且显式的 `cast(T, lit)` 即可。
+2. **Q2 定案（名义 `CStr` + `c"..."` 字面量）**：
+   - `CStr` 为 8 字节单指针名义类型（`size_of == 8`, `align_of == 8`），ABI 严格占 1 个槽位。
+   - `c"..."` 字面量类型为 `CStr`，在只读数据段末尾自动补 `0x00`，**编译期直接拒绝内嵌 `\0`/`\u0000`**。
+   - 保留已有 `BUG-158`（`"..."`/`str`/`String` 传给 `pointer(T)` 单槽首地址）作为存量过渡兼容；动态/运行期字节缓冲后续如有需求再补 `unsafe CStr::from_ptr(pointer(u8))` 或 `Result` 校验的 `CStr::from_bytes_with_nul`。
+   - **为何选 `c"..."` 而非 `CStr::from(...)`**：前者是零开销、编译期可证明无内嵌 `\0` 且带结尾 `\0` 的独立字面量形态；后者模糊了编译期常量与运行期检查/分配的边界。
+
+#### 4. 完整的正 / 反代码示例
+
+**正例：上下文化整数字面量 + `c"..."` 字面量调用 `extern` API**：
+
+```matum
+extern function sys_open(path: CStr, flags: i32, mode: i32): i64;
+
+function init_heap(block: u64): i32 {
+    // 无后缀字面量由显式类型与操作数上下文唯一确定为 u64，告别满屏 cast(u64, ...)
+    let base: u64 = 0x20000000;
+    let cap: u64 = base + 0x200000;
+    let flags: u64 = 0;
+
+    if ((flags & 1) == 0 && base < cap) {
+        // c"..." 字面量类型为 CStr（8 字节单指针，末尾自带 '\0'，零堆，不挤歪后续参数）
+        let path: CStr = c"/HELLO.TXT";
+        let fd: i64 = sys_open(path, 2, 0);
+        if (fd >= 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+```
+
+**对照示例：被否决的整数后缀写法 vs 本项目采用写法**：
+
+```matum
+// 被否决（ADR-0079 Option B）：不直观的后缀表示法
+// let a: u64 = 0x20000000u64;
+// let b: u32 = 0x48454150u32;
+// let c: u16 = 0x1F7u16;
+// let d: u8  = 0b10101010u8;
+// let e: u32 = 0o755u32;
+// let f: i16 = -1i16;
+// let g: usize = 4096usize;
+// let n: u64 = 1u64 << 40;
+
+// 采用写法：上下文化推导 + 显式 cast 消歧
+let a: u64 = 0x20000000;
+let b: u32 = 0x48454150;
+let c: u16 = 0x1F7;
+let d: u8 = 0b10101010;
+let e: u32 = 0o755;
+let f: i16 = -1;
+let g: usize = 4096;
+let n: u64 = cast(u64, 1) << 40;
+```
+
+**对照示例：`c"..."` vs 被否决的 `CStr::from("...")`**：
+
+```matum
+extern function sys_open(path: CStr, flags: i32, mode: i32): i64;
+
+// 采用写法：编译期检查无内嵌 \0、零开销、语义一目了然
+let fd: i64 = sys_open(c"/HELLO.TXT", 2, 0);
+
+// 被否决（ADR-0079 Option E）：像运行期函数调用，模糊了静态常量与动态 str 的边界
+// let fd2: i64 = sys_open(CStr::from("/HELLO.TXT"), 2, 0);
+```
+
+**反例：必须编译报错的写法**：
+
+```matum
+function foo(x: i32): i32 { return x; }
+function foo(x: u64): i32 { return 1; }
+
+function bad_examples(): i32 {
+    // 1. 禁止普通变量声明省略类型（C11 早已报错，L2 已由 BUG-164 / 0fe0252 收紧）
+    let x = 0x20000000;           // error: expected :
+
+    // 2. 编译期越界检查
+    let a: u8 = 256;              // error: integer literal out of range for 'u8'
+    let b: u8 = -1;               // error: integer literal out of range for 'u8'
+    let c: i8 = 128;              // error: integer literal out of range for 'i8'
+
+    // 3. c"..." 编译期禁止内嵌 NUL 字节
+    let d: CStr = c"a\u0000b";    // error: c-string literal cannot contain embedded NUL byte
+
+    // 4. 重载函数禁止静默默认匹配 i32，必须显式 cast 消歧
+    let r: i32 = foo(8);          // error: ambiguous call to overloaded function 'foo' for integer literal; specify explicit type with cast(...)
+    let ok1: i32 = foo(cast(u64, 8)); // OK
+    let ok2: i32 = foo(cast(i32, 8)); // OK
+
+    // 5. 变量间依然禁止隐式整数转换
+    let n: i32 = 1;
+    let w: u64 = n;               // error: still requires explicit cast(u64, n)
+    return r;
 }
 ```
