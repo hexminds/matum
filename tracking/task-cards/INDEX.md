@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 361 张：Confirmed 20、Done 312、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 362 张：Confirmed 20、Done 312、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -354,6 +354,12 @@
 | --- | --- | --- | --- | --- |
 | TC-0015 | 内联汇编改用 tatum 语法子集（T-14） | L2 | 2026-11-17T18:40:00+08:00 | [TC-0015-inline-asm-tatum.md](TC-0015-inline-asm-tatum.md) |
 | TC-0091 | 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码 | L1 | 2026-12-17 | [TC-0091-isr-native-iretq.md](TC-0091-isr-native-iretq.md) |
+
+### Draft（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0363 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging | L1 | 2027-01-01 | [TC-0363-cm10-s3-linux-gdb-source-line.md](TC-0363-cm10-s3-linux-gdb-source-line.md) |
 
 ### Abandoned（1）
 

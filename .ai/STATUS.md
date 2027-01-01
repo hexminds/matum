@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 361 (Confirmed 20, Done 312, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 362 (Confirmed 20, Done 312, Completed 2, Draft 1, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 300 (latest: [SESSION-20270101-24](sessions/SESSION-20270101-24.md))
 - **ADRs**: 81
 - **Open bugs**: 2 (BUG-173, BUG-174)
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0363](../tracking/task-cards/TC-0363-cm10-s3-linux-gdb-source-line.md) | Draft | L1 | 2027-01-01 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging |
 | [TC-0362](../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md) | Confirmed | L2 | 2027-01-01 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） |
 | [TC-0360](../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) | Confirmed | L2 | 2027-01-01T22:20:00+08:00 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） |
 | [TC-0359](../tracking/task-cards/TC-0359-interrupt-save-gp-regs.md) | Done | L2 | 2027-01-01T21:20:00+08:00 | Fix BUG-168: save/restore GP registers in x64 #[interrupt] functions on both frontends |
 | [TC-0358](../tracking/task-cards/TC-0358-bug163-str-len-nul.md) | Done | L2 | 2027-01-01T20:34:00+08:00 | Fix BUG-163: exact byte length for str literals in stage0 and 16-byte {ptr, len} str in self-hosted compiler |
-| [TC-0357](../tracking/task-cards/TC-0357-move-tracking-records-out-of-ai.md) | Done | L2 | 2027-01-01 | Move project tracking records out of .ai/ and docs/ into tracking/ |
 
 ## Recent 5 Sessions
 

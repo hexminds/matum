@@ -2375,9 +2375,9 @@
 - **发现时间**：2027-01-01T23:38:00+08:00
 - **位置**：`src/platform/linux/linux_asm.c:75`（`linux_assemble_link_many` 固定拼 `tatum-link -e _start -o <exe>`，未按 `g_debug_info` 追加 `-g`）；对照 `src/platform/macos/macos_asm.c:136-148` 同样未传（Mach-O 当前不支持 `--emit-symtab`）
 - **现象**：ubuntu 上 `build/release/matumc-stage0 -O0 -g -o dbg dbg.mtm` 与不带 `-g` 的产物逐字节相同（均 4756 B）。分步验证：`tatum --syntax=tatum -f elf64 -g dbg.asm -o dbg_g.o` 产出含 `.debug_abbrev/.debug_info/.debug_line/.debug_aranges/.rela.debug_*` 的 72600 B 对象；再执行平台层同款 `tatum-link -e _start -o exe dbg_g.o`（无 `-g`）仍得 4756 B，调试节被丢弃。`tatum-link --help` 显示 `-g, --emit-symtab` 为 opt-in（仅静态 ELF64/PE 输出支持），需显式传入才会合并 `.debug_*` 与 `.symtab/.strtab`。
-- **判定**：matum 代码缺陷。`ADR-0071` 决策 4 的「平台层向 tatum 转发 `-g`」只覆盖了汇编阶段（`linux_assemble_freestanding` 与 `linux_assemble_link_many` 的 `tatum` 调用），漏掉链接阶段的 `tatum-link`。既有 `tests/ir_ssa` 的 `-g` 用例只断言 `%line` 标记与程序退出码，未断言 ELF 节存在，故未暴露。
-- **状态**：Open（依赖 `BUG-174`：在 tatum 修复 `tatum-link -g` 的 ELF64 `.bss` 布局问题前，直接补 `-g` 会使所有含 `.data`/`.bss` 的宿主程序链接报 `LK011`；修复由 CM-10 Linux 验证卡承接）
-- **关联**：`ADR-0071`、`TC-0336`、`TC-0337`、`CM-10`、`BUG-174`
+- **判定**：matum 代码缺陷。`ADR-0071` 决策 4 的「平台层向 tatum 转发 `-g`」只覆盖了汇编阶段（`linux_assemble_freestanding` 与 `linux_assemble_link_many` 的 `tatum` 调用），漏掉链接阶段的 `tatum-link`。既有 `tests/ir_ssa` 的 `-g` 用例只断言 `%line` 标记与程序退出码，未断言 ELF 节存在，故未暴露。同类缺口（只登记、不在本卡修）：`src/platform/windows/win_masm.c` 的宿主 PE 链接批处理 `write_tatum_batch_many` 同样只在 `tatum` 汇编行带 `-g`，`tatum-link` 行无 `-g`；Windows 暂无 CodeView/PE 调试节验证手段，留作后续。
+- **状态**：Open（依赖 `BUG-174`：在 tatum 修复 `tatum-link -g` 的 ELF64 `.bss` 布局问题前，直接补 `-g` 会使所有含 `.data`/`.bss` 的宿主程序链接报 `LK011`；承接卡 `TC-0363` 已预建为 `Draft`）
+- **关联**：`ADR-0071`、`TC-0336`、`TC-0337`、`TC-0363`、`CM-10`、`BUG-174`
 
 ### BUG-174 外部 `tatum-link` ELF64：NOBITS `.bss` 的 `file_off` 对齐填充写入文件流，默认输出节头表错位且 `-g` 链接报 `LK011`
 - **发现时间**：2027-01-01T23:38:00+08:00
