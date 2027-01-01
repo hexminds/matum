@@ -1,10 +1,10 @@
 ---
 title: matum Development Protocol (AI and Human Collaborator Entry Point)
 doc_id: AGENTS
-version: 0.29
+version: 0.30
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -73,6 +73,7 @@ Corresponds to `docs/process/definition-of-ready.md`. L0/L1 may be trimmed; L2/L
 - Do not change scope. If the user asks for A, implementing B is wrong even if B is better—put B in suggestions.
 - If a requirement conflicts with an invariant, the conflict itself is the conclusion: stop, state "this requirement breaks I-xx," and let the user decide.
 - **No backwards-compatibility guarantee before 1.0**: Prior to 1.0, the project is in active development and does not preserve historical compatibility or transitional feature parity.
+- **Tech selection decisions**: background + examples + >=2 options' pros/cons (table), wait for user decision; record discussion, choice & rationale in `docs/technology-selection.md` + ADR.
 
 ---
 
