@@ -331,7 +331,7 @@ if __name__ == "__main__":
         tmp_src.write_bytes(ra_src.read_bytes())
         exe = Path(tmpdir) / ("ra_test.exe" if os.name == "nt" else "ra_test")
         asm_path = Path(tmpdir) / f"{ra_src.stem}.asm"
-        c_asm = subprocess.run([comp, "--ssa-regalloc-codegen", "-S", str(tmp_src)],
+        c_asm = subprocess.run([comp, "--ssa-regalloc-codegen", "-S", "-c", str(asm_path), str(tmp_src)],
                                capture_output=True, text=True)
         c_exe = subprocess.run([comp, "--ssa-regalloc-codegen", "-o", str(exe), str(tmp_src)],
                                capture_output=True, text=True)
@@ -369,7 +369,7 @@ if __name__ == "__main__":
         tmp_src.write_bytes(raf_src.read_bytes())
         exe = Path(tmpdir) / ("raf_test.exe" if os.name == "nt" else "raf_test")
         asm_path = Path(tmpdir) / f"{raf_src.stem}.asm"
-        c_asm = subprocess.run([comp, "--ssa-regalloc-codegen", "-S", str(tmp_src)],
+        c_asm = subprocess.run([comp, "--ssa-regalloc-codegen", "-S", "-c", str(asm_path), str(tmp_src)],
                                capture_output=True, text=True)
         c_exe = subprocess.run([comp, "--ssa-regalloc-codegen", "-o", str(exe), str(tmp_src)],
                                capture_output=True, text=True)
@@ -387,10 +387,18 @@ if __name__ == "__main__":
             in_fn = False
             for line in asm_text.splitlines():
                 s = line.strip()
-                if s.startswith("matum_fn_flt_neg_and_cmp PROC") or s == "matum_fn_flt_neg_and_cmp:":
+                if (
+                    s.startswith("matum_fn_flt_neg_and_cmp PROC")
+                    or s == "matum_fn_flt_neg_and_cmp:"
+                    or s == "flt_neg_and_cmp:"
+                ):
                     in_fn = True
                     continue
-                if in_fn and (s.endswith("ENDP") or s.startswith("matum_fn_")):
+                if in_fn and (
+                    s.endswith("ENDP")
+                    or s.startswith("matum_fn_")
+                    or (s.endswith(":") and not s.startswith(".") and not s.startswith("_L") and not s.startswith("L"))
+                ):
                     break
                 if in_fn and s and not s.startswith(";") and not s.startswith("#") and not s.endswith(":"):
                     fn_instrs += 1
@@ -478,14 +486,19 @@ if __name__ == "__main__":
             t1b = asm_o1b.read_bytes()
             t1 = t1a.decode("utf-8", errors="replace")
             def _fn_instr_count(asm_text: str, fn_name: str) -> int:
+                bare = fn_name[len("matum_fn_"):] if fn_name.startswith("matum_fn_") else fn_name
                 cnt = 0
                 in_fn = False
                 for line in asm_text.splitlines():
                     s = line.strip()
-                    if s.startswith(f"{fn_name} PROC") or s == f"{fn_name}:":
+                    if s.startswith(f"{fn_name} PROC") or s == f"{fn_name}:" or s == f"{bare}:":
                         in_fn = True
                         continue
-                    if in_fn and (s.endswith("ENDP") or s.startswith("matum_fn_")):
+                    if in_fn and (
+                        s.endswith("ENDP")
+                        or s.startswith("matum_fn_")
+                        or (s.endswith(":") and not s.startswith(".") and not s.startswith("_L") and not s.startswith("L"))
+                    ):
                         break
                     if in_fn and s and not s.startswith(";") and not s.startswith("#") and not s.endswith(":"):
                         cnt += 1
@@ -550,8 +563,9 @@ if __name__ == "__main__":
             o1e_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
         else:
             r = subprocess.run([str(exe)], capture_output=True, text=True)
-            if r.returncode != 1113:
-                o1e_err = f"run rc={r.returncode} (expected 1113)"
+            exp_rc = 1113 if os.name == "nt" else (1113 & 0xFF)
+            if r.returncode != exp_rc:
+                o1e_err = f"run rc={r.returncode} (expected {exp_rc})"
             else:
                 o1e_ok = True
     res["Total"] = res.get("Total", 0) + 1
@@ -583,8 +597,10 @@ if __name__ == "__main__":
             o1m_err = f"compile rc0={c0.returncode} rc1={c1.returncode}: {(c1.stderr or c0.stderr).strip()[:200]}"
         else:
             r1 = subprocess.run([str(exe1)], capture_output=True, text=True)
-            a0 = (d0 / "app.asm").read_text(encoding="utf-8") if (d0 / "app.asm").is_file() else ""
-            a1 = (d1 / "app.asm").read_text(encoding="utf-8") if (d1 / "app.asm").is_file() else ""
+            p0 = d0 / "app.asm" if (d0 / "app.asm").is_file() else d0 / "app.s"
+            p1 = d1 / "app.asm" if (d1 / "app.asm").is_file() else d1 / "app.s"
+            a0 = p0.read_text(encoding="utf-8") if p0.is_file() else ""
+            a1 = p1.read_text(encoding="utf-8") if p1.is_file() else ""
             if r1.returncode != 0 or r1.stdout.strip() != "42":
                 o1m_err = f"run rc={r1.returncode} out={r1.stdout!r} (expected '42')"
             elif not a0 or not a1 or a0 == a1:
@@ -621,8 +637,9 @@ if __name__ == "__main__":
             o1nl_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
         else:
             r = subprocess.run([str(exe)], capture_output=True, text=True)
-            if r.returncode != 1110:
-                o1nl_err = f"run rc={r.returncode} (expected 1110)"
+            exp_rc = 1110 if os.name == "nt" else (1110 & 0xFF)
+            if r.returncode != exp_rc:
+                o1nl_err = f"run rc={r.returncode} (expected {exp_rc})"
             else:
                 o1nl_ok = True
     res["Total"] = res.get("Total", 0) + 1
@@ -666,8 +683,9 @@ if __name__ == "__main__":
             o1wl_err = f"compile rc={c_exe.returncode}: {(c_exe.stderr or c_exe.stdout).strip()[:200]}"
         else:
             r = subprocess.run([str(exe)], capture_output=True, text=True)
-            if r.returncode != 460:
-                o1wl_err = f"run rc={r.returncode} (expected 460)"
+            exp_rc = 460 if os.name == "nt" else (460 & 0xFF)
+            if r.returncode != exp_rc:
+                o1wl_err = f"run rc={r.returncode} (expected {exp_rc})"
             else:
                 o1wl_ok = True
     res["Total"] = res.get("Total", 0) + 1
@@ -708,7 +726,9 @@ if __name__ == "__main__":
             o1iw_err = f"compile rc={c_asm.returncode}/{c_exe.returncode}: {(c_exe.stderr or c_asm.stderr).strip()[:200]}"
         else:
             asm_txt = asm_path.read_text(encoding="utf-8", errors="replace")
-            m = re.search(r"matum_fn_remap_idx\b[\s\S]*?ENDP", asm_txt)
+            m = re.search(r"matum_fn_remap_idx\b[\s\S]*?ENDP", asm_txt) or re.search(
+                r"(?m)^remap_idx:\n(?:(?!^(?:section\b|[A-Za-z_][A-Za-z0-9_]*:)).*\n?)*", asm_txt
+            )
             r = subprocess.run([str(exe)], capture_output=True, text=True)
             if not m or "movsxd rax, eax" not in m.group(0):
                 o1iw_err = "missing movsxd rax, eax normalization in remap_idx under -O1"
@@ -835,13 +855,17 @@ if __name__ == "__main__":
         else:
             asm_txt = asm_path.read_text(encoding="utf-8", errors="replace")
             r = subprocess.run([str(exe)], capture_output=True, text=True)
-            m_mul = re.search(r"matum_fn_mul_pow2\b[\s\S]*?ENDP", asm_txt)
-            m_sdiv = re.search(r"matum_fn_sdiv_pow2\b[\s\S]*?ENDP", asm_txt)
-            m_udiv = re.search(r"matum_fn_udiv_pow2\b[\s\S]*?ENDP", asm_txt)
-            m_umod = re.search(r"matum_fn_umod_pow2\b[\s\S]*?ENDP", asm_txt)
-            m_shl = re.search(r"matum_fn_shl_const\b[\s\S]*?ENDP", asm_txt)
-            m_zero = re.search(r"matum_fn_is_zero\b[\s\S]*?ENDP", asm_txt)
-            m_copy = re.search(r"matum_fn_copy_big\b[\s\S]*?ENDP", asm_txt)
+            def _fn_block(name: str):
+                return re.search(rf"matum_fn_{name}\b[\s\S]*?ENDP", asm_txt) or re.search(
+                    rf"(?m)^{name}:\n(?:(?!^(?:section\b|[A-Za-z_][A-Za-z0-9_]*:)).*\n?)*", asm_txt
+                )
+            m_mul = _fn_block("mul_pow2")
+            m_sdiv = _fn_block("sdiv_pow2")
+            m_udiv = _fn_block("udiv_pow2")
+            m_umod = _fn_block("umod_pow2")
+            m_shl = _fn_block("shl_const")
+            m_zero = _fn_block("is_zero")
+            m_copy = _fn_block("copy_big")
             if r.returncode != 42:
                 cm09b_err = f"run rc={r.returncode} (expected 42)"
             elif not m_mul or "shl rax, 3" not in m_mul.group(0) or "imul" in m_mul.group(0):

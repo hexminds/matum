@@ -134,7 +134,7 @@ if __name__ == "__main__":
         shutil.copy2(fs_src, tmp_src)
         out_asm = Path(td) / (fs_src.stem + ".asm")
         c = subprocess.run(
-            [comp, "--target=x64-freestanding", str(tmp_src), "-S"],
+            [comp, "--target=x64-freestanding", str(tmp_src), "-S", "-c", str(out_asm)],
             capture_output=True,
             text=True,
             timeout=30,
