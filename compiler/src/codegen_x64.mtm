@@ -3796,6 +3796,7 @@ let el_ext_offs: pointer(i32) = null;
 let el_ext_lens: pointer(i32) = null;
 let el_ext_sizes: pointer(i32) = null;
 let el_ext_count: i32 = 0;
+let el_ext_cap: i32 = 0;
 
 unsafe function cg_name_eq(cg: pointer(codegen_ctx::CodegenCtx), aoff: i32, alen: i32, boff: i32, blen: i32): i32 {
     if (alen != blen) { return 0; }
@@ -3822,13 +3823,26 @@ unsafe function add_extern_let_ref(cg: pointer(codegen_ctx::CodegenCtx), noff: i
         }
         i = i + 1;
     }
-    if (el_ext_count < 256) {
-        let idx: i32 = el_ext_count;
-        dereference(el_ext_offs + idx) = noff;
-        dereference(el_ext_lens + idx) = nlen;
-        dereference(el_ext_sizes + idx) = sz;
-        el_ext_count = idx + 1;
+    if (el_ext_count + 1 > el_ext_cap) {
+        let nc: i32 = el_ext_cap * 2;
+        if (nc < 256) { nc = 256; }
+        let nb: i32 = nc * 4;
+        let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), el_ext_offs), cast(usize, nb)));
+        if (p1 == null) { diag::diag_error(0, 0, "out of memory growing extern let table"); return; }
+        el_ext_offs = p1;
+        let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), el_ext_lens), cast(usize, nb)));
+        if (p2 == null) { diag::diag_error(0, 0, "out of memory growing extern let table"); return; }
+        el_ext_lens = p2;
+        let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), el_ext_sizes), cast(usize, nb)));
+        if (p3 == null) { diag::diag_error(0, 0, "out of memory growing extern let table"); return; }
+        el_ext_sizes = p3;
+        el_ext_cap = nc;
     }
+    let idx: i32 = el_ext_count;
+    dereference(el_ext_offs + idx) = noff;
+    dereference(el_ext_lens + idx) = nlen;
+    dereference(el_ext_sizes + idx) = sz;
+    el_ext_count = idx + 1;
 }
 
 /* mode: 0 = 取址，1 = 读值，2 = 写值 */
@@ -6341,7 +6355,7 @@ unsafe function add_ext_data_unique_mod(cg: pointer(codegen_ctx::CodegenCtx), of
         }
         i = i + 1;
     }
-    if (cg.ext_data_count < 256) {
+    if (codegen_ctx::ctx_cg_ensure_ext_data_cap(cg, 1) == 0) {
         dereference(cg.ext_data_offs + cg.ext_data_count) = off;
         dereference(cg.ext_data_lens + cg.ext_data_count) = len;
         dereference(cg.ext_data_mods + cg.ext_data_count) = mod_idx;
@@ -11514,7 +11528,7 @@ unsafe function add_extern_unique_mod(cg: pointer(codegen_ctx::CodegenCtx), off:
         }
         i = i + 1;
     }
-    if (cg.ext_count < 512) {
+    if (codegen_ctx::ctx_cg_ensure_ext_cap(cg, 1) == 0) {
         dereference(cg.ext_offs + cg.ext_count) = off;
         dereference(cg.ext_lens + cg.ext_count) = len;
         dereference(cg.ext_mods + cg.ext_count) = mod_idx;
@@ -11735,18 +11749,21 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         el_ext_offs = cast(pointer(i32), malloc(256 * 4));
         el_ext_lens = cast(pointer(i32), malloc(256 * 4));
         el_ext_sizes = cast(pointer(i32), malloc(256 * 4));
+        el_ext_cap = 256;
     }
     el_ext_count = 0;
     el_alias_count = 0;
 
-    cg.ext_offs = cast(pointer(i32), malloc(512 * 4));
-    cg.ext_lens = cast(pointer(i32), malloc(512 * 4));
-    cg.ext_mods = cast(pointer(i32), malloc(512 * 4));
+    cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_lens = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_mods = cast(pointer(i32), malloc(256 * 4));
     cg.ext_count = 0;
+    cg.ext_cap = 256;
     cg.ext_data_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_lens = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_mods = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_count = 0;
+    cg.ext_data_cap = 256;
     cg.ext_decl_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_lens = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_abis = cast(pointer(i32), malloc(256 * 4));
@@ -11756,6 +11773,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     cg.ext_decl_ret_elem_size = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_is_extern = cast(pointer(i32), malloc(256 * 4));
     cg.ext_decl_count = 0;
+    cg.ext_decl_cap = 256;
     cg.pub_glob_offs = cast(pointer(i32), malloc(8192 * 4));
     cg.pub_glob_lens = cast(pointer(i32), malloc(8192 * 4));
     cg.pub_glob_count = 0;
@@ -12043,7 +12061,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
                 }
             }
         } elseif (cp.kind == ast::AST_EXTERN_DECL()) {
-            if (cg.ext_decl_count < 256) {
+            if (codegen_ctx::ctx_cg_ensure_ext_decl_cap(address(cg), 1) == 0) {
                 let edi2: i32 = cg.ext_decl_count;
                 dereference(cg.ext_decl_offs + edi2) = tok_off(address(cg), cp.tok_idx);
                 dereference(cg.ext_decl_lens + edi2) = tok_len(address(cg), cp.tok_idx);

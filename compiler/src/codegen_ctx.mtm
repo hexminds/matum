@@ -351,15 +351,17 @@ public struct CodegenCtx {
     ct_arr_count: i32;
     ct_arr_cap: i32;
     glob_count: i32;
-    // Externs (up to 256)
+    // Externs (dynamically grown)
     ext_offs: pointer(i32);
     ext_lens: pointer(i32);
     ext_mods: pointer(i32);
     ext_count: i32;
+    ext_cap: i32;
     ext_data_offs: pointer(i32);
     ext_data_lens: pointer(i32);
     ext_data_mods: pointer(i32);
     ext_data_count: i32;
+    ext_data_cap: i32;
     /* ADR-0053 / TC-0179：本单元顶层 extern "<abi>" 声明的调用约定（按名字查）。 */
     ext_decl_offs: pointer(i32);
     ext_decl_lens: pointer(i32);
@@ -370,6 +372,7 @@ public struct CodegenCtx {
     ext_decl_ret_elem_size: pointer(i32);
     ext_decl_is_extern: pointer(i32);
     ext_decl_count: i32;
+    ext_decl_cap: i32;
     pub_glob_offs: pointer(i32);
     pub_glob_lens: pointer(i32);
     pub_glob_count: i32;
@@ -719,6 +722,79 @@ public unsafe function ctx_sr_ensure_exp_sym_cap(sr: pointer(StructReg), extra: 
     if (p2 == null) { diag::diag_error(0, 0, "out of memory growing export symbol table"); return -1; }
     sr.exp_sym_len = p2;
     sr.exp_sym_cap = nc;
+    return 0;
+}
+
+/* BUG-167 / TC-0356 / FR-27: cg.ext_* / cg.ext_data_* / cg.ext_decl_* dynamic doubling. */
+public unsafe function ctx_cg_ensure_ext_cap(cg: pointer(CodegenCtx), extra: i32): i32 {
+    if (cg.ext_count + extra <= cg.ext_cap) { return 0; }
+    let nc: i32 = cg.ext_cap * 2;
+    if (nc < 256) { nc = 256; }
+    while (nc < cg.ext_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_offs), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing extern symbol table"); return -1; }
+    cg.ext_offs = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_lens), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing extern symbol table"); return -1; }
+    cg.ext_lens = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_mods), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing extern symbol table"); return -1; }
+    cg.ext_mods = p3;
+    cg.ext_cap = nc;
+    return 0;
+}
+
+public unsafe function ctx_cg_ensure_ext_data_cap(cg: pointer(CodegenCtx), extra: i32): i32 {
+    if (cg.ext_data_count + extra <= cg.ext_data_cap) { return 0; }
+    let nc: i32 = cg.ext_data_cap * 2;
+    if (nc < 256) { nc = 256; }
+    while (nc < cg.ext_data_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_data_offs), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing extern data symbol table"); return -1; }
+    cg.ext_data_offs = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_data_lens), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing extern data symbol table"); return -1; }
+    cg.ext_data_lens = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_data_mods), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing extern data symbol table"); return -1; }
+    cg.ext_data_mods = p3;
+    cg.ext_data_cap = nc;
+    return 0;
+}
+
+public unsafe function ctx_cg_ensure_ext_decl_cap(cg: pointer(CodegenCtx), extra: i32): i32 {
+    if (cg.ext_decl_count + extra <= cg.ext_decl_cap) { return 0; }
+    let nc: i32 = cg.ext_decl_cap * 2;
+    if (nc < 256) { nc = 256; }
+    while (nc < cg.ext_decl_count + extra) { nc = nc * 2; }
+    let nb: i32 = nc * 4;
+    let p1: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_offs), cast(usize, nb)));
+    if (p1 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_offs = p1;
+    let p2: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_lens), cast(usize, nb)));
+    if (p2 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_lens = p2;
+    let p3: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_abis), cast(usize, nb)));
+    if (p3 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_abis = p3;
+    let p4: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_ret_type), cast(usize, nb)));
+    if (p4 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_ret_type = p4;
+    let p5: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_ret_sidx), cast(usize, nb)));
+    if (p5 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_ret_sidx = p5;
+    let p6: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_ret_ptr_depth), cast(usize, nb)));
+    if (p6 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_ret_ptr_depth = p6;
+    let p7: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_ret_elem_size), cast(usize, nb)));
+    if (p7 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_ret_elem_size = p7;
+    let p8: pointer(i32) = cast(pointer(i32), realloc(cast(pointer(byte), cg.ext_decl_is_extern), cast(usize, nb)));
+    if (p8 == null) { diag::diag_error(0, 0, "out of memory growing extern decl table"); return -1; }
+    cg.ext_decl_is_extern = p8;
+    cg.ext_decl_cap = nc;
     return 0;
 }
 

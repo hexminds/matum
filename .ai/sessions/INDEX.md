@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 295 份：当前 39 份，归档 256 份。
+> 收录 296 份：当前 40 份，归档 256 份。
 
-### 2027-01（19 份）
+### 2027-01（20 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-20` | Fix BUG-167: Dynamic `realloc` Growth for L2 `ext_*` Symbol Tables (TC-0356) | [SESSION-20270101-20.md](SESSION-20270101-20.md) |
 | 2027-01-01 | `SESSION-20270101-19` | Built-in `cstr` and `c"..."` Literals (CM-21 S2 / TC-0355) | [SESSION-20270101-19.md](SESSION-20270101-19.md) |
 | 2027-01-01 | `SESSION-20270101-18` | Unified Compiler Stage Naming (TC-0354 / ADR-0081) | [SESSION-20270101-18.md](SESSION-20270101-18.md) |
 | 2027-01-01 | `SESSION-20270101-17` | Retire L1 Single-File Bootstrap & Rename Bootstrap Artifacts (TC-0353 / ADR-0080) | [SESSION-20270101-17.md](SESSION-20270101-17.md) |

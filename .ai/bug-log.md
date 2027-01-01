@@ -2298,7 +2298,7 @@
 - **关联**：`ADR-0054`、`TC-0334`
 
 ### BUG-167 L2 `codegen_x64.mtm` `ext_*` 符号表固定上限 `256`/`512` 且满表时静默丢弃 `EXTERN`
-- **状态**：Open（2027-01-01T19:56:00+08:00；`TC-0355` 临时将 `cg.ext_count` 扩至 `512` 止血，待独立任务卡改为动态扩容）
+- **状态**：Fixed（工作区已修，待授权提交；2027-01-01T20:10:00+08:00，`TC-0356`）
 - **发现时间**：2027-01-01T19:52:00+08:00
 - **位置**：`compiler/src/codegen_x64.mtm:11517` / `11742-11744`（`cg.ext_count`、`cg.ext_offs/lens/mods`），同类固定 `256` 还有 `el_ext_count`（`3825`）、`cg.ext_data_count`（`6344`）、`cg.ext_decl_count`（`12046`）
 - **现象**：新增 `cty_CSTR` 后 `codegen_x64.mtm` 跨模块引用达到 `257` 个，满表时 `if (cg.ext_count < 256)` 静默丢弃 `cck_target8086_check_panic`，不报编译器诊断，直到 `tatum` 汇编阶段才报 `AS012: undefined symbol 'cck_target8086_check_panic'`。
