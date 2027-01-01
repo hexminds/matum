@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* checksum.h — ADR-0019 D3 源文件树规范化摘要（TC-0032）
  *
  * 纯本地计算：不获取依赖、不读写 matum.lock、不联网（ADR-0019 D5）。 */

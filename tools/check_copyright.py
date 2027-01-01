@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """Check repository LICENSE, NOTICE, and SPDX copyright headers (ADR-0078)."""
 
 from __future__ import annotations
@@ -80,19 +82,28 @@ def _check_header(path: Path, style: str) -> list[str]:
         return ["empty file (missing SPDX header)"]
 
     idx = 0
+    errors: list[str] = []
     if style == "hash" and lines[0].startswith("#!"):
-        idx = 1
+        if len(lines) > 1 and lines[1].strip() != "":
+            errors.append("missing blank line after shebang before copyright header")
+        idx = 2 if len(lines) > 1 and lines[1].strip() == "" else 1
 
     window = lines[idx : idx + 6]
     joined = "\n".join(window)
 
-    errors: list[str] = []
     if EXPECTED_SPDX not in joined:
         errors.append(f"missing '{EXPECTED_SPDX}'")
     if EXPECTED_HOLDER not in joined:
         errors.append(f"missing copyright holder '{EXPECTED_HOLDER}'")
     if "Beijing Hexminds" in joined:
         errors.append("contains deprecated 'Beijing Hexminds' attribution")
+
+    for i in range(idx, min(len(lines), idx + 6)):
+        if EXPECTED_SPDX in lines[i]:
+            end_i = i + 1 if (style == "c" and i + 1 < len(lines) and lines[i + 1].strip() == "*/") else i
+            if end_i + 1 < len(lines) and lines[end_i + 1].strip() != "":
+                errors.append("missing blank line after SPDX copyright header")
+            break
     return errors
 
 

@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* semver.c — ADR-0042 D1/D2 SemVer 比较器与版本范围表达式解析（TC-0136）
  * 接口见 src/semver.h。只做纯解析/匹配，不枚举候选、不求解、不碰文件系统。 */
 

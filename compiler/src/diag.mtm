@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 namespace compiler::diag;
 
 let g_error_count: i32 = 0;

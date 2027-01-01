@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """Cross-platform unified verification entry point for Matum (`python tools/verify.py`).
 
 Tiered verification aligned with the tri-repo governance baseline:

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // matum stdio 风格的标准输入输出库
 // 这个文件是平台无关的统一 API；真正的平台差异在
 //   stdio_win.mtm / stdio_linux.mtm

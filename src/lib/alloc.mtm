@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // src/lib/alloc.mtm — alloc 层标准库（ADR-0030 三层 stdlib / ADR-0034 显式分配器契约）
 // 提供 Result(T,E) 参数化别名、Allocator trait、纯用户态 Arena 参考实现，以及
 // 显式分配器容器 VecCore（init/push/deinit，操作函数显式携带分配器参数）。

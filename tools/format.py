@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """Matum C11 源码格式化与静态检查统一入口（对齐 tatum/tools/format.py）。
 
 格式化以仓库根 `.clang-format` 为唯一依据（style=file）。

@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* fetch.h — ADR-0020 D1/D2/D3/D4 依赖获取编排（TC-0034 / TC-0035 / TC-0036）
  *
  * 实现 `path:`（原地引用、不复制）、`registry:`（本地镜像 → 项目内

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """Matum 文档一致性门禁（ADR-0010）。
 
 只校验结构，不判断语义。规则：

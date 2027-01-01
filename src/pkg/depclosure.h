@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* depclosure.h — ADR-0043 D1–D8 依赖闭包展开与 --resolve 闭包化（TC-0138）
  *
  * 从根清单出发按声明序 BFS 逐层展开依赖闭包：依赖包有 matum.toml 时身份以清单为准并做

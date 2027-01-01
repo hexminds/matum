@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """把 docs/**/*.md（以及 AGENTS.md、README.md）渲染成静态 HTML 站点（ADR-0011）。
 
 Markdown 是唯一权威；本脚本只负责本地阅读，产物写入 docs/site/（不入库）。

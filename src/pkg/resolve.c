@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* resolve.c — ADR-0042 D3–D7 依赖版本求解器（TC-0137 / TC-0138）
  *
  * 本文件只做一件事：求解 registry: 依赖的选定版本——

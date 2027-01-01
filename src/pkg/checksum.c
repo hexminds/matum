@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* checksum.c — ADR-0019 D3 源文件树规范化摘要（TC-0032）
  *
  * 口径（ADR-0019 D3 原文）：

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // Kernel memory layer (see docs/design/memory.md):
 //   L2 byte operations:       memory_copy / memory_move / memory_set / memory_compare
 //   L3 borrowed views:        Slice / Str / CStr (plain data, non-owning)

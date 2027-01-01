@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* lockfile.c — ADR-0019 / TC-0030 `matum.lock` v1 解析 + ADR-0045 / ADR-0046 写入
  *
  * 校验格式：`version = 1`、`[[package]]` 四字段、键顺序、条目排序、source 三型、

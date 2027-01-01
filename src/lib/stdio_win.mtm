@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // Windows 平台后端
 // - 控制台输入/输出代码页切到 UTF-8
 // - stdout 设为二进制，换行由本文件显式输出 CRLF

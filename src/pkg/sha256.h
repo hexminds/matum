@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* sha256.h — FIPS 180-4 SHA-256（ADR-0019 C2：零第三方依赖，自写）
  *
  * 只服务源树摘要（TC-0032）；不用于任何安全敏感场景（签名/口令），

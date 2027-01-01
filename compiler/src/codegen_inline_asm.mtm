@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 namespace compiler::codegen_inline_asm;
 
 /* Inline assembly validation and rendering pass for x64 codegen (CM-11 / TC-0322). */

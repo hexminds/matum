@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """Matum 提示音（docs/process/notification-protocol.md）。
 
   done      上行二音 880 → 1174 Hz   任务完成

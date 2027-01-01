@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
+
 """Benchmark runner comparing Release C vs Release Matum for computing pi.
 
 Algorithm: Midpoint Riemann sum of 4 / (1 + x^2) on [0, 1] with N = 100,000,000.

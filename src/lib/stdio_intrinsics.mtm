@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // stdio 底层内建函数声明：控制台单字符/单字节读写与 String 长度/切片，
 // 以及 Windows 控制台代码页 API；由 stdio.mtm 的平台后端导入使用。
 namespace std::stdio_intrinsics;

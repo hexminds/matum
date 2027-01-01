@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // src/lib/alloc_heap.mtm — L1 heap allocation primitives (ADR-0030 alloc layer).
 // Split out of core.memory: the core layer must be free of heap allocation and
 // OS dependencies (FR-33 / ADR-0030 decision 1). Freestanding kernels use only

@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* manifest.c — ADR-0018 / TC-0029 受限 TOML 清单解析
  *
  * 只处理 [package] 段与最小字段集；词法仅认节标题、key = value、双引号字符串、

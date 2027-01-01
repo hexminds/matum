@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Hexminds Technology Co., Ltd.
  * SPDX-License-Identifier: Apache-2.0
  */
+
 /* 依赖闭包的有向边。新增边时检查目标是否已经可达来源。 */
 #ifndef MATUM_DEPGRAPH_H
 #define MATUM_DEPGRAPH_H

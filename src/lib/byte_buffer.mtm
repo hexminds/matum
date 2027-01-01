@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Hexminds Technology Co., Ltd.
 // SPDX-License-Identifier: Apache-2.0
+
 // Fixed-capacity byte buffer helpers.
 // The caller owns the byte array and tracks its current logical length.
 // Read returns -1 for an invalid index; write/append return 1 on success
