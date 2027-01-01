@@ -2390,3 +2390,34 @@
 - **判定**：外部依赖 `tatum` 代码缺陷（matum 不修改 tatum，红线 11）。已向 `tatum/.ai/inbox/` 发交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`（含复现、插桩证据、修复与回归建议，并提示 ubuntu `tatum/build/release/bin` 二进制过期——2026-12-27 构建自 `aeb7dd0b`，源码已是 `f8b47ca2`）。
 - **状态**：Open（tatum 处理中；`CM-10` Linux GDB 源码行验证被其阻塞）
 - **关联**：`ADR-0071`、`CM-10`、`BUG-173`、交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`
+
+### BUG-175 matumc Linux 宿主生成程序的 Win32 兼容垫片缺口：缺 `SetEnvironmentVariableA`，且 `FindFirstFileA`/`CreatePipe`/`CopyFileA`/`TerminateProcess`/`CreateProcessA` 探针行为不符
+- **状态**：Open（2027-01-02T00:05:00+08:00 登记；承接卡待开）
+- **发现时间**：2027-01-02T00:05:00+08:00
+- **位置**：`compiler/src/codegen_target.mtm` `is_linux_shim_sym`（符号清单未含 `SetEnvironmentVariableA`）与 `emit_linux_win64_shims`（既有 Linux 垫片行为）
+- **现象**：ubuntu 上以自举 `bootstrap/matumc` 运行 `python3 tools/test.py --compiler bootstrap/matumc --include-bootstrap -j 4`，`compiler_pkg` 套件 36/43，7 例失败：
+  - `compiler_pkg/shim_env_roundtrip`、`compiler_pkg/shim_last_error_clear_keeps_env`：链接失败 `tatum-link: error[LK005]: undefined symbol 'SetEnvironmentVariableA'`（垫片符号表与发射清单均无该 API，EXTERN 未被过滤也未定义）。
+  - `compiler_pkg/shim_find_file_enum`（exit=1）、`compiler_pkg/shim_pipe_handle_info`（exit=1）、`compiler_pkg/shim_copy_file`（exit=1，目标文件未生成）、`compiler_pkg/shim_terminate_process`（exit=3）、`compiler_pkg/shim_create_process_stdio`（exit=1）：编译/链接成功，运行结果与 `tests/compiler_pkg/test.py` 的 shim 探针契约不符。
+- **判定**：matumc Linux 目标的 Win32 兼容垫片实现缺口（`convert_masm_to_linux` 追加的 `emit_linux_win64_shims` 覆盖不全/行为未对齐）；C11 Linux 后端走自有垫片路径不受影响（stage0 `compiler_pkg` 43/43）。
+- **验证**：修复前 `bootstrap/matumc` 自举套件 888/902（14 失败 = tatum 侧 abi 4 + uefi 3 + 本条目 7）。
+- **关联**：`TC-0364`、`CM-03`、`TC-0362`、`ADR-0055`、`ADR-0052`
+
+### BUG-176 matumc Linux 宿主对显式非默认目标未设置方言标志，`--target=x64-freestanding`/`uefi` 仍发射 MASM 文本
+- **状态**：Fixed（`TC-0364`；2027-01-02T00:32:52+08:00 补录登记，修复随本轮授权提交入库）
+- **发现时间**：2027-01-02T00:05:00+08:00（`TC-0364` 自举套件首跑 32 例失败分类）
+- **位置**：`compiler/src/driver.mtm`（Linux 宿主分支仅在非显式默认目标路径调用 `codegen_x64::set_linux_x64(1)`；Darwin 宿主为无条件 `set_darwin_x64(1)`）
+- **现象**：ubuntu 上 `bootstrap/matumc` 自举套件 870/902 中 12 例失败（`extern_let` 6、`freestanding` 2、`l2_tmp_isolation` 1、`uefi` 3）：显式 `--target=x64-freestanding`/`uefi` 编译出的 `.s` 含 MASM 文本（`PUBLIC`、`EfiMain PROC`、`EXTERN sym:TYPE`），`tatum --syntax=tatum` 报 `AS156`/`AS121`。
+- **判定**：代码缺陷。x64 方言是宿主工具链属性（Linux 宿主只有 tatum/NASM 链），与目标是否显式指定无关，应镜像 Darwin 宿主的无条件设置。
+- **修复（`TC-0364`）**：`driver.mtm` Linux 宿主检测处无条件 `set_linux_x64(1)`（与 `backend_8086::set_host_linux(1)` 并列），并从默认目标分支移除（`g_target_linux = 1` 保留）；freestanding/库单元经 `is_lib` 仍抑制 Win32 垫片追加。
+- **验证**：修复后 ubuntu 自举套件 888/902（`extern_let` 23/23、`freestanding` 21/21、`l2_tmp_isolation` 8/8、`dynamic_trait` 11/11）；Windows `verify.py --bootstrap --force` VERIFY OK（stage0 1196/1196、self-hosted 927/927，固定点 `3CED1242...`）。
+- **关联**：`TC-0364`、`CM-03`、`ADR-0053`、`ADR-0072`、`BUG-175`
+
+### BUG-177 `codegen_x64.mtm` 动态 vtable 发射硬编码 MASM（`PUBLIC`/`QWORD`/`.const`），POSIX 目标产出非法汇编
+- **状态**：Fixed（`TC-0364`；2027-01-02T00:32:52+08:00 补录登记，修复随本轮授权提交入库）
+- **发现时间**：2027-01-02T00:05:00+08:00（`TC-0364` 自举套件首跑 32 例失败分类）
+- **位置**：`compiler/src/codegen_x64.mtm` `dyn_ensure_vtable` 与 vtable 段头发射（约 `:12584`）
+- **现象**：ubuntu 自举套件 `dynamic_trait` 3 例失败（`test_heterogeneous_array`、`test_supertrait_dispatch`、`test_value_receiver_thunk`）：POSIX 输出含 `PUBLIC name`、`    QWORD sym`、`    .const`，`tatum` 报 `AS165: got '.'`、`AS121: unsupported instruction 'QWORD'`；Darwin POSIX 路径同潜伏（本会话无 macOS 宿主未复验）。
+- **判定**：代码缺陷。动态 vtable 发射未走 `ADR-0072` S1 引入的 dialect-aware emitter helper（`emit_public_prefix`/`emit_data_int_prefix`），与静态数据的发射路径不一致。
+- **修复（`TC-0364`）**：`dyn_ensure_vtable` 改用 `emit_public_prefix(vb, is_pos)` 与 `emit_data_int_prefix(vb, 8, is_posix_target())`；vtable 段头 POSIX 发射 `section .rodata`，非 POSIX 保持 `.const` + `ALIGN 8` 字节不变。
+- **验证**：ubuntu `dynamic_trait` 11/11；Windows 全量 VERIFY OK（同 BUG-176）；非 POSIX 发射字节不变。
+- **关联**：`TC-0364`、`CM-03`、`ADR-0072`、`BUG-176`
