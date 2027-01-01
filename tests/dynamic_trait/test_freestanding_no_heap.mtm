@@ -1,0 +1,20 @@
+trait Sink {
+    function emit(x: i32): i32;
+}
+
+struct NullSink {
+    acc: i32;
+}
+
+function emit(s: pointer(NullSink), x: i32): i32 {
+    s.acc = s.acc + x;
+    return s.acc;
+}
+
+#[export_name("kernel_dyn_entry")]
+function kernel_dyn_entry(): i32 {
+    let ns: NullSink;
+    ns.acc = 1;
+    let s: dynamic(Sink) = as_dynamic(Sink, address(ns));
+    return s.emit(41);
+}

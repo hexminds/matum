@@ -471,6 +471,9 @@ public struct CodegenCtx {
     defer_loop_depth: i32;
     unsafe_depth: i32;
     prog_idx: i32;
+    dyn_vtbl_ab: pointer(asm_buf::AsmBuf);
+    dyn_thunk_ab: pointer(asm_buf::AsmBuf);
+    dyn_seen_ab: pointer(asm_buf::AsmBuf);
 }
 
 public unsafe function ctx_sr_intern(sr: pointer(StructReg), src: pointer(byte), off: i32, len: i32): i32 {

@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 348 (Confirmed 18, Done 301, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 287 (latest: [SESSION-20270101-11](sessions/SESSION-20270101-11.md))
+- **Task cards**: 349 (Confirmed 18, Done 302, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 288 (latest: [SESSION-20270101-12](sessions/SESSION-20270101-12.md))
 - **ADRs**: 78
 - **Open bugs**: 1 (BUG-163)
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0349](task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) | Done | L2 | 2027-01-01T15:45:00+08:00 | CM-15 S2：零堆 dynamic(Trait) 确定性 vtable 发射、值接收者 thunk 与间接调用降级（ADR-0077） |
 | [TC-0348](task-cards/TC-0348-apache2-license-and-spdx.md) | Done | L3 | 2027-01-01T04:08:00+08:00 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） |
 | [TC-0347](task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md) | Done | L2 | 2027-01-01T02:06:00+08:00 | CM-15 S1：零堆 dynamic(Trait) 动态 trait 对象语法解析、对象安全校验与一致性检查（ADR-0077） |
 | [TC-0346](task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) | Done | L2 | 2027-01-01T01:30:00+08:00 | CM-14 S2：硬件打包位域读/写降级、符号扩展与双前端端到端验证（ADR-0076） |
 | [TC-0345](task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md) | Done | L2 | 2027-01-01T01:18:00+08:00 | CM-14 S1：硬件打包位域语法解析、布局校验与双前端诊断（ADR-0076） |
-| [TC-0344](task-cards/TC-0344-cm13-s3-comptime-array-tables.md) | Done | L2 | 2027-01-01T01:05:00+08:00 | CM-13 S3：定长数组 comptime 常量表（let TABLE: T[N] = comptime { ... };，双前端同步） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-12](sessions/SESSION-20270101-12.md) | CM-15 S2（TC-0349）双前端零堆 `dynamic(Trait)` vtable 发射与方法派发收口 |
 | 2027-01-01 | [SESSION-20270101-11](sessions/SESSION-20270101-11.md) | CM-15 S1（TC-0347）双前端零堆 `dynamic(Trait)` 解析与校验收口 |
 | 2027-01-01 | [SESSION-20270101-10](sessions/SESSION-20270101-10.md) | 处理两份 inbox 交接单（Apache-2.0 / SPDX + tatum TinyCC Ubuntu 复验） |
 | 2027-01-01 | [SESSION-20270101-09](sessions/SESSION-20270101-09.md) | CM-15 起草 ADR-0077（零堆 `dyn(Trait)` 动态 trait 对象）并同步 CM-14 状态 |
 | 2027-01-01 | [SESSION-20270101-08](sessions/SESSION-20270101-08.md) | 修复 BUG-162（C11 `diag_error` 未累计错误计数导致退出码误为 `0`） |
-| 2027-01-01 | [SESSION-20270101-07](sessions/SESSION-20270101-07.md) | 修复 BUG-161（C11 `parse_struct_decl` 提前注册导致 `#[packed]` 位域误报） |

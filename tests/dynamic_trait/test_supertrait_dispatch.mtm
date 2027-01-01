@@ -1,0 +1,32 @@
+trait Reader {
+    function read_val(): i32;
+}
+
+trait ReadWrite: Reader {
+    function write_val(x: i32): i32;
+}
+
+struct MemReg {
+    val: i32;
+}
+
+function read_val(r: pointer(MemReg)): i32 {
+    return r.val;
+}
+
+function write_val(r: pointer(MemReg), x: i32): i32 {
+    r.val = x;
+    return r.val;
+}
+
+function roundtrip(dev: dynamic(ReadWrite), v: i32): i32 {
+    let _ = dev.write_val(v);
+    return dev.read_val();
+}
+
+function main(): i32 {
+    let reg: MemReg;
+    reg.val = 5;
+    let d: dynamic(ReadWrite) = as_dynamic(ReadWrite, address(reg));
+    return roundtrip(d, 17);
+}

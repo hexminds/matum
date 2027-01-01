@@ -1010,6 +1010,37 @@ static void ssa_lower_copy_program_meta(IrProgram *ir, const IrProgram *meta) {
         g->init_int_hi = mg->init_int_hi;
         g->init_float = mg->init_float ? safe_strdup(mg->init_float) : NULL;
         g->init_str = mg->init_str;
+        g->init_arr = NULL;
+        g->init_arr_len = mg->init_arr_len;
+        if (mg->init_arr && mg->init_arr_len > 0) {
+            size_t sz = (size_t)mg->init_arr_len * sizeof(long long);
+            g->init_arr = (long long *)malloc(sz);
+            if (g->init_arr)
+                memcpy(g->init_arr, mg->init_arr, sz);
+            else
+                g->init_arr_len = 0;
+        }
+        g->init_syms = NULL;
+        g->init_sym_count = mg->init_sym_count;
+        if (mg->init_syms && mg->init_sym_count > 0) {
+            g->init_syms = (IrSymInit *)calloc((size_t)mg->init_sym_count, sizeof(IrSymInit));
+            if (g->init_syms) {
+                for (int k = 0; k < mg->init_sym_count; k++) {
+                    g->init_syms[k].name =
+                        mg->init_syms[k].name ? safe_strdup(mg->init_syms[k].name) : NULL;
+                    g->init_syms[k].export_name = mg->init_syms[k].export_name
+                                                      ? safe_strdup(mg->init_syms[k].export_name)
+                                                      : NULL;
+                    g->init_syms[k].is_user = mg->init_syms[k].is_user;
+                    g->init_syms[k].overloaded = mg->init_syms[k].overloaded;
+                    g->init_syms[k].overload_index = mg->init_syms[k].overload_index;
+                    g->init_syms[k].is_plain_extern = mg->init_syms[k].is_plain_extern;
+                }
+            } else {
+                g->init_sym_count = 0;
+            }
+        }
+        g->is_rodata = mg->is_rodata;
         g->from_input = mg->from_input;
         g->is_external = mg->is_external;
         g->is_extern = mg->is_extern;

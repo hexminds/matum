@@ -1041,9 +1041,7 @@ unsafe function parse_type_into(p: pointer(Parser), np: pointer(ast::AstNode)): 
                 np.is_dyn_trait = 1;
                 np.type_tok = dt_tok;
             }
-            return;
-        }
-        if (tokens::buf_eq_lit(p.src, toff, tlen, "pointer") && cur_kind(p) == tokens::TK_LPAREN()) {
+        } elseif (tokens::buf_eq_lit(p.src, toff, tlen, "pointer") && cur_kind(p) == tokens::TK_LPAREN()) {
             let _ = advance(p);
             if (np != null) { np.ptr_depth = np.ptr_depth + 1; }
             /* ADR-0033：pointer(immut T) 只读原始指针。 */

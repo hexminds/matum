@@ -1006,11 +1006,13 @@ static void sysv_store_reg_to_chunk(CodeBuf *cb, const char *base, int offset, i
 static int sysv_param_is_aggregate(const IrParam *param) {
     return !param->is_array &&
            (is_string_type(param->type) || type_is_struct(param->type) ||
+            type_is_dyn_trait(param->type) ||
             (type_is_enum(param->type) && sysv_enum_has_payload(type_enum_name(param->type))));
 }
 
 static int sysv_return_is_direct(VarType type, const char *name, SysvValue *out) {
-    if (!type_is_struct(type) && !(type_is_enum(type) && sysv_enum_has_payload(name)))
+    if (!type_is_struct(type) && !type_is_dyn_trait(type) &&
+        !(type_is_enum(type) && sysv_enum_has_payload(name)))
         return 0;
     *out = sysv_describe_value(type, name, 1);
     return !out->memory;
@@ -2940,8 +2942,12 @@ static void layout_function(EmitCtx *cx, IrFunc *fn) {
  * ============================================================ */
 
 static int param_is_aggregate_value(const IrParam *p) {
+    if (p->is_array)
+        return 0;
+    if (type_is_dyn_trait(p->type))
+        return 1;
     const char *agg = type_aggregate_name(p->type);
-    if (!agg || !agg[0] || p->is_array)
+    if (!agg || !agg[0])
         return 0;
     if (type_is_struct(p->type))
         return !type_is_pointer(p->type);
@@ -3877,6 +3883,8 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         resolve_global_link_name(program, g->name, sym, sizeof(sym));
         g_be->emit_public(&cb, sym);
         int galign = slot_struct_align(g->type, type_aggregate_name(g->type), g->is_string);
+        if (g->init_kind == IR_INIT_SYMS && galign < 8)
+            galign = 8;
         if (galign > 1 && g_be->emit_data_align)
             g_be->emit_data_align(&cb, galign);
         buf_appendf(&cb, "%s:\n", sym);
@@ -3900,6 +3908,14 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
                 esz = 8;
             for (int k = 0; k < g->init_arr_len; k++)
                 g_be->emit_data_int(&cb, esz, g->init_arr[k]);
+        } else if (g->init_kind == IR_INIT_SYMS) {
+            for (int k = 0; k < g->init_sym_count; k++) {
+                const IrSymInit *si = &g->init_syms[k];
+                char fsym[192];
+                resolve_func_link_name(si->export_name, si->name, si->is_user, si->overloaded,
+                                       si->overload_index, si->is_plain_extern, fsym, sizeof(fsym));
+                g_be->emit_data_sym_qword(&cb, fsym);
+            }
         } else if (is_128bit_type(g->type)) {
             g_be->emit_data_int(&cb, 8, g->init_int);
             g_be->emit_data_int(&cb, 8, g->init_int_hi);

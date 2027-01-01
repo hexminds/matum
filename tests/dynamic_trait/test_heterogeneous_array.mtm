@@ -1,0 +1,47 @@
+trait Writer {
+    function write_byte(b: u8): i32;
+}
+
+struct SerialWriter {
+    port: u16;
+}
+
+struct VgaWriter {
+    cursor: u32;
+}
+
+function write_byte(w: pointer(SerialWriter), b: u8): i32 {
+    if (w.port == cast(u16, 1016)) {
+        return 1;
+    }
+    return 0;
+}
+
+function write_byte(w: pointer(VgaWriter), b: u8): i32 {
+    w.cursor = w.cursor + 1;
+    return 1;
+}
+
+function emit_ok(out: dynamic(Writer)): i32 {
+    return out.write_byte(cast(u8, 79)) + out.write_byte(cast(u8, 75));
+}
+
+function main(): i32 {
+    let s: SerialWriter;
+    s.port = cast(u16, 1016);
+    let v: VgaWriter;
+    v.cursor = cast(u32, 0);
+    let sinks: dynamic(Writer)[2];
+    sinks[0] = as_dynamic(Writer, address(s));
+    sinks[1] = as_dynamic(Writer, address(v));
+    let total: i32 = 0;
+    let i: i32 = 0;
+    while (i < 2) {
+        total = total + emit_ok(sinks[i]);
+        i = i + 1;
+    }
+    if (v.cursor != cast(u32, 2)) {
+        return 99;
+    }
+    return total;
+}

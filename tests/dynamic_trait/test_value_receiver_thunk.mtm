@@ -1,0 +1,24 @@
+trait Measurable {
+    function score(bonus: i32): i32;
+}
+
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+function score(p: Point, bonus: i32): i32 {
+    return p.x + p.y + bonus;
+}
+
+function get_score(m: dynamic(Measurable), b: i32): i32 {
+    return m.score(b);
+}
+
+function main(): i32 {
+    let pt: Point;
+    pt.x = 10;
+    pt.y = 20;
+    let m: dynamic(Measurable) = as_dynamic(Measurable, address(pt));
+    return get_score(m, 12);
+}

@@ -49,7 +49,7 @@ static int type_is_int_scalar(VarType t) {
         return 0;
     if (type_is_pointer(t) || type_is_ref(t) || type_is_mref(t))
         return 1;
-    if (type_is_struct(t) || type_is_enum(t) || type_is_tuple(t))
+    if (type_is_struct(t) || type_is_enum(t) || type_is_tuple(t) || type_is_dyn_trait(t))
         return 0;
     return t == TYPE_I8 || t == TYPE_I16 || t == TYPE_I32 || t == TYPE_I64 || t == TYPE_U8 ||
            t == TYPE_U16 || t == TYPE_U32 || t == TYPE_U64 || t == TYPE_BOOL || t == TYPE_CHAR ||

@@ -1850,8 +1850,9 @@ unsafe function mono_find_trait(cg: pointer(codegen_ctx::CodegenCtx), pool: poin
 /* ADR-0035: 具体类型是否提供 trait 方法的匹配实现（首参为实现类型）。
  * 签名比较：名字相同、参数数 = 方法参数数 + 1、首参类型 = 具体类型、
  * 其余参数与返回类型逐项一致。 */
-unsafe function mono_impl_has_method(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
-                               method: pointer(ast::AstNode), concrete_tok: i32): i32 {
+unsafe function mono_impl_has_method_ex(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
+                                  method: pointer(ast::AstNode), concrete_tok: i32,
+                                  allow_ptr_recv: i32): i32 {
     if (method.tok_idx < 0) { return 0; }
     let mpc: i32 = 0;
     let mc: i32 = method.child_head;
@@ -1876,8 +1877,17 @@ unsafe function mono_impl_has_method(cg: pointer(codegen_ctx::CodegenCtx), pool:
             }
             if (pcount == mpc + 1) {
                 let p1: pointer(ast::AstNode) = ast::ast_get(pool, np.child_head);
-                if (p1 != null && p1.ptr_depth == 0 && p1.arr_len == 0 &&
-                    mono_tok_span_eq(cg, p1.type_tok, concrete_tok) != 0) {
+                let recv_ok: i32 = 0;
+                if (p1 != null && p1.arr_len == 0) {
+                    if (p1.ptr_depth == 0 && p1.type_tok >= 0 &&
+                        mono_tok_span_eq(cg, p1.type_tok, concrete_tok) != 0) {
+                        recv_ok = 1;
+                    } elseif (allow_ptr_recv != 0 && p1.ptr_depth == 1 && p1.elem_tok >= 0 &&
+                              mono_tok_span_eq(cg, p1.elem_tok, concrete_tok) != 0) {
+                        recv_ok = 1;
+                    }
+                }
+                if (recv_ok != 0) {
                     let ok: i32 = 1;
                     let ipc: i32 = p1.next;
                     let mpc_cur: i32 = method.child_head;
@@ -1902,6 +1912,11 @@ unsafe function mono_impl_has_method(cg: pointer(codegen_ctx::CodegenCtx), pool:
         i = i + 1;
     }
     return 0;
+}
+
+unsafe function mono_impl_has_method(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
+                               method: pointer(ast::AstNode), concrete_tok: i32): i32 {
+    return mono_impl_has_method_ex(cg, pool, method, concrete_tok, 0);
 }
 
 /* ADR-0062: 是否存在显式 `impl Trait for Type;`。 */
@@ -1938,9 +1953,9 @@ unsafe function mono_trait_counts(pool: pointer(ast::AstPool), tr_idx: i32,
     dereference(out_methods) = mc;
 }
 
-unsafe function mono_check_trait_satisfies(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
+unsafe function mono_check_trait_satisfies_ex(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
                                      tr_idx: i32, concrete: i32, require_explicit: i32,
-                                     line: i32, col: i32, depth: i32): i32 {
+                                     line: i32, col: i32, depth: i32, allow_ptr_recv: i32): i32 {
     if (tr_idx < 0 || depth > 16) { return 1; }
     let trp: pointer(ast::AstNode) = ast::ast_get(pool, tr_idx);
     let ttok: i32 = trp.tok_idx;
@@ -1978,7 +1993,7 @@ unsafe function mono_check_trait_satisfies(cg: pointer(codegen_ctx::CodegenCtx),
                 asm_buf::asm_buf_free(address(mb));
                 return 0;
             }
-            if (mono_check_trait_satisfies(cg, pool, super_idx, concrete, 0, line, col, depth + 1) == 0) {
+            if (mono_check_trait_satisfies_ex(cg, pool, super_idx, concrete, 0, line, col, depth + 1, allow_ptr_recv) == 0) {
                 return 0;
             }
         }
@@ -1990,7 +2005,7 @@ unsafe function mono_check_trait_satisfies(cg: pointer(codegen_ctx::CodegenCtx),
         let method: pointer(ast::AstNode) = ast::ast_get(pool, mcur);
         if (method == null) { break; }
         if (method.kind == ast::AST_EXTERN_DECL()) {
-            if (mono_impl_has_method(cg, pool, method, concrete) == 0) {
+            if (mono_impl_has_method_ex(cg, pool, method, concrete, allow_ptr_recv) == 0) {
                 let mb: asm_buf::AsmBuf;
                 asm_buf::asm_buf_init(address(mb));
                 ab_str(address(mb), "type '");
@@ -2009,6 +2024,12 @@ unsafe function mono_check_trait_satisfies(cg: pointer(codegen_ctx::CodegenCtx),
         mcur = method.next;
     }
     return 1;
+}
+
+unsafe function mono_check_trait_satisfies(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
+                                     tr_idx: i32, concrete: i32, require_explicit: i32,
+                                     line: i32, col: i32, depth: i32): i32 {
+    return mono_check_trait_satisfies_ex(cg, pool, tr_idx, concrete, require_explicit, line, col, depth, 0);
 }
 
 unsafe function mono_validate_dyn_trait_object_safe(cg: pointer(codegen_ctx::CodegenCtx), pool: pointer(ast::AstPool),
@@ -2177,17 +2198,19 @@ unsafe function mono_validate_traits_and_impls(cg: pointer(codegen_ctx::CodegenC
                             let inner: pointer(ast::AstNode) = ast::ast_get(pool, a1.a);
                             if (inner != null && inner.kind == ast::AST_IDENT() && inner.tok_idx >= 0) {
                                 let ctok: i32 = -1;
-                                let v: i32 = 0;
-                                while (v < pool.count) {
+                                let v: i32 = d - 1;
+                                while (v >= 0) {
                                     let vp: pointer(ast::AstNode) = ast::ast_get(pool, v);
+                                    if (vp != null && vp.kind == ast::AST_FUNC_DEF()) { break; }
                                     if (vp != null && vp.kind == ast::AST_VAR_DECL() && vp.tok_idx >= 0 &&
                                         mono_tok_span_eq(cg, vp.tok_idx, inner.tok_idx) != 0 && vp.type_tok >= 0) {
                                         ctok = vp.type_tok;
+                                        break;
                                     }
-                                    v = v + 1;
+                                    v = v - 1;
                                 }
                                 if (ctok >= 0) {
-                                    let _ = mono_check_trait_satisfies(cg, pool, tr_idx, ctok, 0, dp.line, dp.col, 0);
+                                    let _ = mono_check_trait_satisfies_ex(cg, pool, tr_idx, ctok, 0, dp.line, dp.col, 0, 1);
                                 }
                             }
                         }

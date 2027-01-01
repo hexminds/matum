@@ -486,6 +486,7 @@ unsafe function node_is_fn(np: pointer(ast::AstNode)): i32 {
 
 unsafe function node_type_tag(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(ast::AstNode)): i32 {
     if (np == null) { return TY_I32(); }
+    if (np.is_dyn_trait != 0 && np.ptr_depth == 0) { return codegen_types::cty_DYN(); }
     if (node_is_fn(np) != 0) { return TY_FN(); }
     if (np.ptr_depth > 0) { return TY_PTR(); }
     if (np.type_tok < 0) { return TY_I32(); }
@@ -4183,11 +4184,435 @@ unsafe function l2_try_emit_arr_or_slice_method(cg: pointer(codegen_ctx::Codegen
     return 0;
 }
 
+/* ADR-0077 / CM-15 S2: 零堆 dynamic(Trait) vtable、值接收者 thunk 与间接调用降级。 */
+unsafe function dyn_fnv1a32_step(h: u64, b: u64): u64 {
+    let x: u64 = h ^ b;
+    let m: u64 = x * cast(u64, 16777619);
+    return m & cast(u64, 4294967295);
+}
+
+unsafe function dyn_fnv1a32_span(h0: u64, buf: pointer(byte), off: i32, len: i32): u64 {
+    let h: u64 = h0;
+    let i: i32 = 0;
+    while (i < len) {
+        let bv: u64 = cast(u64, dereference(buf + off + i)) & cast(u64, 255);
+        h = dyn_fnv1a32_step(h, bv);
+        i = i + 1;
+    }
+    return h;
+}
+
+unsafe function dyn_ab_hex8(ab: pointer(asm_buf::AsmBuf), h: u64): void {
+    let sh: i32 = 28;
+    while (sh >= 0) {
+        let nib: i32 = cast(i32, (h >> cast(u64, sh)) & cast(u64, 15));
+        if (nib < 10) { ab_ch(ab, 48 + nib); }
+        else { ab_ch(ab, 87 + nib); }
+        sh = sh - 4;
+    }
+}
+
+unsafe function dyn_tok_eq(cg: pointer(codegen_ctx::CodegenCtx), a: i32, b: i32): i32 {
+    if (a < 0 || b < 0) { return 0; }
+    let al: i32 = tok_len(cg, a);
+    let bl: i32 = tok_len(cg, b);
+    if (al != bl) { return 0; }
+    let ao: i32 = tok_off(cg, a);
+    let bo: i32 = tok_off(cg, b);
+    let i: i32 = 0;
+    while (i < al) {
+        if (dereference(cg.src + ao + i) != dereference(cg.src + bo + i)) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+unsafe function dyn_find_trait_idx(cg: pointer(codegen_ctx::CodegenCtx), tok_idx: i32): i32 {
+    if (tok_idx < 0) { return -1; }
+    let i: i32 = 0;
+    while (i < cg.pool.count) {
+        let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, i);
+        if (np != null && np.kind == ast::AST_TRAIT_DECL() && np.tok_idx >= 0 &&
+            dyn_tok_eq(cg, np.tok_idx, tok_idx) != 0) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+unsafe function dyn_collect_methods_rec(cg: pointer(codegen_ctx::CodegenCtx), tr_idx: i32,
+                                        out_m: pointer(i32), count: i32, cap: i32, depth: i32): i32 {
+    if (tr_idx < 0 || depth > 16) { return count; }
+    let trp: pointer(ast::AstNode) = ast::ast_get(cg.pool, tr_idx);
+    if (trp == null) { return count; }
+    let c: i32 = count;
+    let scur: i32 = trp.child_head;
+    while (scur >= 0) {
+        let sp: pointer(ast::AstNode) = ast::ast_get(cg.pool, scur);
+        if (sp == null) { break; }
+        if (sp.kind == ast::AST_TYPE_PARAM()) {
+            let st_idx: i32 = dyn_find_trait_idx(cg, sp.tok_idx);
+            if (st_idx >= 0) {
+                c = dyn_collect_methods_rec(cg, st_idx, out_m, c, cap, depth + 1);
+            }
+        }
+        scur = sp.next;
+    }
+    let mcur: i32 = trp.child_head;
+    while (mcur >= 0) {
+        let mp: pointer(ast::AstNode) = ast::ast_get(cg.pool, mcur);
+        if (mp == null) { break; }
+        if (mp.kind == ast::AST_EXTERN_DECL() && mp.tok_idx >= 0) {
+            let dup: i32 = 0;
+            let k: i32 = 0;
+            while (k < c) {
+                let prev: pointer(ast::AstNode) = ast::ast_get(cg.pool, dereference(out_m + k));
+                if (prev != null && dyn_tok_eq(cg, prev.tok_idx, mp.tok_idx) != 0) {
+                    dup = 1;
+                    break;
+                }
+                k = k + 1;
+            }
+            if (dup == 0 && c < cap) {
+                dereference(out_m + c) = mcur;
+                c = c + 1;
+            }
+        }
+        mcur = mp.next;
+    }
+    return c;
+}
+
+unsafe function dyn_find_impl_fn_idx(cg: pointer(codegen_ctx::CodegenCtx), method_idx: i32,
+                                     ctok: i32, out_is_ptr: pointer(i32)): i32 {
+    dereference(out_is_ptr) = 0;
+    let mp: pointer(ast::AstNode) = ast::ast_get(cg.pool, method_idx);
+    if (mp == null || mp.tok_idx < 0) { return -1; }
+    let mpc: i32 = 0;
+    let mc: i32 = mp.child_head;
+    while (mc >= 0) {
+        let mcp: pointer(ast::AstNode) = ast::ast_get(cg.pool, mc);
+        if (mcp == null) { break; }
+        if (mcp.kind == ast::AST_PARAM()) { mpc = mpc + 1; }
+        mc = mcp.next;
+    }
+    let fi: i32 = 0;
+    while (fi < cg.fn_count) {
+        let fn_node: i32 = dereference(cg.fn_nodes + fi);
+        if (fn_node >= 0) {
+            let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, fn_node);
+            if (np != null && np.kind == ast::AST_FUNC_DEF() && np.gen_role != 3 &&
+                np.tok_idx >= 0 && dyn_tok_eq(cg, np.tok_idx, mp.tok_idx) != 0) {
+                let pcount: i32 = 0;
+                let pc: i32 = np.child_head;
+                while (pc >= 0) {
+                    let pp: pointer(ast::AstNode) = ast::ast_get(cg.pool, pc);
+                    if (pp == null) { break; }
+                    pcount = pcount + 1;
+                    pc = pp.next;
+                }
+                if (pcount == mpc + 1) {
+                    let p1: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.child_head);
+                    if (p1 != null && p1.arr_len == 0) {
+                        if (p1.ptr_depth == 0 && p1.type_tok >= 0 && dyn_tok_eq(cg, p1.type_tok, ctok) != 0) {
+                            dereference(out_is_ptr) = 0;
+                            return fi;
+                        }
+                        if (p1.ptr_depth == 1 && p1.elem_tok >= 0 && dyn_tok_eq(cg, p1.elem_tok, ctok) != 0) {
+                            dereference(out_is_ptr) = 1;
+                            return fi;
+                        }
+                    }
+                }
+            }
+        }
+        fi = fi + 1;
+    }
+    return -1;
+}
+
+unsafe function dyn_ab_vtbl_name(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_buf::AsmBuf),
+                                 tr_tok: i32, ctok: i32): void {
+    let h: u64 = cast(u64, 2166136261);
+    h = dyn_fnv1a32_span(h, cg.src, tok_off(cg, tr_tok), tok_len(cg, tr_tok));
+    h = dyn_fnv1a32_step(h, cast(u64, 58));
+    h = dyn_fnv1a32_step(h, cast(u64, 58));
+    h = dyn_fnv1a32_span(h, cg.src, tok_off(cg, ctok), tok_len(cg, ctok));
+    ab_str(ab, "__vtbl_");
+    ab_span(ab, cg.src, tok_off(cg, tr_tok), tok_len(cg, tr_tok));
+    ab_str(ab, "__");
+    ab_span(ab, cg.src, tok_off(cg, ctok), tok_len(cg, ctok));
+    ab_ch(ab, 95);
+    dyn_ab_hex8(ab, h);
+}
+
+unsafe function dyn_seen_contains(seen: pointer(asm_buf::AsmBuf), key: pointer(byte), klen: i32): i32 {
+    if (seen == null || seen.len < klen || klen <= 0) { return 0; }
+    let i: i32 = 0;
+    while (i + klen <= seen.len) {
+        let ok: i32 = 1;
+        let j: i32 = 0;
+        while (j < klen) {
+            if (dereference(seen.data + i + j) != dereference(key + j)) { ok = 0; break; }
+            j = j + 1;
+        }
+        if (ok != 0) { return 1; }
+        i = i + 1;
+    }
+    return 0;
+}
+
+unsafe function dyn_ensure_thunk(cg: pointer(codegen_ctx::CodegenCtx), tr_tok: i32, ctok: i32,
+                                 method_idx: i32, impl_fi: i32, tab: pointer(asm_buf::AsmBuf)): void {
+    let mp: pointer(ast::AstNode) = ast::ast_get(cg.pool, method_idx);
+    if (mp == null || cg.dyn_thunk_ab == null) { return; }
+    let nm: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(nm));
+    ab_str(address(nm), "__dthunk_");
+    ab_span(address(nm), cg.src, tok_off(cg, tr_tok), tok_len(cg, tr_tok));
+    ab_str(address(nm), "__");
+    ab_span(address(nm), cg.src, tok_off(cg, ctok), tok_len(cg, ctok));
+    ab_str(address(nm), "__");
+    ab_span(address(nm), cg.src, tok_off(cg, mp.tok_idx), tok_len(cg, mp.tok_idx));
+    ab_span(tab, nm.data, 0, nm.len);
+
+    let key: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(key));
+    ab_ch(address(key), 10);
+    ab_span(address(key), nm.data, 0, nm.len);
+    ab_ch(address(key), 10);
+    if (dyn_seen_contains(cg.dyn_seen_ab, key.data, key.len) == 0) {
+        ab_span(cg.dyn_seen_ab, key.data, 0, key.len);
+        /* Win64 thunk: 对于结构体值接收者，L2 函数入口按值接收者也是传入源地址（rcx），直接透传调用即可。 */
+        let tb: pointer(asm_buf::AsmBuf) = cg.dyn_thunk_ab;
+        ab_span(tb, nm.data, 0, nm.len);
+        ab_str(tb, " PROC\n    sub rsp, 40\n    call ");
+        ab_fn_sym(cg, tb, impl_fi);
+        ab_str(tb, "\n    add rsp, 40\n    ret\n");
+        ab_span(tb, nm.data, 0, nm.len);
+        ab_str(tb, " ENDP\n\n");
+    }
+    asm_buf::asm_buf_free(address(key));
+    asm_buf::asm_buf_free(address(nm));
+}
+
+unsafe function dyn_ensure_vtable(cg: pointer(codegen_ctx::CodegenCtx), tr_tok: i32, ctok: i32,
+                                  out_name: pointer(asm_buf::AsmBuf)): i32 {
+    if (tr_tok < 0 || ctok < 0 || cg.dyn_vtbl_ab == null || cg.dyn_seen_ab == null) { return 0; }
+    dyn_ab_vtbl_name(cg, out_name, tr_tok, ctok);
+    let key: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(key));
+    ab_ch(address(key), 10);
+    ab_span(address(key), out_name.data, 0, out_name.len);
+    ab_ch(address(key), 10);
+    if (dyn_seen_contains(cg.dyn_seen_ab, key.data, key.len) != 0) {
+        asm_buf::asm_buf_free(address(key));
+        return 1;
+    }
+    let tr_idx: i32 = dyn_find_trait_idx(cg, tr_tok);
+    if (tr_idx < 0) { asm_buf::asm_buf_free(address(key)); return 0; }
+    let methods: i32[64];
+    let mc: i32 = dyn_collect_methods_rec(cg, tr_idx, address(methods[0]), 0, 64, 0);
+    ab_span(cg.dyn_seen_ab, key.data, 0, key.len);
+    asm_buf::asm_buf_free(address(key));
+
+    let vb: pointer(asm_buf::AsmBuf) = cg.dyn_vtbl_ab;
+    ab_str(vb, "PUBLIC ");
+    ab_span(vb, out_name.data, 0, out_name.len);
+    ab_ch(vb, 10);
+    ab_span(vb, out_name.data, 0, out_name.len);
+    ab_str(vb, ":\n");
+    let k: i32 = 0;
+    while (k < mc) {
+        let is_ptr: i32 = 0;
+        let impl_fi: i32 = dyn_find_impl_fn_idx(cg, methods[k], ctok, address(is_ptr));
+        if (impl_fi < 0) { return 0; }
+        ab_str(vb, "    QWORD ");
+        if (is_ptr != 0) {
+            ab_fn_sym(cg, vb, impl_fi);
+        } else {
+            let tn: asm_buf::AsmBuf;
+            asm_buf::asm_buf_init(address(tn));
+            dyn_ensure_thunk(cg, tr_tok, ctok, methods[k], impl_fi, address(tn));
+            ab_span(vb, tn.data, 0, tn.len);
+            asm_buf::asm_buf_free(address(tn));
+        }
+        ab_ch(vb, 10);
+        k = k + 1;
+    }
+    return 1;
+}
+
+unsafe function dyn_expr_trait_tok(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): i32 {
+    if (idx < 0) { return -1; }
+    let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
+    if (np == null) { return -1; }
+    if (np.kind == ast::AST_CALL() && np.a >= 0) {
+        let cal: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (cal != null && cal.kind == ast::AST_IDENT() &&
+            tokens::buf_eq_lit(cg.src, cal.text_off, cal.text_len, "as_dynamic") != 0 &&
+            np.child_head >= 0) {
+            let a0: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.child_head);
+            if (a0 != null && a0.tok_idx >= 0) { return a0.tok_idx; }
+        }
+    }
+    if (np.kind == ast::AST_IDENT()) {
+        let li: i32 = find_local_idx(cg, np.text_off, np.text_len);
+        if (li >= 0 && dereference(cg.loc_type + li) == codegen_types::cty_DYN()) {
+            let dn: pointer(ast::AstNode) = dereference(cg.loc_fn_node + li);
+            if (dn != null && dn.is_dyn_trait != 0 && dn.type_tok >= 0) { return dn.type_tok; }
+        }
+    }
+    if (np.kind == ast::AST_INDEX() && np.a >= 0) {
+        return dyn_expr_trait_tok(cg, np.a);
+    }
+    return -1;
+}
+
+unsafe function dyn_expr_concrete_tok(cg: pointer(codegen_ctx::CodegenCtx), ptr_expr_idx: i32): i32 {
+    let ep: pointer(ast::AstNode) = ast::ast_get(cg.pool, ptr_expr_idx);
+    if (ep == null) { return -1; }
+    if (ep.kind == ast::AST_UNARY() && ep.a >= 0) {
+        let inner: pointer(ast::AstNode) = ast::ast_get(cg.pool, ep.a);
+        if (inner != null && inner.kind == ast::AST_IDENT()) {
+            let li: i32 = find_local_idx(cg, inner.text_off, inner.text_len);
+            if (li >= 0) {
+                let si: i32 = dereference(cg.loc_struct_idx + li);
+                if (si >= 0 && cg.sr != null) {
+                    let j: i32 = 0;
+                    while (j < cg.pool.count) {
+                        let sp: pointer(ast::AstNode) = ast::ast_get(cg.pool, j);
+                        if (sp != null && sp.kind == ast::AST_STRUCT_DECL() && sp.tok_idx >= 0) {
+                            let sl: i32 = tok_len(cg, sp.tok_idx);
+                            let st_len: i32 = dereference(cg.sr.st_lens + si);
+                            if (sl == st_len) {
+                                let so: i32 = tok_off(cg, sp.tok_idx);
+                                let st_off: i32 = dereference(cg.sr.st_offs + si);
+                                let eq: i32 = 1;
+                                let k: i32 = 0;
+                                while (k < sl) {
+                                    if (dereference(cg.src + so + k) != dereference(cg.sr.names + st_off + k)) { eq = 0; break; }
+                                    k = k + 1;
+                                }
+                                if (eq != 0) { return sp.tok_idx; }
+                            }
+                        }
+                        j = j + 1;
+                    }
+                }
+            }
+        }
+    }
+    return -1;
+}
+
+unsafe function dyn_emit_as_dynamic_to_addr(cg: pointer(codegen_ctx::CodegenCtx), call_idx: i32,
+                                            dst_addr_slot: i32): i32 {
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
+    let cp: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
+    if (cp == null || cp.child_head < 0) { return 0; }
+    let a0: pointer(ast::AstNode) = ast::ast_get(cg.pool, cp.child_head);
+    if (a0 == null || a0.next < 0) { return 0; }
+    let a1_idx: i32 = a0.next;
+    let tr_tok: i32 = a0.tok_idx;
+    let ctok: i32 = dyn_expr_concrete_tok(cg, a1_idx);
+    let vname: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(vname));
+    if (dyn_ensure_vtable(cg, tr_tok, ctok, address(vname)) == 0) {
+        asm_buf::asm_buf_free(address(vname));
+        return 0;
+    }
+    emit_expr(cg, a1_idx);
+    ab_str(ab, "    mov r11, qword ptr [rbp - ");
+    ab_int(ab, cast(i64, dst_addr_slot));
+    ab_str(ab, "]\n    mov qword ptr [r11], rax\n    lea rax, ");
+    ab_span(ab, vname.data, 0, vname.len);
+    ab_str(ab, "\n    mov qword ptr [r11 + 8], rax\n");
+    asm_buf::asm_buf_free(address(vname));
+    return 1;
+}
+
+unsafe function dyn_try_emit_method_call(cg: pointer(codegen_ctx::CodegenCtx), call_np: pointer(ast::AstNode),
+                                         callee: pointer(ast::AstNode)): i32 {
+    if (callee == null || callee.kind != ast::AST_FIELD() || callee.tok_idx < 0) { return 0; }
+    let tr_tok: i32 = dyn_expr_trait_tok(cg, callee.a);
+    if (tr_tok < 0) { return 0; }
+    let tr_idx: i32 = dyn_find_trait_idx(cg, tr_tok);
+    if (tr_idx < 0) { return 0; }
+    let methods: i32[64];
+    let mc: i32 = dyn_collect_methods_rec(cg, tr_idx, address(methods[0]), 0, 64, 0);
+    let slot_idx: i32 = -1;
+    let k: i32 = 0;
+    while (k < mc) {
+        let mp: pointer(ast::AstNode) = ast::ast_get(cg.pool, methods[k]);
+        if (mp != null && dyn_tok_eq(cg, mp.tok_idx, callee.tok_idx) != 0) {
+            slot_idx = k;
+            break;
+        }
+        k = k + 1;
+    }
+    if (slot_idx < 0) { return 0; }
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
+    let _ = emit_lvalue_addr(cg, callee.a);
+    cg.next_slot = cg.next_slot + 8;
+    let data_slot: i32 = cg.next_slot;
+    cg.next_slot = cg.next_slot + 8;
+    let fn_slot: i32 = cg.next_slot;
+    ab_str(ab, "    mov r10, qword ptr [rax]\n    mov qword ptr [rbp - ");
+    ab_int(ab, cast(i64, data_slot));
+    ab_str(ab, "], r10\n    mov r10, qword ptr [rax + 8]\n    mov r10, qword ptr [r10 + ");
+    ab_int(ab, cast(i64, slot_idx * 8));
+    ab_str(ab, "]\n    mov qword ptr [rbp - ");
+    ab_int(ab, cast(i64, fn_slot));
+    ab_str(ab, "], r10\n");
+    let ac: i32 = 0;
+    let arg_cur: i32 = call_np.child_head;
+    while (arg_cur >= 0 && ac < 3) {
+        emit_expr(cg, arg_cur);
+        push_live_rax(ab);
+        let ap: pointer(ast::AstNode) = ast::ast_get(cg.pool, arg_cur);
+        arg_cur = ap.next;
+        ac = ac + 1;
+    }
+    if (ac >= 3) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+    if (ac >= 2) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+    if (ac >= 1) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+    if (ac > 0) { ab_str(ab, "    add rsp, "); ab_int(ab, cast(i64, 16 * ac)); ab_ch(ab, 10); }
+    ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+    ab_int(ab, cast(i64, data_slot));
+    ab_str(ab, "]\n    lea rax, [rbp - ");
+    ab_int(ab, cast(i64, fn_slot));
+    ab_str(ab, "]\n    sub rsp, 32\n    call qword ptr [rax]\n    add rsp, 32\n");
+    return 1;
+}
+
 unsafe function emit_lvalue_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): i32 {
     // Emits address into rax and returns element byte size
     let ab: pointer(asm_buf::AsmBuf) = cg.ab;
     let np: pointer(ast::AstNode) = ast::ast_get(cg.pool, idx);
     if (np == null) { return 8; }
+
+    if (np.kind == ast::AST_CALL() && np.a >= 0) {
+        let cal: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (cal != null && cal.kind == ast::AST_IDENT() &&
+            tokens::buf_eq_lit(cg.src, cal.text_off, cal.text_len, "as_dynamic") != 0) {
+            cg.next_slot = cg.next_slot + 16;
+            let dslot: i32 = cg.next_slot;
+            cg.next_slot = cg.next_slot + 8;
+            let aslot: i32 = cg.next_slot;
+            ab_str(ab, "    lea rax, [rbp - ");
+            ab_int(ab, cast(i64, dslot));
+            ab_str(ab, "]\n    mov qword ptr [rbp - ");
+            ab_int(ab, cast(i64, aslot));
+            ab_str(ab, "], rax\n");
+            let _ = dyn_emit_as_dynamic_to_addr(cg, idx, aslot);
+            ab_str(ab, "    lea rax, [rbp - ");
+            ab_int(ab, cast(i64, dslot));
+            ab_str(ab, "]\n");
+            return 16;
+        }
+    }
 
     if (np.kind == ast::AST_TUPLE_LIT()) {
         let tsi3: i32 = emit_tuple_lit_addr_ex(cg, idx, -1);
@@ -4965,7 +5390,28 @@ unsafe function expr_type_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, ou
     }
     if (np.kind == ast::AST_CALL()) {
         let vcallee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (vcallee != null && vcallee.kind == ast::AST_FIELD() && vcallee.tok_idx >= 0) {
+            let dtr_tok: i32 = dyn_expr_trait_tok(cg, vcallee.a);
+            if (dtr_tok >= 0) {
+                let dtr_idx: i32 = dyn_find_trait_idx(cg, dtr_tok);
+                if (dtr_idx >= 0) {
+                    let dmethods: i32[64];
+                    let dmc: i32 = dyn_collect_methods_rec(cg, dtr_idx, address(dmethods[0]), 0, 64, 0);
+                    let dk: i32 = 0;
+                    while (dk < dmc) {
+                        let dmp: pointer(ast::AstNode) = ast::ast_get(cg.pool, dmethods[dk]);
+                        if (dmp != null && dyn_tok_eq(cg, dmp.tok_idx, vcallee.tok_idx) != 0) {
+                            return node_type_tag(cg, dmp);
+                        }
+                        dk = dk + 1;
+                    }
+                }
+            }
+        }
         if (vcallee != null && vcallee.kind == ast::AST_IDENT()) {
+            if (tokens::buf_eq_lit(cg.src, vcallee.text_off, vcallee.text_len, "as_dynamic") != 0) {
+                return codegen_types::cty_DYN();
+            }
             let fp_found: i32 = 0;
             let fp_ret: i32 = fn_var_ret_tag(cg, vcallee.text_off, vcallee.text_len, address(fp_found));
             if (fp_found != 0) { return fp_ret; }
@@ -5440,6 +5886,9 @@ unsafe function resolve_func_call(cg: pointer(codegen_ctx::CodegenCtx), call_idx
     let call_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
     if (call_np == null || call_np.kind != ast::AST_CALL()) { return -1; }
     let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_np.a);
+    if (callee != null && callee.kind == ast::AST_FIELD() && dyn_expr_trait_tok(cg, callee.a) >= 0) {
+        return -1;
+    }
     let cname_off: i32 = 0;
     let cname_len: i32 = 0;
     if (callee != null && callee.kind == ast::AST_IDENT()) {
@@ -7728,6 +8177,27 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         return;
     }
 
+    if (np.kind == ast::AST_CALL() && np.a >= 0) {
+        let cal: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (cal != null && cal.kind == ast::AST_IDENT() &&
+            tokens::buf_eq_lit(cg.src, cal.text_off, cal.text_len, "as_dynamic") != 0) {
+            cg.next_slot = cg.next_slot + 16;
+            let dslot: i32 = cg.next_slot;
+            cg.next_slot = cg.next_slot + 8;
+            let aslot: i32 = cg.next_slot;
+            ab_str(ab, "    lea rax, [rbp - ");
+            ab_int(ab, cast(i64, dslot));
+            ab_str(ab, "]\n    mov qword ptr [rbp - ");
+            ab_int(ab, cast(i64, aslot));
+            ab_str(ab, "], rax\n");
+            let _ = dyn_emit_as_dynamic_to_addr(cg, idx, aslot);
+            ab_str(ab, "    lea rax, [rbp - ");
+            ab_int(ab, cast(i64, dslot));
+            ab_str(ab, "]\n");
+            return;
+        }
+    }
+
     if (np.kind == ast::AST_TUPLE_LIT()) {
         let _ = emit_tuple_lit_addr_ex(cg, idx, -1);
         return;
@@ -8541,6 +9011,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
 
     if (np.kind == ast::AST_CALL()) {
         let callee: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
+        if (dyn_try_emit_method_call(cg, np, callee) != 0) { return; }
         if (l2_try_emit_arr_or_slice_method(cg, np, callee) != 0) { return; }
         /* ADR-0065 S2: String::as_str() 零拷贝借用视图转换 */
         if (callee != null && callee.kind == ast::AST_FIELD() && callee.tok_idx >= 0 &&
@@ -9245,7 +9716,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     dereference(cg.en_total_size + blk_ei) > 4 &&
                     (cg.en_is_generic == null || dereference(cg.en_is_generic + blk_ei) == 0)) {
                     let _ = emit_enum_value_addr(cg, cur, blk_ei);
-                } elseif (expr_struct_idx(cg, cur) >= 0 && expr_ptr_depth(cg, cur) == 0) {
+                } elseif ((expr_struct_idx(cg, cur) >= 0 || expr_type_tag(cg, cur, null) == codegen_types::cty_DYN()) && expr_ptr_depth(cg, cur) == 0) {
                     let _ = emit_lvalue_addr(cg, cur);
                     if ((is_file_open && ac == 0) || (is_file_write && ac == 1)) {
                         ab_str(ab, "    mov rax, [rax]\n");
@@ -9669,6 +10140,9 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             if (node_is_fn(np) != 0) {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = fn_type_ret_tag(cg, np);
                 dereference(cg.loc_fn_node + (cg.loc_count - 1)) = np;
+            } elseif (np.is_dyn_trait != 0) {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = codegen_types::cty_DYN();
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = np;
             } else {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
                 dereference(cg.loc_fn_node + (cg.loc_count - 1)) = null;
@@ -9728,6 +10202,17 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 ab_str(ab, "], rax\n    mov qword ptr [rbp - ");
                 ab_int(ab, cast(i64, slot - 8));
                 ab_str(ab, "], rdx\n");
+            } elseif (vty == codegen_types::cty_DYN() && np.ptr_depth == 0) {
+                if (np.a >= 0) {
+                    cg.next_slot = cg.next_slot + 8;
+                    let daslot: i32 = cg.next_slot;
+                    ab_str(ab, "    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, slot));
+                    ab_str(ab, "]\n    mov qword ptr [rbp - ");
+                    ab_int(ab, cast(i64, daslot));
+                    ab_str(ab, "], rax\n");
+                    let _ = dyn_emit_as_dynamic_to_addr(cg, np.a, daslot);
+                }
             } else {
                 if (np.a >= 0) {
                     let init_ty: i32 = expr_type_tag(cg, np.a, null);
@@ -9739,6 +10224,17 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 ab_str(ab, "    mov qword ptr [rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "], rax\n");
+            }
+        } elseif (is_arr == 0 && np.ptr_depth == 0 && np.is_dyn_trait != 0) {
+            if (np.a >= 0) {
+                cg.next_slot = cg.next_slot + 8;
+                let daslot: i32 = cg.next_slot;
+                ab_str(ab, "    lea rax, [rbp - ");
+                ab_int(ab, cast(i64, slot));
+                ab_str(ab, "]\n    mov qword ptr [rbp - ");
+                ab_int(ab, cast(i64, daslot));
+                ab_str(ab, "], rax\n");
+                let _ = dyn_emit_as_dynamic_to_addr(cg, np.a, daslot);
             }
         } elseif (is_arr == 0 && np.ptr_depth == 0 && sidx >= 0) {
             if (np.a >= 0) {
@@ -9859,6 +10355,15 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             return;
         }
         let lty: i32 = expr_type_tag(cg, np.a, null);
+        if (lty == codegen_types::cty_DYN()) {
+            let dst_sz: i32 = emit_lvalue_addr(cg, np.a);
+            push_live_rax(ab);
+            let _ = emit_lvalue_addr(cg, np.b);
+            ab_str(ab, "    mov rdx, rax\n    pop rcx\n    add rsp, 8\n    mov r8, ");
+            ab_int(ab, cast(i64, dst_sz));
+            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            return;
+        }
         if (is_128_ty(lty) != 0) {
             let lhs_np: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
             if (lhs_np != null && lhs_np.kind == ast::AST_IDENT()) {
@@ -10412,7 +10917,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         prm_slots[pi] = slot;
         prm_szs[pi] = sz;
         /* BUG-057：带负载枚举形参同 struct 按值入口从源地址整块复制；tagless 枚举仍为标量槽。 */
-        if ((sidx >= 0 || (pei >= 0 && dereference(cg.en_total_size + pei) > 4)) && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
+        if ((sidx >= 0 || pp.is_dyn_trait != 0 || (pei >= 0 && dereference(cg.en_total_size + pei) > 4)) && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
         if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
@@ -10425,6 +10930,9 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
             }
             if (node_is_fn(pp) != 0) {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = fn_type_ret_tag(cg, pp);
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
+            } elseif (pp.is_dyn_trait != 0) {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = codegen_types::cty_DYN();
                 dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
             } else {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
@@ -10536,7 +11044,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         let slot: i32 = add_local_ex(cg, po, pl, sz, elem_sz, 0, pp.ptr_depth, sidx, pp.flags);
         prm_slots[pi] = slot;
         prm_szs[pi] = sz;
-        if ((sidx >= 0 || (pei >= 0 && dereference(cg.en_total_size + pei) > 4)) && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
+        if ((sidx >= 0 || pp.is_dyn_trait != 0 || (pei >= 0 && dereference(cg.en_total_size + pei) > 4)) && pp.ptr_depth == 0) { prm_is_st[pi] = 1; } else { prm_is_st[pi] = 0; }
         if (cg.loc_count > 0 && cg.loc_count <= 8192) {
             dereference(cg.loc_is_str + (cg.loc_count - 1)) = node_is_string_type(cg, pp);
             dereference(cg.loc_is_unsigned + (cg.loc_count - 1)) = node_is_unsigned_type(cg, pp);
@@ -10549,6 +11057,9 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
             }
             if (node_is_fn(pp) != 0) {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = fn_type_ret_tag(cg, pp);
+                dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
+            } elseif (pp.is_dyn_trait != 0) {
+                dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = codegen_types::cty_DYN();
                 dereference(cg.loc_fn_node + (cg.loc_count - 1)) = pp;
             } else {
                 dereference(cg.loc_fn_ret + (cg.loc_count - 1)) = TY_I32();
@@ -10920,6 +11431,18 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     src = work_src;
     cg.is_lib = is_lib;
     cg.prog_idx = prog;
+    let dyn_vtbl_buf: asm_buf::AsmBuf;
+    let dyn_thunk_buf: asm_buf::AsmBuf;
+    let dyn_seen_buf: asm_buf::AsmBuf;
+    asm_buf::asm_buf_init(address(dyn_vtbl_buf));
+    asm_buf::asm_buf_init(address(dyn_thunk_buf));
+    asm_buf::asm_buf_init(address(dyn_seen_buf));
+    cg.dyn_vtbl_ab = address(dyn_vtbl_buf);
+    cg.dyn_thunk_ab = address(dyn_thunk_buf);
+    cg.dyn_seen_ab = address(dyn_seen_buf);
+    defer asm_buf::asm_buf_free(address(dyn_vtbl_buf));
+    defer asm_buf::asm_buf_free(address(dyn_thunk_buf));
+    defer asm_buf::asm_buf_free(address(dyn_seen_buf));
     cg.has_import = 0;
     cg.has_module = 0;
     cg.cur_mod_idx = mod_idx;
@@ -11786,8 +12309,17 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     ab_ch(out_ab, 10);
     cg.ab = out_ab;
     emit_data_section(address(cg));
+    if (cg.dyn_vtbl_ab != null && cg.dyn_vtbl_ab.len > 0) {
+        if (is_posix_out != 0) { ab_str(out_ab, "\n    .const\n"); }
+        else { ab_str(out_ab, "\n    .const\n    ALIGN 8\n"); }
+        ab_span(out_ab, cg.dyn_vtbl_ab.data, 0, cg.dyn_vtbl_ab.len);
+        ab_ch(out_ab, 10);
+    }
     codegen_target::emit_section_text(out_ab, is_posix_out);
     ab_ch(out_ab, 10);
+    if (cg.dyn_thunk_ab != null && cg.dyn_thunk_ab.len > 0) {
+        ab_span(out_ab, cg.dyn_thunk_ab.data, 0, cg.dyn_thunk_ab.len);
+    }
     if (g_opt_level >= 1) {
         let opt_ab: asm_buf::AsmBuf;
         asm_buf::asm_buf_init(address(opt_ab));

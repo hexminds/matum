@@ -1143,6 +1143,9 @@ static IrOperand lower_struct_base(GenCtx *cx, ASTNode *node);
 static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *expected_struct);
 static EnumDef *question_scrutinee_enum(GenCtx *cx, ASTNode *scrut);
 static int enum_is_result_shape(const EnumDef *def, int *ok_idx_out, int *err_idx_out);
+static int trait_collect_methods(const ASTNode *tr, ASTNode **out, int cap, int depth);
+static ASTNode *trait_named(const char *name);
+static IrOperand lower_as_dynamic_to_slot(GenCtx *cx, ASTNode *node);
 
 /* ---- ADR-0038：match 辅助（类型推断预览与绑定校验共用） ---- */
 
@@ -1908,6 +1911,21 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         if (mname && strcmp(mname, "as_str") == 0 &&
             type_strip_const(expr_type_cx(cx, node->receiver)) == TYPE_STRING)
             return TYPE_STR;
+        {
+            VarType rvt = type_strip_const(expr_type_cx(cx, node->receiver));
+            if (type_is_pointer(rvt) || type_is_ref(rvt) || type_is_mref(rvt))
+                rvt = type_strip_const(type_pointee(rvt));
+            if (type_is_dyn_trait(rvt) && mname) {
+                const char *tname = type_dyn_trait_name(rvt);
+                ASTNode *tr = tname ? trait_named(tname) : NULL;
+                ASTNode *methods[64];
+                int mc = tr ? trait_collect_methods(tr, methods, 64, 0) : 0;
+                for (int k = 0; k < mc; k++) {
+                    if (methods[k]->func_name && strcmp(methods[k]->func_name, mname) == 0)
+                        return methods[k]->func_ret_type;
+                }
+            }
+        }
         const char *obj_struct = expr_struct_name_cx(cx, node->receiver);
         if (obj_struct) {
             VarType ft = struct_registry_field_type(obj_struct, node->call_name);
@@ -1989,32 +2007,77 @@ static TypeArg *infer_type_args(GenCtx *cx, ASTNode *tmpl, const ASTNode *call, 
     return args;
 }
 
-/* ADR-0035: 检查具体类型是否满足 trait 约束。
- * trait 方法签名 `m(P1..Pn): R` 要求实现提供 `m(self: Concrete, P1..Pn): R`
- * ——首参隐含为实现类型，其余参数与返回类型逐项精确匹配。 */
-static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
-                                 const TypeArg *concrete) {
-    (void)trait_name;
+/* ADR-0077 / CM-15 S2: 按声明顺序收集 trait 方法（父 trait 深度优先，去重，跳过空标记父 trait）。
+ */
+static int trait_collect_methods_rec(const ASTNode *tr, ASTNode **out, int count, int cap,
+                                     int depth) {
+    if (!tr || depth > 16)
+        return count;
+    for (int s = 0; s < tr->trait_super_count; s++) {
+        ASTNode *super_tr = trait_named(tr->trait_supers[s]);
+        if (super_tr)
+            count = trait_collect_methods_rec(super_tr, out, count, cap, depth + 1);
+    }
+    for (int m = 0; m < tr->trait_method_count; m++) {
+        ASTNode *sig = tr->trait_methods[m];
+        if (!sig || !sig->func_name)
+            continue;
+        int dup = 0;
+        for (int k = 0; k < count; k++) {
+            if (out[k]->func_name && strcmp(out[k]->func_name, sig->func_name) == 0) {
+                dup = 1;
+                break;
+            }
+        }
+        if (!dup && count < cap)
+            out[count++] = sig;
+    }
+    return count;
+}
+
+static int trait_collect_methods(const ASTNode *tr, ASTNode **out, int cap, int depth) {
+    return trait_collect_methods_rec(tr, out, 0, cap, depth);
+}
+
+static unsigned int dyn_fnv1a32(const char *s) {
+    unsigned int h = 2166136261u;
+    if (!s)
+        return h;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        h ^= (unsigned int)*p;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static ASTNode *trait_find_impl_method(const ASTNode *method, const TypeArg *concrete,
+                                       int allow_ptr_recv, int *out_is_ptr_recv) {
+    if (out_is_ptr_recv)
+        *out_is_ptr_recv = 0;
     for (int i = 0; i < g_function_count; i++) {
         ASTNode *impl = g_functions[i].decl;
         if (!impl->func_name || strcmp(impl->func_name, method->func_name) != 0)
             continue;
         if (impl->param_count != method->param_count + 1)
             continue;
-        /* 首参 = 实现类型 */
-        const char *impl_struct = type_struct_name(impl->param_types[0]);
+        VarType p0 = type_strip_const(impl->param_types[0]);
+        int is_ptr = 0;
+        if (allow_ptr_recv && (type_is_pointer(p0) || type_is_ref(p0) || type_is_mref(p0))) {
+            p0 = type_strip_const(type_pointee(p0));
+            is_ptr = 1;
+        }
+        const char *impl_struct = type_struct_name(p0);
         if (concrete->type_name && concrete->type_name[0]) {
             if (!struct_names_equal(impl_struct, concrete->type_name))
                 continue;
-            const TypeDesc *id0 = type_table_get(impl->param_types[0]);
+            const TypeDesc *id0 = type_table_get(p0);
             const TypeDesc *cd0 = type_table_get(concrete->type);
             if (!id0 || !cd0 || id0->kind != cd0->kind)
                 continue;
         } else {
-            if (impl->param_types[0] != concrete->type)
+            if (p0 != concrete->type)
                 continue;
         }
-        /* 其余参数 */
         int ok = 1;
         for (int k = 0; k < method->param_count; k++) {
             if (impl->param_types[k + 1] != method->param_types[k]) {
@@ -2036,9 +2099,17 @@ static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
         const char *rb = type_struct_name(impl->func_ret_type);
         if (!struct_names_equal(ra, rb))
             continue;
-        return 1;
+        if (out_is_ptr_recv)
+            *out_is_ptr_recv = is_ptr;
+        return impl;
     }
-    return 0;
+    return NULL;
+}
+
+static int trait_impl_has_method(const char *trait_name, const ASTNode *method,
+                                 const TypeArg *concrete) {
+    (void)trait_name;
+    return trait_find_impl_method(method, concrete, 0, NULL) != NULL;
 }
 
 static int check_trait_satisfies(const ASTNode *tr, const TypeArg *arg, const ASTNode *site,
@@ -2857,6 +2928,10 @@ static IrOperand lower_struct_base_ex(GenCtx *cx, ASTNode *node, const char *exp
         }
         return dst;
     }
+    if (node->type == AST_FUNC_CALL && node->call_name &&
+        strcmp(node->call_name, "as_dynamic") == 0) {
+        return lower_as_dynamic_to_slot(cx, node);
+    }
     if (node->type == AST_TUPLE_LIT) {
         VarType tt = tuple_expr_type_cx(cx, node);
         const char *ts = type_struct_name(tt);
@@ -3087,6 +3162,17 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
                          expected_struct ? expected_struct : "?", actual_struct);
                 irgen_error_at(arg, msg);
             }
+            IrOperand addr = lower_struct_base(cx, arg);
+            arglist_add(out, addr, TYPE_STRUCT, IR_ARG_STRUCT);
+            if (ssa_ok)
+                *ssa_ok = 0;
+            continue;
+        }
+
+        /* ADR-0077 / CM-15 S2: dynamic(Trait) 按值传参走 16 字节地址传递 */
+        if (decl && pidx >= 0 && pidx < decl->param_count &&
+            type_is_dyn_trait(type_strip_const(expected_type)) &&
+            !(decl->is_array_param && decl->is_array_param[pidx])) {
             IrOperand addr = lower_struct_base(cx, arg);
             arglist_add(out, addr, TYPE_STRUCT, IR_ARG_STRUCT);
             if (ssa_ok)
@@ -4551,6 +4637,216 @@ static IrOperand lower_panic(GenCtx *cx, ASTNode *node) {
     return ir_imm(0, TYPE_NEVER);
 }
 
+static int g_dyn_tmp_counter = 0;
+
+static const char *ensure_dyn_thunk(const char *tname, VarType inner_type, const char *cname,
+                                    const ASTNode *method, const ASTNode *impl_decl) {
+    char tbuf[192];
+    const char *safe_c = (cname && cname[0]) ? cname : var_type_name(inner_type);
+    snprintf(tbuf, sizeof(tbuf), "__dthunk_%s__%s__%s", tname, safe_c,
+             method->func_name ? method->func_name : "m");
+    for (int i = 0; i < P->func_count; i++) {
+        if (P->funcs[i].export_name && strcmp(P->funcs[i].export_name, tbuf) == 0)
+            return P->funcs[i].export_name;
+    }
+    IrFunc *tf = ir_new_func(P);
+    tf->export_name = strdup(tbuf);
+    tf->name = strdup(tbuf);
+    tf->sym_is_user = 1;
+    tf->from_input = 1;
+    tf->ret_type = method->func_ret_type;
+    tf->is_void = (method->func_ret_type == TYPE_VOID);
+
+    int np = method->param_count + 1;
+    tf->param_count = np;
+    tf->params = (IrParam *)calloc((size_t)np, sizeof(IrParam));
+    tf->params[0].name = strdup("__self_ptr");
+    tf->params[0].type = type_make_pointer(TYPE_U8);
+    tf->params[0].is_array = 0;
+    for (int k = 0; k < method->param_count; k++) {
+        char pn[32];
+        snprintf(pn, sizeof(pn), "__a%d", k);
+        tf->params[k + 1].name = strdup(pn);
+        tf->params[k + 1].type = method->param_types[k];
+        tf->params[k + 1].is_array = 0;
+    }
+
+    ArgList list = {0};
+    IrOperand self_ptr = ir_local_op(tf->params[0].name, tf->params[0].type, 0, 1, 0);
+    IrOperand self_val_ptr = ir_new_temp(tf, tf->params[0].type);
+    {
+        IrInstr *ld = ir_emit(tf, IR_LOAD);
+        ld->dst = self_val_ptr;
+        ld->a = self_ptr;
+        ld->type = tf->params[0].type;
+    }
+    if (type_is_struct(inner_type) || type_is_enum(inner_type)) {
+        arglist_add(&list, self_val_ptr, TYPE_STRUCT, IR_ARG_STRUCT);
+    } else {
+        IrOperand val = ir_new_temp(tf, inner_type);
+        IrInstr *ld = ir_emit(tf, IR_LOAD_IND);
+        ld->dst = val;
+        ld->a = self_val_ptr;
+        ld->type = inner_type;
+        arglist_add(&list, val, inner_type, is_float_type(inner_type) ? IR_ARG_XMM : IR_ARG_GP);
+    }
+    for (int k = 0; k < method->param_count; k++) {
+        IrOperand lp = ir_local_op(tf->params[k + 1].name, tf->params[k + 1].type, 0, 1, 0);
+        IrOperand lv = ir_new_temp(tf, tf->params[k + 1].type);
+        IrInstr *ld = ir_emit(tf, IR_LOAD);
+        ld->dst = lv;
+        ld->a = lp;
+        ld->type = tf->params[k + 1].type;
+        arglist_add(&list, lv, tf->params[k + 1].type,
+                    is_float_type(tf->params[k + 1].type) ? IR_ARG_XMM : IR_ARG_GP);
+    }
+
+    IrOperand ret_dst = ir_new_temp(tf, method->func_ret_type);
+    IrInstr *call = ir_emit(tf, IR_CALL);
+    call->dst = ret_dst;
+    call->type = method->func_ret_type;
+    call_sym_from_decl((ASTNode *)impl_decl, call);
+    call->args = list.v;
+    call->arg_count = list.n;
+
+    IrInstr *ret = ir_emit(tf, IR_RET);
+    if (!tf->is_void) {
+        ret->a = ret_dst;
+        ret->type = method->func_ret_type;
+    }
+    return tf->export_name;
+}
+
+static const char *ensure_dyn_vtable(const ASTNode *tr, VarType inner_type, const char *cname,
+                                     const ASTNode *site) {
+    const char *tname = tr->trait_name ? tr->trait_name : "?";
+    const char *safe_c = (cname && cname[0]) ? cname : var_type_name(inner_type);
+    char key[256];
+    snprintf(key, sizeof(key), "%s::%s", tname, safe_c);
+    unsigned int h = dyn_fnv1a32(key);
+    char vname[192];
+    snprintf(vname, sizeof(vname), "__vtbl_%s__%s_%08x", tname, safe_c, h);
+    for (int i = 0; i < P->global_count; i++) {
+        if (P->globals[i].export_name && strcmp(P->globals[i].export_name, vname) == 0)
+            return P->globals[i].export_name;
+    }
+
+    ASTNode *methods[64];
+    int mc = trait_collect_methods(tr, methods, 64, 0);
+    TypeArg targ;
+    memset(&targ, 0, sizeof(targ));
+    targ.type = inner_type;
+    targ.type_name = cname ? strdup(cname) : NULL;
+
+    IrSymInit *syms = (IrSymInit *)calloc((size_t)(mc > 0 ? mc : 1), sizeof(IrSymInit));
+    int ok = 1;
+    for (int k = 0; k < mc; k++) {
+        int is_ptr_recv = 0;
+        ASTNode *impl = trait_find_impl_method(methods[k], &targ, 1, &is_ptr_recv);
+        if (!impl) {
+            char msg[320];
+            snprintf(
+                msg, sizeof(msg),
+                "type '%s' does not implement trait '%s': missing '%s' with matching signature",
+                safe_c, tname, methods[k]->func_name ? methods[k]->func_name : "?");
+            irgen_error_at(site, msg);
+            ok = 0;
+            break;
+        }
+        if (is_ptr_recv) {
+            IrInstr tmp;
+            memset(&tmp, 0, sizeof(tmp));
+            call_sym_from_decl(impl, &tmp);
+            syms[k].name = tmp.sym_name ? strdup(tmp.sym_name) : NULL;
+            syms[k].export_name = tmp.sym_export_name ? strdup(tmp.sym_export_name) : NULL;
+            syms[k].is_user = tmp.sym_is_user;
+            syms[k].overloaded = tmp.sym_overloaded;
+            syms[k].overload_index = tmp.sym_overload_index;
+            syms[k].is_plain_extern = tmp.sym_plain_extern;
+        } else {
+            const char *thunk = ensure_dyn_thunk(tname, inner_type, safe_c, methods[k], impl);
+            syms[k].name = strdup(thunk);
+            syms[k].export_name = strdup(thunk);
+            syms[k].is_user = 1;
+            syms[k].overloaded = 0;
+            syms[k].overload_index = 0;
+            syms[k].is_plain_extern = 0;
+        }
+    }
+    if (targ.type_name)
+        free(targ.type_name);
+    if (!ok) {
+        free(syms);
+        return NULL;
+    }
+
+    IrGlobal *g = ir_add_global(P, vname, IRG_ARRAY);
+    g->export_name = strdup(vname);
+    g->type = TYPE_U64;
+    g->array_size = mc;
+    g->init_kind = IR_INIT_SYMS;
+    g->init_syms = syms;
+    g->init_sym_count = mc;
+    g->is_rodata = 1;
+    g->from_input = 1;
+    return g->export_name;
+}
+
+static IrOperand lower_as_dynamic_to_slot(GenCtx *cx, ASTNode *node) {
+    if (node->arg_count != 2 || !node->args[0] || node->args[0]->type != AST_IDENT ||
+        !node->args[0]->value) {
+        irgen_error_at(node, "as_dynamic expects (Trait, pointer_or_ref)");
+        return ir_imm(0, TYPE_I64);
+    }
+    const char *tname = node->args[0]->value;
+    if (!validate_dynamic_trait_name(tname, node))
+        return ir_imm(0, TYPE_I64);
+    ASTNode *tr = trait_named(tname);
+    VarType ptr_t = expr_type_cx(cx, node->args[1]);
+    if (!type_is_pointer(ptr_t) && !type_is_ref(ptr_t) && !type_is_mref(ptr_t)) {
+        irgen_error_at(node, "as_dynamic second argument must be a pointer or reference");
+        return ir_imm(0, TYPE_I64);
+    }
+    VarType inner = type_strip_const(type_pointee(ptr_t));
+    const char *cname = type_aggregate_name(inner);
+    const char *vtbl_name = ensure_dyn_vtable(tr, inner, cname, node);
+    if (!vtbl_name)
+        return ir_imm(0, TYPE_I64);
+
+    IrOperand data_ptr = lower_expr(cx, node->args[1]);
+    char tmp_name[64];
+    snprintf(tmp_name, sizeof(tmp_name), "__dyn_tmp_%d", g_dyn_tmp_counter++);
+    VarType dyn_t = type_make_dyn_trait(tname);
+    gen_add_local_ex(cx, tmp_name, dyn_t, NULL, 0, 0, 0, 0, 1);
+    IrOperand place = ir_local_op(tmp_name, dyn_t, 0, 0, 0);
+    IrOperand base = emit_lea(cx, place, type_make_pointer(TYPE_U64), NULL);
+
+    IrInstr *st0 = ir_emit(cx->fn, IR_STORE_IND);
+    st0->dst = base;
+    st0->a = data_ptr;
+    st0->type = TYPE_U64;
+
+    IrOperand vtbl_g = ir_global_op(vtbl_name, TYPE_U64, 0, 0);
+    IrOperand vtbl_addr = emit_lea(cx, vtbl_g, type_make_pointer(TYPE_U64), NULL);
+    IrOperand slot8 = ir_new_temp(cx->fn, type_make_pointer(TYPE_U64));
+    IrInstr *add8 = ir_emit(cx->fn, IR_ADD_IMM);
+    add8->dst = slot8;
+    add8->a = base;
+    add8->imm = 8;
+    add8->type = slot8.type;
+
+    IrInstr *st8 = ir_emit(cx->fn, IR_STORE_IND);
+    st8->dst = slot8;
+    st8->a = vtbl_addr;
+    st8->type = TYPE_U64;
+
+    if (cx->ssa_on && cx->ssa_func) {
+        cx->ssa_func->incomplete = 1;
+        cx->ssa_last = ssa_invalid();
+    }
+    return base;
+}
+
 static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     const char *name = node->call_name;
 
@@ -4590,31 +4886,7 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
     if (strcmp(name, "panic") == 0)
         return lower_panic(cx, node);
     if (strcmp(name, "as_dynamic") == 0) {
-        if (node->arg_count != 2 || !node->args[0] || node->args[0]->type != AST_IDENT ||
-            !node->args[0]->value) {
-            irgen_error_at(node, "as_dynamic expects (Trait, pointer_or_ref)");
-            return ir_imm(0, TYPE_I64);
-        }
-        const char *tname = node->args[0]->value;
-        if (!validate_dynamic_trait_name(tname, node))
-            return ir_imm(0, TYPE_I64);
-        ASTNode *tr = trait_named(tname);
-        VarType ptr_t = expr_type_cx(cx, node->args[1]);
-        if (!type_is_pointer(ptr_t) && !type_is_ref(ptr_t) && !type_is_mref(ptr_t)) {
-            irgen_error_at(node, "as_dynamic second argument must be a pointer or reference");
-            return ir_imm(0, TYPE_I64);
-        }
-        VarType inner = type_strip_const(type_pointee(ptr_t));
-        const char *cname = type_aggregate_name(inner);
-        TypeArg arg;
-        memset(&arg, 0, sizeof(arg));
-        arg.type = inner;
-        arg.type_name = cname ? strdup(cname) : NULL;
-        check_trait_satisfies(tr, &arg, node, 0, 0);
-        if (arg.type_name)
-            free(arg.type_name);
-        /* S1: 仅做解析与语义校验；S2 承接 vtable 发射与胖指针构造 */
-        return lower_expr(cx, node->args[1]);
+        return lower_as_dynamic_to_slot(cx, node);
     }
 
     if (strcmp(name, "__write_cp") == 0 && node->arg_count == 1)
@@ -5013,6 +5285,98 @@ static IrOperand lower_method_call_expr(GenCtx *cx, ASTNode *node) {
                 cx->ssa_last = ssa_invalid();
             }
             return ir_none();
+        }
+    }
+
+    /* ADR-0077 / CM-15 S2: dynamic(Trait) 方法派发（vtable 间接调用） */
+    {
+        VarType rvt = type_strip_const(expr_type_cx(cx, node->receiver));
+        if (type_is_pointer(rvt) || type_is_ref(rvt) || type_is_mref(rvt))
+            rvt = type_strip_const(type_pointee(rvt));
+        if (type_is_dyn_trait(rvt)) {
+            const char *tname = type_dyn_trait_name(rvt);
+            ASTNode *tr = tname ? trait_named(tname) : NULL;
+            if (!tr) {
+                irgen_error_at(node, "unknown trait in dynamic dispatch");
+                return ir_imm(0, TYPE_I32);
+            }
+            ASTNode *methods[64];
+            int mc = trait_collect_methods(tr, methods, 64, 0);
+            int slot_idx = -1;
+            ASTNode *msig = NULL;
+            for (int k = 0; k < mc; k++) {
+                if (methods[k]->func_name && strcmp(methods[k]->func_name, node->call_name) == 0) {
+                    slot_idx = k;
+                    msig = methods[k];
+                    break;
+                }
+            }
+            if (slot_idx < 0 || !msig) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "trait '%s' has no method '%s'", tname ? tname : "?",
+                         node->call_name ? node->call_name : "?");
+                irgen_error_at(node, msg);
+                return ir_imm(0, TYPE_I32);
+            }
+            IrOperand base = lower_struct_base(cx, node->receiver);
+            IrOperand data_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U8));
+            IrInstr *ld_data = ir_emit(cx->fn, IR_LOAD_IND);
+            ld_data->dst = data_ptr;
+            ld_data->a = base;
+            ld_data->type = data_ptr.type;
+
+            IrOperand vtbl_slot_addr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U64));
+            IrInstr *add8 = ir_emit(cx->fn, IR_ADD_IMM);
+            add8->dst = vtbl_slot_addr;
+            add8->a = base;
+            add8->imm = 8;
+            add8->type = vtbl_slot_addr.type;
+
+            IrOperand vtbl_ptr = ir_new_temp(cx->fn, type_make_pointer(TYPE_U64));
+            IrInstr *ld_vtbl = ir_emit(cx->fn, IR_LOAD_IND);
+            ld_vtbl->dst = vtbl_ptr;
+            ld_vtbl->a = vtbl_slot_addr;
+            ld_vtbl->type = vtbl_ptr.type;
+
+            IrOperand fn_slot = vtbl_ptr;
+            if (slot_idx > 0) {
+                fn_slot = ir_new_temp(cx->fn, type_make_pointer(TYPE_U64));
+                IrInstr *add_s = ir_emit(cx->fn, IR_ADD_IMM);
+                add_s->dst = fn_slot;
+                add_s->a = vtbl_ptr;
+                add_s->imm = (long long)slot_idx * 8;
+                add_s->type = fn_slot.type;
+            }
+            IrOperand fn_ptr = ir_new_temp(cx->fn, TYPE_U64);
+            IrInstr *ld_fn = ir_emit(cx->fn, IR_LOAD_IND);
+            ld_fn->dst = fn_ptr;
+            ld_fn->a = fn_slot;
+            ld_fn->type = TYPE_U64;
+
+            ArgList list = {0};
+            arglist_add(&list, data_ptr, data_ptr.type, IR_ARG_GP);
+            for (int k = 0; k < node->arg_count; k++) {
+                VarType at = expr_type_cx(cx, node->args[k]);
+                VarType pt = (k < msig->param_count) ? msig->param_types[k] : at;
+                IrOperand av = lower_expr(cx, node->args[k]);
+                av = convert_to(cx, av, at, pt);
+                arglist_add(&list, av, pt, is_float_type(pt) ? IR_ARG_XMM : IR_ARG_GP);
+            }
+
+            VarType rt = msig->func_ret_type;
+            IrOperand dst = ir_new_temp(cx->fn, rt);
+            IrInstr *call = ir_emit(cx->fn, IR_CALL);
+            call->dst = dst;
+            call->type = rt;
+            call->flags |= IRF_INDIRECT;
+            call->a = fn_ptr;
+            call->args = list.v;
+            call->arg_count = list.n;
+            if (cx->ssa_on && cx->ssa_func) {
+                cx->ssa_func->incomplete = 1;
+                cx->ssa_last = ssa_invalid();
+            }
+            return dst;
         }
     }
 
@@ -7379,6 +7743,19 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
         return;
     }
 
+    if (type_is_dyn_trait(node->var_type) && node->var_init) {
+        IrOperand src = lower_struct_base_ex(cx, node->var_init, NULL);
+        IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(TYPE_STRUCT), NULL);
+        IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
+        in->a = src;
+        in->b = dst_addr;
+        in->imm = 16;
+        in->type = TYPE_STRUCT;
+        if (cx->ssa_on && cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        return;
+    }
+
     if (type_is_struct(node->var_type) && node->var_init &&
         expr_struct_name_cx(cx, node->var_init)) {
         const char *init_sname = expr_struct_name_cx(cx, node->var_init);
@@ -7735,6 +8112,24 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
     VarType elem_t = arr_v ? arr_v->type : find_global_array_type(node->array_assign_name);
     if (arr_v && !arr_v->is_array && type_is_pointer(type_strip_const(arr_v->type)))
         elem_t = type_pointee(type_strip_const(arr_v->type));
+    if (type_is_dyn_trait(type_strip_const(elem_t))) {
+        IrOperand dst = ir_new_temp(cx->fn, type_make_pointer(elem_t));
+        IrInstr *ea = ir_emit(cx->fn, IR_ELEM_ADDR);
+        ea->dst = dst;
+        ea->a = idx;
+        ea->c = array_place_operand(cx, node->array_assign_name, node);
+        ea->type = elem_t;
+        ea->imm = 16;
+        IrOperand src = lower_struct_base_ex(cx, node->array_assign_expr, NULL);
+        IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
+        cp->a = src;
+        cp->b = dst;
+        cp->imm = 16;
+        cp->type = TYPE_STRUCT;
+        if (cx->ssa_on && cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        return;
+    }
     IrOperand val = lower_expr(cx, node->array_assign_expr);
     val = convert_to(cx, val, expr_type_cx(cx, node->array_assign_expr), elem_t);
     SsaValue ssa_val = cx->ssa_on ? cx->ssa_last : ssa_invalid();

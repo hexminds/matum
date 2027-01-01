@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 287 份：当前 287 份，归档 0 份。
+> 收录 288 份：当前 288 份，归档 0 份。
 
-### 2027-01（11 份）
+### 2027-01（12 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-12` | CM-15 S2（TC-0349）双前端零堆 `dynamic(Trait)` vtable 发射与方法派发收口 | [SESSION-20270101-12.md](SESSION-20270101-12.md) |
 | 2027-01-01 | `SESSION-20270101-11` | CM-15 S1（TC-0347）双前端零堆 `dynamic(Trait)` 解析与校验收口 | [SESSION-20270101-11.md](SESSION-20270101-11.md) |
 | 2027-01-01 | `SESSION-20270101-10` | 处理两份 inbox 交接单（Apache-2.0 / SPDX + tatum TinyCC Ubuntu 复验） | [SESSION-20270101-10.md](SESSION-20270101-10.md) |
 | 2027-01-01 | `SESSION-20270101-09` | CM-15 起草 ADR-0077（零堆 `dyn(Trait)` 动态 trait 对象）并同步 CM-14 状态 | [SESSION-20270101-09.md](SESSION-20270101-09.md) |
