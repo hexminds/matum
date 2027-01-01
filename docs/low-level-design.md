@@ -1,7 +1,7 @@
 ---
 title: Matum Low-Level Design (Contract Index)
 doc_id: LLD
-version: 0.83
+version: 0.84
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -115,7 +115,7 @@ Slices 1–6 built the `SsaProgram` data structure, `--ssa` observer, and dual e
 
 The Linux classifier merges fields per eightbyte into INTEGER or SSE (INTEGER wins on mix); up to 2 aligned eightbytes pass in registers. C11 `irgen` still rejects `extern` struct return-by-value (`struct by value is not supported for extern functions`).
 
-**Explicit `extern "<abi>"` (ADR-0053 S2/S3, `TC-0178` / `TC-0179`)**: Legal case-sensitive labels are `"C"`, `"win64"`, `"sysv64"`, `"efiapi"` (others error `unknown ABI '<val>'`). Labeled definitions are always public (`PUBLIC`/`global`); `private`/`package` errors `extern ABI function cannot be private or package`. Link-name priority: `#[export_name]` → labeled source name → default mangle. Cross-ABI calls save/restore `RDI`/`RSI`/`XMM6`–`XMM15` on Win64 callers calling SysV, and allocate 32-byte shadow space on SysV callers calling Win64. Non-default ABI functions cannot be taken as function pointers (`cannot use function '<name>' with non-default ABI '<label>' as a function pointer`). **Registered L2 deviation (Model C, ADR-0053 Decision 11, 2026-12-27)**: L2 keeps its Win64 codegen model (`g_default_abi` explicitly set to Win64), so `DEFAULT`/`"C"` resolve to Win64 on all L2 targets; Linux/GCC interop is not claimed for L2. `8086-rom` rejects at compile time.
+**Explicit `extern "<abi>"` (ADR-0053 S2/S3, `TC-0178` / `TC-0179`)**: Legal case-sensitive labels are `"C"`, `"win64"`, `"sysv64"`, `"efiapi"` (others error `unknown ABI '<val>'`). Labeled definitions are always public (`PUBLIC`/`global`); `private`/`package` errors `extern ABI function cannot be private or package`. Link-name priority: `#[export_name]` → labeled source name → default mangle. Cross-ABI calls save/restore `RDI`/`RSI`/`XMM6`–`XMM15` on Win64 callers calling SysV, and allocate 32-byte shadow space on SysV callers calling Win64. Non-default ABI functions cannot be taken as function pointers (`cannot use function '<name>' with non-default ABI '<label>' as a function pointer`). **TC-0365 / CM-12 S2 (ADR-0072 Part 2)**: on `--target=linux-x64` and the Linux host default target, `driver.mtm` calls `codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64())`, so `DEFAULT`/`"C"` lower to SysV AMD64 (decision 11 deviation closed); Windows hosted, `x64-freestanding`, `uefi`, and `darwin-x64` keep the Win64 model (`macos-x64` flip deferred to S2b). `8086-rom` rejects at compile time.
 
 ## 4. Types and Layout Contract
 
@@ -328,4 +328,4 @@ Any change to the IR instruction set, calling conventions, type layout, naming r
 | AST slot traversal | `AstNode.a/b/c` overload node and token indices by `kind`/`flags`; recursive walkers must check slot kind before recursing |
 | Dynamic struct field pool | `register_struct` counts fields dynamically and doubles `sr.fld_*`/`sr.names` via `realloc` (no fixed 128-field cap; `BUG-065` fixed in `TC-0163`) |
 | `extern let` L2 state | Uses `AST_EXTERN_LET_DECL` (kind 45) with `EF_IMMUT=65536` / `EF_LINKER_SYM=131072` and side-tables `el_glob_is_*` / `el_alias_*` |
-| `extern "<abi>"` L2 state | Uses `AstNode.call_abi` (`0=DEFAULT`, `1=C`, `2=WIN64`, `3=SYSV64`, `4=EFIAPI`) and single module-level `g_default_abi` (explicitly Win64 per ADR-0053 Decision 11) |
+| `extern "<abi>"` L2 state | Uses `AstNode.call_abi` (`0=DEFAULT`, `1=C`, `2=WIN64`, `3=SYSV64`, `4=EFIAPI`) and single module-level `g_default_abi` (Win64 by default; `driver.mtm` flips it to SysV on `linux-x64` / Linux host default per `TC-0365`, closing ADR-0053 Decision 11 deviation; `macos-x64` flip deferred to S2b) |
