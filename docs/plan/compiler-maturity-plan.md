@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.54
+version: 0.55
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -33,7 +33,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | P1 | **CM-09b** | P1-d: backend peephole, strength reduction, and wide copy | CM-09 | **Done** (2026-12-31; C11 `x64_peephole_optimize` + `x64_ssa.c` + unrolled/offset copies) | [TC-0335](../../tracking/task-cards/TC-0335-cm09b-backend-peephole-sr-wide-copy.md) |
 | P2 | **CM-10** | P2-a: minimal DWARF `.debug_line` with `tatum` | ADR approved | In Progress (`ADR-0071` Accepted; S1 `TC-0336` + S2 `TC-0337` C11 `-O0`/`-O1 -g` done; Linux GDB verification blocked 2027-01-01: `BUG-173` Linux link `-g` not forwarded to `tatum-link` + `BUG-174` tatum-link ELF64 `.bss` file-layout bug / `LK011`, cross-repo handoff `MATUM-20270101-tatum-link-elf64-bss-layout.md` pending) | [ADR-0071](../adr/0071-minimal-dwarf-debug-line.md), [TC-0336](../../tracking/task-cards/TC-0336-cm10-s1-debug-info-line-markers.md), [TC-0337](../../tracking/task-cards/TC-0337-cm10-s2-ssa-debug-line.md) |
 | P2 | **CM-11** | P2-b: split L2 `compiler/src/codegen_x64.mtm` | — | **Done** (2026-12-31; S1–S12 extracted 14 acyclic submodules, 28 modules total, 18,356→10,815 lines) | [TC-0311](../../tracking/task-cards/TC-0311-cm11-extract-asm-buf-and-target.md), [TC-0318](../../tracking/task-cards/TC-0318-cm11-extract-codegen-abi-and-types.md)–[TC-0328](../../tracking/task-cards/TC-0328-cm11-extract-codegen-atomic.md) |
-| P2 | **CM-12** | P2-c: remove L2 `convert_masm_to_linux` shim & decide `NP-15` boundary | ADR approved | In Progress (`ADR-0072` Accepted; S1 `TC-0338`, S1b `TC-0339`, S1c `TC-0340` Done; S2→S3 awaiting Linux host) | [ADR-0072](../adr/0072-l2-driver-boundary-and-sysv-path.md), [TC-0338](../../tracking/task-cards/TC-0338-cm12-s1-dialect-emitter-hooks.md)–[TC-0340](../../tracking/task-cards/TC-0340-cm12-s1c-lea-dialect-emitters.md) |
+| P2 | **CM-12** | P2-c: remove L2 `convert_masm_to_linux` shim & decide `NP-15` boundary | ADR approved | In Progress (`ADR-0072` Accepted; S1 `TC-0338`, S1b `TC-0339`, S1c `TC-0340` Done; S2 unblocked by `TC-0362`/`TC-0364` Linux host bring-up — native SysV default ABI on `linux-x64`/`macos-x64` + native `_start`, and S2 scope also carries the `BUG-175` Linux Win32-shim port (7 `compiler_pkg/shim_*` cases) re-mapped to SysV on the direct emission path, folding the planned follow-up card per user decision 2027-01-02; S3 deletes `convert_masm_to_linux`/`is_linux_shim_sym` after S2) | [ADR-0072](../adr/0072-l2-driver-boundary-and-sysv-path.md), [TC-0338](../../tracking/task-cards/TC-0338-cm12-s1-dialect-emitter-hooks.md)–[TC-0340](../../tracking/task-cards/TC-0340-cm12-s1c-lea-dialect-emitters.md) |
 | P2 | **CM-17** | L2-opt-a: add `-O0`/`-O1` CLI flags & benchmark guard (`benchmarks/pi`) | CM-09 | **Done** (2026-12-31) | [TC-0308](../../tracking/task-cards/TC-0308-cm17-l2-opt-level-o0-o1.md) |
 | P2 | **CM-18** | L2-opt-b: L2 local peephole, strength reduction, wide copy | CM-17, CM-11 | **Done** (2026-12-31; `asm_peephole.mtm` + pow2 shifts + `BUG-153` fix + wide copy) | [TC-0314](../../tracking/task-cards/TC-0314-cm18-l2-asm-peephole.md), [TC-0315](../../tracking/task-cards/TC-0315-cm18-s2-strength-reduction-wide-copy.md) |
 | P2 | **CM-19** | L2-opt-c: L2 scalar register caching & hot-loop opt | CM-18 | **Done** (2026-12-31; `benchmarks/pi` `l2_stage3 -O1` 959.98ms vs `-O0` 1384.42ms) | [TC-0316](../../tracking/task-cards/TC-0316-cm19-s1-l2-fp-stack-and-loop-opt.md), [TC-0317](../../tracking/task-cards/TC-0317-cm19-s2-callee-saved-xmm-leaf-regs.md) |
@@ -61,7 +61,7 @@ Original baseline `f1d0392` had **39** `cx->ssa_func->incomplete = 1` fallbacks 
 ### P2: Minimal Debug Info & L2 Slimming
 - **CM-10**: Minimal DWARF `.debug_line` contract (`ADR-0071`); accept: GDB breaks on source lines and inspects stack frames on ELF64.
 - **CM-11 (Done)**: Extracted 14 acyclic submodules from `compiler/src/codegen_x64.mtm` (18,356→10,815 lines).
-- **CM-12**: `ADR-0072` defines `NP-15` boundary and native SysV path to remove `convert_masm_to_linux` shim.
+- **CM-12**: `ADR-0072` defines `NP-15` boundary and native SysV path to remove `convert_masm_to_linux` shim; S2 scope includes the `BUG-175` shim port (user decision 2027-01-02).
 
 ### P2-L2: L2 Self-Hosted Compiler Codegen Optimizations
 - **CM-17 (Done)**: Added `-O0`/`-O1` CLI flags in `compiler/src/driver.mtm` and benchmark row in `benchmarks/pi/run.py`.

@@ -2392,7 +2392,7 @@
 - **关联**：`ADR-0071`、`CM-10`、`BUG-173`、交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`
 
 ### BUG-175 matumc Linux 宿主生成程序的 Win32 兼容垫片缺口：缺 `SetEnvironmentVariableA`，且 `FindFirstFileA`/`CreatePipe`/`CopyFileA`/`TerminateProcess`/`CreateProcessA` 探针行为不符
-- **状态**：Open（2027-01-02T00:05:00+08:00 登记；承接卡待开）
+- **状态**：Open（2027-01-02T00:05:00+08:00 登记；2027-01-02T00:42:00+08:00 经用户确认，修复并入 `CM-12` S2 范围——垫片按 SysV 寄存器映射在 ADR-0072 S2 原生发射路径上一次性移植（C11 `src/backend/backend_gas.c` 实现集为蓝本），不另开承接卡，避免先按 Win64 映射移植、S2 翻默认 ABI 后二次改造）
 - **发现时间**：2027-01-02T00:05:00+08:00
 - **位置**：`compiler/src/codegen_target.mtm` `is_linux_shim_sym`（符号清单未含 `SetEnvironmentVariableA`）与 `emit_linux_win64_shims`（既有 Linux 垫片行为）
 - **现象**：ubuntu 上以自举 `bootstrap/matumc` 运行 `python3 tools/test.py --compiler bootstrap/matumc --include-bootstrap -j 4`，`compiler_pkg` 套件 36/43，7 例失败：
@@ -2400,7 +2400,7 @@
   - `compiler_pkg/shim_find_file_enum`（exit=1）、`compiler_pkg/shim_pipe_handle_info`（exit=1）、`compiler_pkg/shim_copy_file`（exit=1，目标文件未生成）、`compiler_pkg/shim_terminate_process`（exit=3）、`compiler_pkg/shim_create_process_stdio`（exit=1）：编译/链接成功，运行结果与 `tests/compiler_pkg/test.py` 的 shim 探针契约不符。
 - **判定**：matumc Linux 目标的 Win32 兼容垫片实现缺口（`convert_masm_to_linux` 追加的 `emit_linux_win64_shims` 覆盖不全/行为未对齐）；C11 Linux 后端走自有垫片路径不受影响（stage0 `compiler_pkg` 43/43）。
 - **验证**：修复前 `bootstrap/matumc` 自举套件 888/902（14 失败 = tatum 侧 abi 4 + uefi 3 + 本条目 7）。
-- **关联**：`TC-0364`、`CM-03`、`TC-0362`、`ADR-0055`、`ADR-0052`
+- **关联**：`TC-0364`、`CM-03`、`CM-12`、`TC-0362`、`ADR-0055`、`ADR-0052`、`ADR-0072`
 
 ### BUG-176 matumc Linux 宿主对显式非默认目标未设置方言标志，`--target=x64-freestanding`/`uefi` 仍发射 MASM 文本
 - **状态**：Fixed（`TC-0364`；2027-01-02T00:32:52+08:00 补录登记，修复随本轮授权提交入库）
