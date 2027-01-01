@@ -426,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
 
     t_start = time.monotonic()
     results_by_cat: dict[str, dict] = {}
+    cat_width = max([18] + [len(d.name) for d in suite_dirs])
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         fut_map = {
             pool.submit(run_suite, d, compiler, env, args.report): d
@@ -438,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
             mark = "PASS" if res["failed"] == 0 else "FAIL"
             counts = f"{res['passed']}/{res['total']}"
             print(
-                f"[{mark}] {cat:<18s} {counts:>7s}  ({res['duration']:5.1f}s)",
+                f"[{mark}] {cat:<{cat_width}s} {counts:>7s}  ({res['duration']:5.1f}s)",
                 flush=True,
             )
             if res["failed"] > 0 or args.verbose:
