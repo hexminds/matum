@@ -2743,7 +2743,7 @@ unsafe function emit_enum_payload_arg(cg: pointer(codegen_ctx::CodegenCtx), arg_
         }
         ab_str(ab, "    mov r8, ");
         ab_int(ab, cast(i64, sz));
-        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+        ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
         return;
     }
     if (ptag == TY_F32() || ptag == TY_F64()) {
@@ -3250,7 +3250,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
         ab_int(ab, cast(i64, res_slot));
         ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
         ab_int(ab, cast(i64, src_sz));
-        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
+        ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
         ab_int(ab, cast(i64, res_slot));
         ab_str(ab, "]\n");
         push_live_rax(ab);
@@ -3262,7 +3262,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
         ab_int(ab, cast(i64, res_slot));
         ab_str(ab, "]\n    mov r8, ");
         ab_int(ab, cast(i64, src_sz));
-        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+        ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
     }
 
     let ok_lbl: i32 = new_label(cg);
@@ -3288,7 +3288,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
     ab_int(ab, cast(i64, cg.cur_sret_slot));
     ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
     ab_int(ab, cast(i64, fn_sz));
-    ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+    ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n");
 
     ab_str(ab, "    mov rcx, qword ptr [rbp - ");
     ab_int(ab, cast(i64, cg.cur_sret_slot));
@@ -3321,7 +3321,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
         }
         ab_str(ab, "    mov r8, ");
         ab_int(ab, cast(i64, sz));
-        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+        ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
     } else {
         ab_str(ab, "    lea rax, [rbp - ");
         ab_int(ab, cast(i64, res_slot));
@@ -4042,7 +4042,13 @@ unsafe function emit_bounds_panic_l2(cg: pointer(codegen_ctx::CodegenCtx), line:
     }
     cg.oob_msg_used = 1;
     let is_posix_oob: i32 = is_posix_target();
-    codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_oob);
+    /* TC-0365：panic 处理器（用户 #[panic_handler] 或 __matum_panic_default）
+     * 翻转默认 ABI 后为 SysV 实体，首参寄存器 rdi；Win64 宿主保持 rcx。 */
+    if (abi_is_sysv(get_default_abi()) != 0) {
+        codegen_target::emit_lea_sym_prefix(ab, "rdi", is_posix_oob);
+    } else {
+        codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix_oob);
+    }
     ab_str(ab, "matum_oob_str");
     if (cg.cur_mod_idx >= 0) {
         ab_str(ab, "_m");
@@ -4613,15 +4619,32 @@ unsafe function dyn_try_emit_method_call(cg: pointer(codegen_ctx::CodegenCtx), c
         arg_cur = ap.next;
         ac = ac + 1;
     }
-    if (ac >= 3) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
-    if (ac >= 2) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
-    if (ac >= 1) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
-    if (ac > 0) { ab_str(ab, "    add rsp, "); ab_int(ab, cast(i64, 16 * ac)); ab_ch(ab, 10); }
-    ab_str(ab, "    mov rcx, qword ptr [rbp - ");
-    ab_int(ab, cast(i64, data_slot));
-    ab_str(ab, "]\n    lea rax, [rbp - ");
+    /* TC-0365：动态 trait 分发的 this + 实参寄存器序随默认 ABI（SysV: rdi, rsi, rdx, rcx）；
+     * Win64 路径保持 rcx/rdx/r8/r9 + shadow space 不变。 */
+    let dyn_sysv: i32 = abi_is_sysv(get_default_abi());
+    if (dyn_sysv != 0) {
+        if (ac >= 3) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+        if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+        if (ac >= 1) { ab_str(ab, "    mov rsi, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+        if (ac > 0) { ab_str(ab, "    add rsp, "); ab_int(ab, cast(i64, 16 * ac)); ab_ch(ab, 10); }
+        ab_str(ab, "    mov rdi, qword ptr [rbp - ");
+        ab_int(ab, cast(i64, data_slot));
+        ab_str(ab, "]\n");
+    } else {
+        if (ac >= 3) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+        if (ac >= 2) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+        if (ac >= 1) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+        if (ac > 0) { ab_str(ab, "    add rsp, "); ab_int(ab, cast(i64, 16 * ac)); ab_ch(ab, 10); }
+        ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+        ab_int(ab, cast(i64, data_slot));
+        ab_str(ab, "]\n");
+    }
+    ab_str(ab, "    lea rax, [rbp - ");
     ab_int(ab, cast(i64, fn_slot));
-    ab_str(ab, "]\n    sub rsp, 32\n    call qword ptr [rax]\n    add rsp, 32\n");
+    ab_str(ab, "]\n");
+    if (dyn_sysv == 0) { ab_str(ab, "    sub rsp, 32\n"); }
+    ab_str(ab, "    call qword ptr [rax]\n");
+    if (dyn_sysv == 0) { ab_str(ab, "    add rsp, 32\n"); }
     return 1;
 }
 
@@ -4881,7 +4904,7 @@ unsafe function emit_enum_value_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: 
         ab_int(ab, cast(i64, slot));
         ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
         ab_int(ab, cast(i64, tsz));
-        ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
+        ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n    lea rax, [rbp - ");
         ab_int(ab, cast(i64, slot));
         ab_str(ab, "]\n");
         push_live_rax(ab);
@@ -6479,9 +6502,15 @@ unsafe function emit_expr_as_type(cg: pointer(codegen_ctx::CodegenCtx), idx: i32
 
 /* ===== ADR-0051 / TC-0172：panic 内建与 #[panic_handler] ===== */
 
-/* 终止兜底序列（Thin forward to compiler::codegen_atomic, CM-11 / TC-0328） */
+/* 终止兜底序列（Thin forward to compiler::codegen_atomic, CM-11 / TC-0328）
+ * TC-0365：codegen_atomic 的宿主序列写死 Win64（ecx + shadow space），
+ * 翻转默认 ABI 后在 linux-x64 上须走 SysV（edi，无 shadow）。 */
 unsafe function emit_trap_to(ab: pointer(asm_buf::AsmBuf), is_lib: i32): void {
-    codegen_atomic::cat_emit_trap_to(ab, is_lib);
+    if (is_lib != 2 && abi_is_sysv(get_default_abi()) != 0) {
+        ab_str(ab, "    mov edi, 101\n    call ExitProcess\n");
+    } else {
+        codegen_atomic::cat_emit_trap_to(ab, is_lib);
+    }
 }
 
 unsafe function emit_trap(cg: pointer(codegen_ctx::CodegenCtx)): void {
@@ -6523,7 +6552,12 @@ unsafe function emit_call_builtin_panic(cg: pointer(codegen_ctx::CodegenCtx), ca
     }
     emit_expr(cg, arg_idx);
     push_live_rax(ab);
-    ab_str(ab, "    mov rcx, qword ptr [rsp + 0]\n    add rsp, 16\n");
+    /* TC-0365：panic 实参寄存器随默认 ABI（SysV=rdi / Win64=rcx）。 */
+    if (abi_is_sysv(get_default_abi()) != 0) {
+        ab_str(ab, "    mov rdi, qword ptr [rsp + 0]\n    add rsp, 16\n");
+    } else {
+        ab_str(ab, "    mov rcx, qword ptr [rsp + 0]\n    add rsp, 16\n");
+    }
     ab_str(ab, "    sub rsp, 32\n    call ");
     if (hfi >= 0) {
         ab_fn_sym(cg, ab, hfi);
@@ -6554,7 +6588,7 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
         codegen_target::emit_lea_sym_suffix(ab, is_posix_ps);
         ab_str(ab, "    mov edx, ");
         ab_int(ab, cast(i64, slen));
-        ab_str(ab, "\n    call __matum_print_str\n");
+        ab_str(ab, "\n    call __mtm_w64_print_str\n");
         if (with_nl != 0) {
             ab_str(ab, "    call __matum_print_nl\n");
         }
@@ -6567,7 +6601,7 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
         return;
     }
     emit_expr(cg, arg_idx);
-        ab_str(ab, "    sub rsp, 16\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __matum_str_len\n    mov rcx, qword ptr [rsp]\n    mov edx, eax\n    add rsp, 16\n    call __matum_print_str\n");
+        ab_str(ab, "    sub rsp, 16\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __mtm_w64_str_len\n    mov rcx, qword ptr [rsp]\n    mov edx, eax\n    add rsp, 16\n    call __mtm_w64_print_str\n");
         if (with_nl != 0) {
             ab_str(ab, "    call __matum_print_nl\n");
         }
@@ -6579,7 +6613,7 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
         return;
     }
     emit_expr(cg, arg_idx);
-    ab_str(ab, "    mov rcx, rax\n    call __matum_print_i64\n");
+    ab_str(ab, "    mov rcx, rax\n    call __mtm_w64_print_i64\n");
     ab_str(ab, "    call __matum_print_nl\n");
 }
 
@@ -7358,7 +7392,7 @@ unsafe function emit_tuple_lit_addr_ex(cg: pointer(codegen_ctx::CodegenCtx), idx
     ab_int(ab, cast(i64, slot));
     ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
     ab_int(ab, cast(i64, tsz));
-    ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+    ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n");
     let fstart: i32 = dereference(cg.sr.st_field_start + tsi);
     let fcnt: i32 = dereference(cg.sr.st_field_count + tsi);
     let child: i32 = np.child_head;
@@ -7398,7 +7432,7 @@ unsafe function emit_tuple_lit_addr_ex(cg: pointer(codegen_ctx::CodegenCtx), idx
                 }
                 ab_str(ab, "    mov rdx, rax\n    mov rcx, r11\n    mov r8, ");
                 ab_int(ab, cast(i64, fsz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
             } elseif (ft == TY_F32() || ft == TY_F64()) {
                 emit_expr_as_type(cg, child, ft);
                 ab_str(ab, "    lea rdx, [rbp - ");
@@ -7544,7 +7578,7 @@ unsafe function emit_tup_pattern(cg: pointer(codegen_ctx::CodegenCtx), pat_idx: 
             ab_int(ab, cast(i64, bslot));
             ab_str(ab, "]\n    mov r8, ");
             ab_int(ab, cast(i64, fsz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
         } elseif (ft == TY_F32() || ft == TY_F64()) {
             if (ft == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [r11]\n    movss dword ptr [rbp - "); }
             else { ab_str(ab, "    movsd xmm0, qword ptr [r11]\n    movsd qword ptr [rbp - "); }
@@ -7814,7 +7848,7 @@ unsafe function emit_tuple_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32,
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "]\n    mov r8, ");
             ab_int(ab, cast(i64, result_sz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
         } elseif (ty_is_float(result_ty) != 0) {
             emit_expr_as_type(cg, ap.a, result_ty);
             if (result_ty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
@@ -8200,7 +8234,7 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
                                 ab_int(ab, cast(i64, bslot));
                                 ab_str(ab, "]\n    mov r8, ");
                                 ab_int(ab, cast(i64, psz));
-                                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+                                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
                             } else {
                             ab_str(ab, "    mov rax, qword ptr [rbp - ");
                             ab_int(ab, cast(i64, base_slot));
@@ -8256,7 +8290,7 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
                     ab_int(ab, cast(i64, rslot));
                     ab_str(ab, "]\n    mov r8, ");
                     ab_int(ab, cast(i64, result_sz));
-                    ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+                    ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
                 }
             }
         } elseif (ty_is_float(result_ty) != 0) {
@@ -9258,7 +9292,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 return;
             }
             emit_expr(cg, callee.a);
-            ab_str(ab, "    sub rsp, 32\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __matum_str_len\n    mov rdx, rax\n    mov rax, qword ptr [rsp]\n    add rsp, 32\n");
+            ab_str(ab, "    sub rsp, 32\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __mtm_w64_str_len\n    mov rdx, rax\n    mov rax, qword ptr [rsp]\n    add rsp, 32\n");
             return;
         }
         let fp_local: i32 = -1;
@@ -9640,6 +9674,17 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             } else {
                 sv_tag_abi = extern_decl_abi(cg, cname_off, cname_len);
             }
+            /* TC-0365：直接多文件模式（无 .mtmi）下跨模块具名调用 resolved_fi = -1
+             * 且无 extern 声明，须按默认 ABI 分流；否则误入 Win64 路径，与 manifest
+             * 模式产出的 SysV 代码不一致。内建调用仍走下方内建专用路径。 */
+            if (sv_tag_abi < 0 && is_putchar == 0 && is_print_int == 0 && is_print_chars == 0 &&
+                is_read_line == 0 && is_str_len == 0 && is_str_byte == 0 && is_str_eq == 0 &&
+                is_str_slice == 0 && is_mem_copy == 0 && is_mem_move == 0 && is_mem_set == 0 &&
+                is_mem_cmp == 0 && is_bb_app == 0 && is_bb_read == 0 && is_bb_write == 0 &&
+                is_file_open == 0 && is_file_close == 0 && is_file_read == 0 && is_file_write == 0 &&
+                is_syscall6 == 0 && is_method_call == 0 && fp_local < 0 && fp_global < 0 && fp_field == null) {
+                sv_tag_abi = get_default_abi();
+            }
             let sv_is_sysv: i32 = 0;
             if (sv_tag_abi >= 0) { sv_is_sysv = abi_is_sysv(sv_tag_abi); }
             if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { sv_is_sysv = abi_is_sysv(get_default_abi()); }
@@ -9757,7 +9802,11 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                         sv_kind[sv_units] = 0;
                         sv_slot[sv_units] = sv_etmp;
                         sv_units = sv_units + 1;
-                    } elseif (expr_struct_idx(cg, sv_cur) >= 0 && expr_ptr_depth(cg, sv_cur) == 0) {
+                    } elseif ((expr_struct_idx(cg, sv_cur) >= 0 ||
+                               expr_type_tag(cg, sv_cur, null) == codegen_types::cty_DYN()) &&
+                              expr_ptr_depth(cg, sv_cur) == 0) {
+                        /* TC-0365：dynamic(T) 聚合实参同 struct 传源地址，
+                         * 供被调侧 prm_is_st mem_copy 搬入本地 16 字节槽。 */
                         let _ = emit_lvalue_addr(cg, sv_cur);
                         let sv_stmp: i32 = alloc_temp_slot(cg, 8);
                         ab_str(ab, "    mov qword ptr [rbp - ");
@@ -9874,8 +9923,51 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     }
                     sv_i = sv_i + 1;
                 }
+                /* TC-0365：SysV 间接调用（函数指针）与 Win64 路径一致，先把指针落到
+                 * [rbp - fp_slot] 再 lea rax 指向该槽，供 call qword ptr [rax] 使用。 */
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
+                    if (fp_local >= 0) {
+                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_int(ab, cast(i64, dereference(cg.loc_slots + fp_local)));
+                        ab_str(ab, "]\n");
+                    } elseif (fp_global >= 0) {
+                        ab_str(ab, "    mov rax, qword ptr [");
+                        ab_glob_sym(cg, ab, fp_global);
+                        ab_str(ab, "]\n");
+                    } else {
+                        emit_expr(cg, np.a);
+                    }
+                    cg.next_slot = cg.next_slot + 8;
+                    let fp_slot_sv: i32 = cg.next_slot;
+                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_int(ab, cast(i64, fp_slot_sv));
+                    ab_str(ab, "], rax\n    lea rax, [rbp - ");
+                    ab_int(ab, cast(i64, fp_slot_sv));
+                    ab_str(ab, "]\n");
+                }
                 ab_str(ab, "    call ");
-                if (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
+                elseif (is_putchar) { ab_str(ab, "__matum_putchar"); }
+                elseif (is_print_int) { ab_str(ab, "__matum_print_i64"); }
+                elseif (is_print_chars) { ab_str(ab, "__matum_print_chars"); }
+                elseif (is_read_line) { ab_str(ab, "__matum_read_line"); }
+                elseif (is_str_len) { ab_str(ab, "__matum_str_len"); }
+                elseif (is_str_byte) { ab_str(ab, "__matum_str_byte_at"); }
+                elseif (is_str_eq) { ab_str(ab, "__matum_str_eq"); }
+                elseif (is_str_slice) { ab_str(ab, "__matum_str_slice"); }
+                elseif (is_mem_copy) { ab_str(ab, "__matum_mem_copy"); }
+                elseif (is_mem_move) { ab_str(ab, "__matum_mem_move"); }
+                elseif (is_mem_set) { ab_str(ab, "__matum_mem_set"); }
+                elseif (is_mem_cmp) { ab_str(ab, "__matum_mem_cmp"); }
+                elseif (is_bb_app) { ab_str(ab, "__matum_bb_append"); }
+                elseif (is_bb_read) { ab_str(ab, "__matum_bb_read"); }
+                elseif (is_bb_write) { ab_str(ab, "__matum_bb_write"); }
+                elseif (is_file_open) { ab_str(ab, "__matum_file_open"); }
+                elseif (is_file_close) { ab_str(ab, "__matum_file_close"); }
+                elseif (is_file_read) { ab_str(ab, "__matum_file_read"); }
+                elseif (is_file_write) { ab_str(ab, "__matum_file_write"); }
+                elseif (is_syscall6) { ab_str(ab, "__matum_syscall6"); }
                 else {
                     let cm_sv: i32 = cal_mod;
                     if (cm_sv < 0) { cm_sv = sym_owner_mod(cg, cname_off, cname_len); }
@@ -9990,11 +10082,31 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 arg_ord = arg_ord + 1;
             }
             if (ac <= 4) {
+                /* TC-0365 / CM-12 S2：内建调用（未声明的 str_len/memcpy/... 一族）
+                 * 恒走本路径（extern_decl_abi 对未声明名为 -1）。翻转默认 ABI 后，
+                 * rt_emit_helpers 只发射 SysV 变体助手，故寄存器序必须同步改用
+                 * SysV（rdi,rsi,rdx,rcx）并省略 Win64 shadow space，否则 rcx/rdi
+                 * 错位导致运行期参数错乱。参数发射循环（含 file_open/file_write
+                 * 解引用特例）与 Win64 路径完全共享，不在此改动。 */
+                /* 仅「未声明的内建调用」在此路径上跟随默认 ABI：具名函数/extern
+                 * 已由 sv_is_sysv 判定分流，落到本分支的具名调用必为 Win64 约定
+                 * （如 extern "win64"），不可强制改成 SysV 寄存器序。 */
+                let svb_sysv: i32 = 0;
+                if (resolved_fi < 0 && extern_decl_abi(cg, cname_off, cname_len) < 0) {
+                    svb_sysv = abi_is_sysv(get_default_abi());
+                }
                 /* BUG-069 / TC-0171：实参区每槽 16 字节，槽 j（压栈序）的值在 [rsp + 16*(ac-1-j)]。 */
+                if (svb_sysv != 0) {
+                    if (ac >= 1) { ab_str(ab, "    mov rdi, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+                    if (ac >= 2) { ab_str(ab, "    mov rsi, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+                    if (ac >= 3) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+                    if (ac >= 4) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
+                } else {
                 if (ac >= 4) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
                 if (ac >= 3) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
                 if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
                 if (ac >= 1) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+                }
                 ab_str(ab, "    add rsp, ");
                 ab_int(ab, cast(i64, 16 * ac));
                 ab_ch(ab, 10);
@@ -10020,7 +10132,8 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     ab_int(ab, cast(i64, fp_slot));
                     ab_str(ab, "]\n");
                 }
-                ab_str(ab, "    sub rsp, 32\n    call ");
+                if (svb_sysv == 0) { ab_str(ab, "    sub rsp, 32\n"); }
+                ab_str(ab, "    call ");
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
                 elseif (is_putchar) { ab_str(ab, "__matum_putchar"); }
                 elseif (is_print_int) { ab_str(ab, "__matum_print_i64"); }
@@ -10058,7 +10171,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                         ab_span(ab, cg.src, cname_off, cname_len);
                     }
                 }
-                ab_str(ab, "\n    add rsp, 32\n");
+                if (svb_sysv == 0) { ab_str(ab, "\n    add rsp, 32\n"); } else { ab_ch(ab, 10); }
             } else {
                 /* BUG-069 / TC-0171：栈参路径。先为 shadow space 与栈参区预留空间
                  * （均为 16 的倍数，保持相位），再把栈参搬进 shadow 区之上的栈参区。
@@ -10419,7 +10532,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             ab_int(ab, cast(i64, slot));
             ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
             ab_int(ab, cast(i64, total_sz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n");
             if (np.a >= 0) {
                 if (is_enum_ctor_expr(cg, np.a) != 0) {
                     ab_str(ab, "    lea rax, [rbp - ");
@@ -10434,7 +10547,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     ab_int(ab, cast(i64, slot));
                     ab_str(ab, "]\n    mov r8, ");
                     ab_int(ab, cast(i64, total_sz));
-                    ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+                    ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
                 }
             }
             return;
@@ -10520,13 +10633,13 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n    mov r8, ");
                 ab_int(ab, cast(i64, total_sz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
             } else {
                 ab_str(ab, "    lea rcx, [rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
                 ab_int(ab, cast(i64, total_sz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n");
             }
         }
         return;
@@ -10596,7 +10709,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let _ = emit_lvalue_addr(cg, np.a);
             ab_str(ab, "    mov rcx, rax\n    xor edx, edx\n    mov r8, ");
             ab_int(ab, cast(i64, dereference(cg.en_total_size + assign_ei)));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n");
             let _ = emit_lvalue_addr(cg, np.a);
             push_live_rax(ab);
             emit_enum_ctor_to(cg, np.b, assign_ei);
@@ -10612,7 +10725,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             emit_lvalue_addr(cg, np.b);
             ab_str(ab, "    mov rdx, rax\n    pop rcx\n    add rsp, 8\n    mov r8, ");
             ab_int(ab, cast(i64, dst_sz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
             return;
         }
         let lty: i32 = expr_type_tag(cg, np.a, null);
@@ -10622,7 +10735,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let _ = emit_lvalue_addr(cg, np.b);
             ab_str(ab, "    mov rdx, rax\n    pop rcx\n    add rsp, 8\n    mov r8, ");
             ab_int(ab, cast(i64, dst_sz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
             return;
         }
         if (is_128_ty(lty) != 0) {
@@ -10782,7 +10895,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
                 ab_int(ab, cast(i64, rsz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_set\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n");
                 push_live_rax(ab);
@@ -10796,7 +10909,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n    mov r8, ");
                 ab_int(ab, cast(i64, rsz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n");
             }
@@ -10821,7 +10934,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             ab_int(ab, cast(i64, cg.cur_sret_slot));
             ab_str(ab, "]\n    mov r8, ");
             ab_int(ab, cast(i64, rsz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
             ab_int(ab, cast(i64, cg.cur_sret_slot));
             ab_str(ab, "]\n");
         } elseif (np.a >= 0 && is_enum_ctor_expr(cg, np.a) != 0) {
@@ -11408,7 +11521,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
             ab_int(address(fn_ab), cast(i64, prm_slots[ci]));
             ab_str(address(fn_ab), "]\n    mov r8, ");
             ab_int(address(fn_ab), cast(i64, prm_szs[ci]));
-            ab_str(address(fn_ab), "\n    sub rsp, 32\n    call __matum_mem_copy\n    add rsp, 32\n");
+            ab_str(address(fn_ab), "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
         }
         ci = ci + 1;
     }
@@ -11523,7 +11636,10 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
 }
 
 unsafe function emit_runtime_helpers(ab: pointer(asm_buf::AsmBuf)): void {
-    codegen_runtime::rt_emit_helpers(ab, g_linux_x64, g_darwin_x64);
+    // TC-0365: pass default-ABI SysV flag so runtime helpers emit SysV variants
+    // when the default ABI is flipped (linux-x64 native). Mirrors the single
+    // flip point in codegen_abi via the abi_is_sysv wrapper.
+    codegen_runtime::rt_emit_helpers(ab, g_linux_x64, g_darwin_x64, abi_is_sysv(ast::CALL_ABI_C()));
 }
 
 unsafe function emit_data_section(cg: pointer(codegen_ctx::CodegenCtx)): void {
@@ -12390,6 +12506,12 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         codegen_target::emit_extern_lit(out_ab, "__matum_mem_copy", ":PROC", is_posix_out);
         codegen_target::emit_extern_lit(out_ab, "__matum_mem_move", ":PROC", is_posix_out);
         codegen_target::emit_extern_lit(out_ab, "__matum_mem_set", ":PROC", is_posix_out);
+        /* TC-0365：w64 适配 thunk（硬编码调用点统一命中此名）。 */
+        codegen_target::emit_extern_lit(out_ab, "__mtm_w64_mem_copy", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__mtm_w64_mem_set", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__mtm_w64_str_len", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__mtm_w64_print_str", ":PROC", is_posix_out);
+        codegen_target::emit_extern_lit(out_ab, "__mtm_w64_print_i64", ":PROC", is_posix_out);
         codegen_target::emit_extern_lit(out_ab, "__matum_mem_cmp", ":PROC", is_posix_out);
         codegen_target::emit_extern_lit(out_ab, "__matum_bb_append", ":PROC", is_posix_out);
         codegen_target::emit_extern_lit(out_ab, "__matum_bb_read", ":PROC", is_posix_out);
@@ -12536,6 +12658,12 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         codegen_target::emit_public_lit(out_ab, "__matum_mem_copy", is_posix_out);
         codegen_target::emit_public_lit(out_ab, "__matum_mem_move", is_posix_out);
         codegen_target::emit_public_lit(out_ab, "__matum_mem_set", is_posix_out);
+        /* TC-0365：w64 适配 thunk（rt_emit_helpers 发射，见 codegen_runtime）。 */
+        codegen_target::emit_public_lit(out_ab, "__mtm_w64_mem_copy", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__mtm_w64_mem_set", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__mtm_w64_str_len", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__mtm_w64_print_str", is_posix_out);
+        codegen_target::emit_public_lit(out_ab, "__mtm_w64_print_i64", is_posix_out);
         codegen_target::emit_public_lit(out_ab, "__matum_mem_cmp", is_posix_out);
         codegen_target::emit_public_lit(out_ab, "__matum_bb_append", is_posix_out);
         codegen_target::emit_public_lit(out_ab, "__matum_bb_read", is_posix_out);

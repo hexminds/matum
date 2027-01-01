@@ -2533,6 +2533,10 @@ unsafe function driver_main(): i32 {
             } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "linux-x64") != 0) {
                 g_target_linux = 1;
                 codegen_x64::set_linux_x64(1);
+                /* TC-0365 / CM-12 S2：linux-x64 目标默认 ABI 翻转为 SysV AMD64
+                 * （ADR-0072 Part 2 S2；收口 ADR-0053 决策 11 偏离）。显式标注
+                 * extern "win64"/"sysv64" 仍可覆盖。 */
+                codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64());
                 ai = ai + 1;
                 continue;
             } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "darwin-x64") != 0) {
@@ -2629,6 +2633,10 @@ unsafe function driver_main(): i32 {
     }
     if (target_explicit == 0 && g_host_linux != 0) {
         g_target_linux = 1;
+        /* TC-0365 / CM-12 S2：Linux 宿主默认目标 linux-x64，默认 ABI 同步翻转
+         * 为 SysV（显式目标不在此处翻转——freestanding/uefi 维持 Win64 模型，
+         * 显式 linux-x64 已在参数解析分支翻转）。 */
+        codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64());
     }
 
     /* ADR-0056 / FR-37: cfg target snapshot for parser (shared by all units/imports) */

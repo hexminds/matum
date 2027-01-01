@@ -8,8 +8,12 @@ namespace compiler::codegen_abi;
 use compiler::ast;
 use compiler::asm_buf;
 
-/* ===== ADR-0053 S3 / TC-0179: extern "<abi>" target default ABI and effective ABI ===== */
-/* L2 target default ABI explicit config (decision C): Win64 for now; switch only here. */
+/* ===== ADR-0053 S3 / TC-0179: extern "<abi>" target default ABI and effective ABI =====
+ * TC-0365 / CM-12 S2 (ADR-0072 Part 2): driver flips the default to SysV at both
+ * linux-x64 resolution points (explicit --target=linux-x64 and Linux-host default).
+ * Windows hosted / freestanding / uefi / darwin-x64 keep Win64 (macOS flip = S2b,
+ * gated on a real macOS host). Explicit extern "win64"/"sysv64"/"efiapi" overrides
+ * the default everywhere; switch only here. */
 let g_default_abi: i32 = 2; /* ast::CALL_ABI_WIN64() */
 
 public unsafe function cfg_set_default_abi(abi: i32): void {
@@ -32,10 +36,11 @@ public unsafe function cfg_abi_is_sysv(tag: i32): i32 {
     return 0;
 }
 
-/* TC-0201 / BUG-083：函数指针语境下的「非默认 ABI」按宿主 C11 目标默认 ABI 判定
- * （macOS=SysV，Windows/Linux=Win64）。L2 自身仍按 ADR-0053 决策 11 使用 Win64
- * 代码生成模型；此处只让显式 extern "win64"/"efiapi" 在 Darwin 宿主被诊断，
- * 与 C11 irgen 的 function_abi_allows_pointer 对齐，不改变非 Darwin 分支。 */
+/* TC-0201 / BUG-083：函数指针语境下的「非默认 ABI」判定。
+ * TC-0365 / CM-12 S2 起，通用判定（cfg_abi_is_sysv(tag) != cfg_abi_is_sysv(g_default_abi)）
+ * 随默认 ABI 翻转自动生效：linux-x64 上 extern "win64" 为非默认并被诊断；
+ * darwin-x64 宿主仍走下方 C11 对齐特例（宿主 C11 默认 SysV；matumc 的 darwin
+ * 翻转拆至 S2b 后续卡，须真实 macOS 宿主验证）。 */
 public unsafe function cfg_abi_is_nondefault(tag: i32, darwin_x64: i32): i32 {
     if (darwin_x64 != 0 && (tag == ast::CALL_ABI_WIN64() || tag == ast::CALL_ABI_EFIAPI())) {
         return 1;

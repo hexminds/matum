@@ -10,16 +10,80 @@ namespace compiler::codegen_runtime;
 use compiler::asm_buf;
 use compiler::codegen_target;
 
-public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: i32, darwin_x64: i32): void {
+/* TC-0365 / CM-12 S2：sysv 参数由调用方（codegen_x64）按 codegen_abi 的当前默认
+ * ABI 计算——助手收参约定必须与调用方（matumc 生成代码）的有效 ABI 一致。
+ * 默认 ABI 已翻转为 SysV（linux-x64 目标）时，助手按 SysV 收参并以 SysV 调用
+ * Win32 兼容垫片；Windows / darwin / freestanding / uefi 维持 Win64 文本。 */
+public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: i32, darwin_x64: i32, sysv: i32): void {
     let is_posix: i32 = 0;
     if (linux_x64 != 0 || darwin_x64 != 0) { is_posix = 1; }
     codegen_target::emit_proc_open_lit(ab, "matum_start", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     asm_buf::buf_str(ab, "    call main\n");
-    asm_buf::buf_str(ab, "    mov ecx, eax\n");
+    if (sysv != 0) {
+        asm_buf::buf_str(ab, "    mov edi, eax\n");
+    } else {
+        asm_buf::buf_str(ab, "    mov ecx, eax\n");
+    }
     asm_buf::buf_str(ab, "    call ExitProcess\n");
     codegen_target::emit_proc_close_lit(ab, "matum_start", is_posix);
 
+    if (sysv != 0) {
+        /* SysV: malloc(rdi=size) -> HeapAlloc(heap=1, flags=0, size=rdx) 尾跳 */
+        codegen_target::emit_proc_open_lit(ab, "malloc", is_posix);
+        asm_buf::buf_str(ab, "    mov rdx, rdi\n");
+        asm_buf::buf_str(ab, "    mov edi, 1\n");
+        asm_buf::buf_str(ab, "    xor esi, esi\n");
+        asm_buf::buf_str(ab, "    jmp HeapAlloc\n");
+        codegen_target::emit_proc_close_lit(ab, "malloc", is_posix);
+
+        /* SysV: realloc(rdi=ptr, rsi=size)；NULL -> malloc(size) */
+        codegen_target::emit_proc_open_lit(ab, "realloc", is_posix);
+        asm_buf::buf_str(ab, "    test rdi, rdi\n");
+        asm_buf::buf_str(ab, "    jnz __mtm_realloc_nz\n");
+        asm_buf::buf_str(ab, "    mov rdi, rsi\n");
+        asm_buf::buf_str(ab, "    jmp malloc\n");
+        asm_buf::buf_str(ab, "__mtm_realloc_nz:\n");
+        asm_buf::buf_str(ab, "    mov rcx, rsi\n");
+        asm_buf::buf_str(ab, "    mov rdx, rdi\n");
+        asm_buf::buf_str(ab, "    mov edi, 1\n");
+        asm_buf::buf_str(ab, "    xor esi, esi\n");
+        asm_buf::buf_str(ab, "    jmp HeapReAlloc\n");
+        codegen_target::emit_proc_close_lit(ab, "realloc", is_posix);
+
+        /* SysV: free(rdi=ptr) -> HeapFree(heap=1, flags=0, ptr=rdx) */
+        codegen_target::emit_proc_open_lit(ab, "free", is_posix);
+        asm_buf::buf_str(ab, "    test rdi, rdi\n");
+        asm_buf::buf_str(ab, "    jz __mtm_free_done\n");
+        asm_buf::buf_str(ab, "    mov rdx, rdi\n");
+        asm_buf::buf_str(ab, "    mov edi, 1\n");
+        asm_buf::buf_str(ab, "    xor esi, esi\n");
+        asm_buf::buf_str(ab, "    jmp HeapFree\n");
+        asm_buf::buf_str(ab, "__mtm_free_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "free", is_posix);
+
+        /* TC-0365 / CM-12 S2：Win64 形态硬编码调用点适配层。codegen_x64 的 struct
+         * 拷贝/置零/println/bounds-panic 等发射点保持 rcx/rdx/r8 的 Win64 实参装载
+         * （参数发射与专用特例深度耦合，不在调用点逐个改写）；翻转默认 ABI 后助手
+         * 实体是上方 SysV 变体，由本组 thunk 转换寄存器后尾跳。Win64 宿主（sysv=0）
+         * 不发射本组，调用点直接命中 Win64 实体，行为逐字节不变。 */
+        codegen_target::emit_proc_open_lit(ab, "__mtm_w64_mem_copy", is_posix);
+        asm_buf::buf_str(ab, "    mov rdi, rcx\n    mov rsi, rdx\n    mov rdx, r8\n    jmp __matum_mem_copy\n");
+        codegen_target::emit_proc_close_lit(ab, "__mtm_w64_mem_copy", is_posix);
+        codegen_target::emit_proc_open_lit(ab, "__mtm_w64_mem_set", is_posix);
+        asm_buf::buf_str(ab, "    mov rdi, rcx\n    mov esi, edx\n    mov rdx, r8\n    jmp __matum_mem_set\n");
+        codegen_target::emit_proc_close_lit(ab, "__mtm_w64_mem_set", is_posix);
+        codegen_target::emit_proc_open_lit(ab, "__mtm_w64_str_len", is_posix);
+        asm_buf::buf_str(ab, "    mov rdi, rcx\n    jmp __matum_str_len\n");
+        codegen_target::emit_proc_close_lit(ab, "__mtm_w64_str_len", is_posix);
+        codegen_target::emit_proc_open_lit(ab, "__mtm_w64_print_str", is_posix);
+        asm_buf::buf_str(ab, "    mov rdi, rcx\n    mov esi, edx\n    jmp __matum_print_str\n");
+        codegen_target::emit_proc_close_lit(ab, "__mtm_w64_print_str", is_posix);
+        codegen_target::emit_proc_open_lit(ab, "__mtm_w64_print_i64", is_posix);
+        asm_buf::buf_str(ab, "    mov rdi, rcx\n    jmp __matum_print_i64\n");
+        codegen_target::emit_proc_close_lit(ab, "__mtm_w64_print_i64", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "malloc", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
     asm_buf::buf_str(ab, "    mov [rsp+40], rcx\n");
@@ -66,6 +130,43 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "free", is_posix);
 
+    /* TC-0365 / CM-12 S2：Win64 宿主（sysv=0）下 w64 thunk 为恒等别名——
+     * codegen_x64 的硬编码调用点统一改调 __mtm_w64_* 名，此处直接命中
+     * Win64 实体，寄存器约定不变。 */
+    codegen_target::emit_proc_open_lit(ab, "__mtm_w64_mem_copy", is_posix);
+    asm_buf::buf_str(ab, "    jmp __matum_mem_copy\n");
+    codegen_target::emit_proc_close_lit(ab, "__mtm_w64_mem_copy", is_posix);
+    codegen_target::emit_proc_open_lit(ab, "__mtm_w64_mem_set", is_posix);
+    asm_buf::buf_str(ab, "    jmp __matum_mem_set\n");
+    codegen_target::emit_proc_close_lit(ab, "__mtm_w64_mem_set", is_posix);
+    codegen_target::emit_proc_open_lit(ab, "__mtm_w64_str_len", is_posix);
+    asm_buf::buf_str(ab, "    jmp __matum_str_len\n");
+    codegen_target::emit_proc_close_lit(ab, "__mtm_w64_str_len", is_posix);
+    codegen_target::emit_proc_open_lit(ab, "__mtm_w64_print_str", is_posix);
+    asm_buf::buf_str(ab, "    jmp __matum_print_str\n");
+    codegen_target::emit_proc_close_lit(ab, "__mtm_w64_print_str", is_posix);
+    codegen_target::emit_proc_open_lit(ab, "__mtm_w64_print_i64", is_posix);
+    asm_buf::buf_str(ab, "    jmp __matum_print_i64\n");
+    codegen_target::emit_proc_close_lit(ab, "__mtm_w64_print_i64", is_posix);
+    }
+
+    if (sysv != 0) {
+        /* SysV: __matum_print_str(rdi=ptr, esi=len) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_print_str", is_posix);
+        asm_buf::buf_str(ab, "    push rbx\n");
+        asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+        asm_buf::buf_str(ab, "    mov r10d, esi\n");
+        asm_buf::buf_str(ab, "    mov edi, -11\n");
+        asm_buf::buf_str(ab, "    call GetStdHandle\n");
+        asm_buf::buf_str(ab, "    mov rdi, rax\n");
+        asm_buf::buf_str(ab, "    mov rsi, rbx\n");
+        asm_buf::buf_str(ab, "    mov edx, r10d\n");
+        asm_buf::buf_str(ab, "    xor ecx, ecx\n");
+        asm_buf::buf_str(ab, "    call WriteFile\n");
+        asm_buf::buf_str(ab, "    pop rbx\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_print_str", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_print_str", is_posix);
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push rsi\n");
@@ -85,7 +186,34 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_print_str", is_posix);
+    }
 
+    if (sysv != 0) {
+        /* SysV: __matum_panic_default(rdi=msg)。帧（push rbx + sub rsp, 32，16 字节对齐）：
+         * [rsp..6] "panic: " 前缀，[rsp+8] stderr 句柄，[rsp+16] 换行字节，
+         * [rsp+24] msg 长度。三段都写 stderr；WriteFile(rdi=handle, rsi=buf, edx=len, rcx=0)。
+         * 序列不返回。 */
+        codegen_target::emit_proc_open_lit(ab, "__matum_panic_default", is_posix);
+        asm_buf::buf_str(ab, "    push rbx\n    sub rsp, 32\n");
+        asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp], 112\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 1], 97\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 2], 110\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 3], 105\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 4], 99\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 5], 58\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 6], 32\n");
+        asm_buf::buf_str(ab, "    mov edi, -12\n    call GetStdHandle\n");
+        asm_buf::buf_str(ab, "    mov [rsp + 8], rax\n");
+        asm_buf::buf_str(ab, "    mov rdi, rax\n    mov rsi, rsp\n    mov edx, 7\n    xor ecx, ecx\n    call WriteFile\n");
+        asm_buf::buf_str(ab, "    mov rdi, rbx\n    call __matum_str_len\n");
+        asm_buf::buf_str(ab, "    mov [rsp + 24], eax\n");
+        asm_buf::buf_str(ab, "    mov rdi, [rsp + 8]\n    mov rsi, rbx\n    mov edx, [rsp + 24]\n    xor ecx, ecx\n    call WriteFile\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 16], 10\n");
+        asm_buf::buf_str(ab, "    mov rdi, [rsp + 8]\n    lea rsi, [rsp + 16]\n    mov edx, 1\n    xor ecx, ecx\n    call WriteFile\n");
+        asm_buf::buf_str(ab, "    mov edi, 101\n    call ExitProcess\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_panic_default", is_posix);
+    } else {
     /* ADR-0051 决策 3：hosted 缺处理器的默认 panic 行为。入口 rcx = msg 指针。
      * 帧（push rbx + sub rsp, 80：push 后 rsp 已对齐，再减 16 的倍数保持相位）：
      * [rsp+32] lpOverlapped=0，[rsp+40] bytesWritten，[rsp+48..55] 前缀/换行缓冲，
@@ -112,7 +240,21 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    mov rcx, [rsp + 56]\n    lea rdx, [rsp + 48]\n    mov r8d, 1\n    lea r9, [rsp + 40]\n    call WriteFile\n");
     asm_buf::buf_str(ab, "    mov ecx, 101\n    call ExitProcess\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_panic_default", is_posix);
+    }
 
+    if (sysv != 0) {
+        /* SysV: __matum_print_nl 无参；Linux 输出 LF（BUG-102 / TC-0233）。 */
+        codegen_target::emit_proc_open_lit(ab, "__matum_print_nl", is_posix);
+        asm_buf::buf_str(ab, "    sub rsp, 40\n");
+        codegen_target::emit_lea_sym_prefix(ab, "rdi", is_posix);
+        asm_buf::buf_str(ab, "matum_nl_str");
+        codegen_target::emit_lea_sym_suffix(ab, is_posix);
+        asm_buf::buf_str(ab, "    mov esi, 1\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "    add rsp, 40\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_print_nl", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_print_nl", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 40\n");
     codegen_target::emit_lea_sym_prefix(ab, "rcx", is_posix);
@@ -128,7 +270,52 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    add rsp, 40\n");
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_print_nl", is_posix);
+    }
 
+    if (sysv != 0) {
+        /* SysV: __matum_print_i64(rdi=value) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_print_i64", is_posix);
+        asm_buf::buf_str(ab, "    push rbx\n");
+        asm_buf::buf_str(ab, "    sub rsp, 64\n");
+        asm_buf::buf_str(ab, "    mov rax, rdi\n");
+        asm_buf::buf_str(ab, "    lea rbx, [rsp + 63]\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rbx], 0\n");
+        asm_buf::buf_str(ab, "    xor r8d, r8d\n");
+        asm_buf::buf_str(ab, "    test rax, rax\n");
+        asm_buf::buf_str(ab, "    jns __pi_pos\n");
+        asm_buf::buf_str(ab, "    mov r8d, 1\n");
+        asm_buf::buf_str(ab, "    neg rax\n");
+        asm_buf::buf_str(ab, "__pi_pos:\n");
+        asm_buf::buf_str(ab, "    test rax, rax\n");
+        asm_buf::buf_str(ab, "    jnz __pi_loop\n");
+        asm_buf::buf_str(ab, "    dec rbx\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rbx], 48\n");
+        asm_buf::buf_str(ab, "    jmp __pi_sign\n");
+        asm_buf::buf_str(ab, "__pi_loop:\n");
+        asm_buf::buf_str(ab, "    xor edx, edx\n");
+        asm_buf::buf_str(ab, "    mov rcx, 10\n");
+        asm_buf::buf_str(ab, "    div rcx\n");
+        asm_buf::buf_str(ab, "    add dl, 48\n");
+        asm_buf::buf_str(ab, "    dec rbx\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rbx], dl\n");
+        asm_buf::buf_str(ab, "    test rax, rax\n");
+        asm_buf::buf_str(ab, "    jnz __pi_loop\n");
+        asm_buf::buf_str(ab, "__pi_sign:\n");
+        asm_buf::buf_str(ab, "    test r8d, r8d\n");
+        asm_buf::buf_str(ab, "    jz __pi_out\n");
+        asm_buf::buf_str(ab, "    dec rbx\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rbx], 45\n");
+        asm_buf::buf_str(ab, "__pi_out:\n");
+        asm_buf::buf_str(ab, "    lea rdx, [rsp + 63]\n");
+        asm_buf::buf_str(ab, "    sub rdx, rbx\n");
+        asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+        asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "    add rsp, 64\n");
+        asm_buf::buf_str(ab, "    pop rbx\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_print_i64", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_print_i64", is_posix);
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    sub rsp, 64\n");
@@ -170,6 +357,109 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_print_i64", is_posix);
 
+    asm_buf::buf_str(ab, "    mov rcx, rbx\n");
+    asm_buf::buf_str(ab, "    call __matum_print_str\n");
+    asm_buf::buf_str(ab, "    add rsp, 64\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_i64", is_posix);
+    }
+
+    if (sysv != 0) {
+        /* SysV: __matum_str_len(rdi=s) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_str_len", is_posix);
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    test rdi, rdi\n");
+        asm_buf::buf_str(ab, "    jz __msl_done\n");
+        asm_buf::buf_str(ab, "__msl_loop:\n");
+        asm_buf::buf_str(ab, "    cmp byte ptr [rdi + rax], 0\n");
+        asm_buf::buf_str(ab, "    je __msl_done\n");
+        asm_buf::buf_str(ab, "    inc rax\n");
+        asm_buf::buf_str(ab, "    jmp __msl_loop\n");
+        asm_buf::buf_str(ab, "__msl_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_str_len", is_posix);
+
+        /* SysV: __matum_str_byte_at(rdi=s, rsi=idx) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_str_byte_at", is_posix);
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    test rdi, rdi\n");
+        asm_buf::buf_str(ab, "    jz __msba_done\n");
+        asm_buf::buf_str(ab, "    movzx eax, byte ptr [rdi + rsi]\n");
+        asm_buf::buf_str(ab, "__msba_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_str_byte_at", is_posix);
+
+        /* SysV: __matum_str_eq(rdi=a, rsi=b) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_str_eq", is_posix);
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    test rdi, rdi\n");
+        asm_buf::buf_str(ab, "    jz __mse_done\n");
+        asm_buf::buf_str(ab, "    test rsi, rsi\n");
+        asm_buf::buf_str(ab, "    jz __mse_done\n");
+        asm_buf::buf_str(ab, "__mse_loop:\n");
+        asm_buf::buf_str(ab, "    mov r8b, byte ptr [rdi]\n");
+        asm_buf::buf_str(ab, "    mov r9b, byte ptr [rsi]\n");
+        asm_buf::buf_str(ab, "    cmp r8b, r9b\n");
+        asm_buf::buf_str(ab, "    jne __mse_done\n");
+        asm_buf::buf_str(ab, "    test r8b, r8b\n");
+        asm_buf::buf_str(ab, "    jz __mse_eq\n");
+        asm_buf::buf_str(ab, "    inc rdi\n");
+        asm_buf::buf_str(ab, "    inc rsi\n");
+        asm_buf::buf_str(ab, "    jmp __mse_loop\n");
+        asm_buf::buf_str(ab, "__mse_eq:\n");
+        asm_buf::buf_str(ab, "    mov eax, 1\n");
+        asm_buf::buf_str(ab, "__mse_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_str_eq", is_posix);
+
+        /* SysV: __matum_str_slice(rdi=s, esi=start, edx=end)；夹取后 malloc 拷贝 */
+        codegen_target::emit_proc_open_lit(ab, "__matum_str_slice", is_posix);
+        asm_buf::buf_str(ab, "    push rbx\n");
+        asm_buf::buf_str(ab, "    sub rsp, 32\n");
+        asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+        asm_buf::buf_str(ab, "    mov [rsp], rsi\n");
+        asm_buf::buf_str(ab, "    mov [rsp + 8], rdx\n");
+        asm_buf::buf_str(ab, "    test rsi, rsi\n");
+        asm_buf::buf_str(ab, "    jns __mss_s_ok\n");
+        asm_buf::buf_str(ab, "    mov qword ptr [rsp], 0\n");
+        asm_buf::buf_str(ab, "__mss_s_ok:\n");
+        asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+        asm_buf::buf_str(ab, "    call __matum_str_len\n");
+        asm_buf::buf_str(ab, "    mov rcx, [rsp + 8]\n");
+        asm_buf::buf_str(ab, "    cmp rcx, rax\n");
+        asm_buf::buf_str(ab, "    jle __mss_e1\n");
+        asm_buf::buf_str(ab, "    mov [rsp + 8], rax\n");
+        asm_buf::buf_str(ab, "__mss_e1:\n");
+        asm_buf::buf_str(ab, "    mov rcx, [rsp + 8]\n");
+        asm_buf::buf_str(ab, "    mov rdx, [rsp]\n");
+        asm_buf::buf_str(ab, "    cmp rcx, rdx\n");
+        asm_buf::buf_str(ab, "    jge __mss_e2\n");
+        asm_buf::buf_str(ab, "    mov [rsp + 8], rdx\n");
+        asm_buf::buf_str(ab, "__mss_e2:\n");
+        asm_buf::buf_str(ab, "    mov rcx, [rsp + 8]\n");
+        asm_buf::buf_str(ab, "    sub rcx, [rsp]\n");
+        asm_buf::buf_str(ab, "    mov [rsp + 16], rcx\n");
+        asm_buf::buf_str(ab, "    lea rdi, [rcx + 1]\n");
+        asm_buf::buf_str(ab, "    call malloc\n");
+        asm_buf::buf_str(ab, "    mov rsi, [rsp]\n");
+        asm_buf::buf_str(ab, "    xor ecx, ecx\n");
+        asm_buf::buf_str(ab, "    lea r9, [rbx + rsi]\n");
+        asm_buf::buf_str(ab, "__mss_cp:\n");
+        asm_buf::buf_str(ab, "    cmp rcx, [rsp + 16]\n");
+        asm_buf::buf_str(ab, "    jge __mss_cp_done\n");
+        asm_buf::buf_str(ab, "    mov r8b, byte ptr [r9 + rcx]\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rax + rcx], r8b\n");
+        asm_buf::buf_str(ab, "    inc rcx\n");
+        asm_buf::buf_str(ab, "    jmp __mss_cp\n");
+        asm_buf::buf_str(ab, "__mss_cp_done:\n");
+        asm_buf::buf_str(ab, "    mov rcx, [rsp + 16]\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rax + rcx], 0\n");
+        asm_buf::buf_str(ab, "    add rsp, 32\n");
+        asm_buf::buf_str(ab, "    pop rbx\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_str_slice", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_str_len", is_posix);
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    test rcx, rcx\n");
@@ -256,6 +546,175 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_str_slice", is_posix);
 
+    asm_buf::buf_str(ab, "    add rsp, 32\n");
+    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rsi\n");
+    asm_buf::buf_str(ab, "    pop rbx\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_str_slice", is_posix);
+    }
+
+    if (sysv != 0) {
+        /* SysV: __matum_mem_copy(rdi=dst, rsi=src, rdx=n) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_mem_copy", is_posix);
+        asm_buf::buf_str(ab, "    mov rax, rdi\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    jle __mmc_done\n");
+        asm_buf::buf_str(ab, "    xor r9d, r9d\n");
+        asm_buf::buf_str(ab, "__mmc_loop:\n");
+        asm_buf::buf_str(ab, "    mov r10b, byte ptr [rsi + r9]\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rdi + r9], r10b\n");
+        asm_buf::buf_str(ab, "    inc r9\n");
+        asm_buf::buf_str(ab, "    cmp r9, rdx\n");
+        asm_buf::buf_str(ab, "    jl __mmc_loop\n");
+        asm_buf::buf_str(ab, "__mmc_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_mem_copy", is_posix);
+
+        /* SysV: __matum_mem_move(rdi=dst, rsi=src, rdx=n) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_mem_move", is_posix);
+        asm_buf::buf_str(ab, "    mov rax, rdi\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    jle __mmm_done\n");
+        asm_buf::buf_str(ab, "    cmp rdi, rsi\n");
+        asm_buf::buf_str(ab, "    je __mmm_done\n");
+        asm_buf::buf_str(ab, "    jb __mmm_fwd\n");
+        asm_buf::buf_str(ab, "__mmm_bwd:\n");
+        asm_buf::buf_str(ab, "    dec rdx\n");
+        asm_buf::buf_str(ab, "    mov r10b, byte ptr [rsi + rdx]\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rdi + rdx], r10b\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    jnz __mmm_bwd\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        asm_buf::buf_str(ab, "__mmm_fwd:\n");
+        asm_buf::buf_str(ab, "    xor r9d, r9d\n");
+        asm_buf::buf_str(ab, "__mmm_floop:\n");
+        asm_buf::buf_str(ab, "    mov r10b, byte ptr [rsi + r9]\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rdi + r9], r10b\n");
+        asm_buf::buf_str(ab, "    inc r9\n");
+        asm_buf::buf_str(ab, "    cmp r9, rdx\n");
+        asm_buf::buf_str(ab, "    jl __mmm_floop\n");
+        asm_buf::buf_str(ab, "__mmm_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_mem_move", is_posix);
+
+        /* SysV: __matum_mem_set(rdi=dst, sil=val, rdx=n) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_mem_set", is_posix);
+        asm_buf::buf_str(ab, "    mov rax, rdi\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    jle __mms_done\n");
+        asm_buf::buf_str(ab, "    xor r9d, r9d\n");
+        asm_buf::buf_str(ab, "__mms_loop:\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rdi + r9], sil\n");
+        asm_buf::buf_str(ab, "    inc r9\n");
+        asm_buf::buf_str(ab, "    cmp r9, rdx\n");
+        asm_buf::buf_str(ab, "    jl __mms_loop\n");
+        asm_buf::buf_str(ab, "__mms_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_mem_set", is_posix);
+
+        /* SysV: __matum_mem_cmp(rdi=a, rsi=b, rdx=n) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_mem_cmp", is_posix);
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    jle __mmcmp_done\n");
+        asm_buf::buf_str(ab, "    xor r9d, r9d\n");
+        asm_buf::buf_str(ab, "__mmcmp_loop:\n");
+        asm_buf::buf_str(ab, "    movzx r10d, byte ptr [rdi + r9]\n");
+        asm_buf::buf_str(ab, "    movzx r11d, byte ptr [rsi + r9]\n");
+        asm_buf::buf_str(ab, "    cmp r10d, r11d\n");
+        asm_buf::buf_str(ab, "    jl __mmcmp_lt\n");
+        asm_buf::buf_str(ab, "    jg __mmcmp_gt\n");
+        asm_buf::buf_str(ab, "    inc r9\n");
+        asm_buf::buf_str(ab, "    cmp r9, rdx\n");
+        asm_buf::buf_str(ab, "    jl __mmcmp_loop\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        asm_buf::buf_str(ab, "__mmcmp_lt:\n");
+        asm_buf::buf_str(ab, "    mov rax, -1\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        asm_buf::buf_str(ab, "__mmcmp_gt:\n");
+        asm_buf::buf_str(ab, "    mov eax, 1\n");
+        asm_buf::buf_str(ab, "__mmcmp_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_mem_cmp", is_posix);
+
+        /* SysV: __matum_bb_append(rdi=buf, rsi=len, rdx=cap, rcx=val) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_bb_append", is_posix);
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    test rsi, rsi\n");
+        asm_buf::buf_str(ab, "    js __mbba_done\n");
+        asm_buf::buf_str(ab, "    cmp rsi, rdx\n");
+        asm_buf::buf_str(ab, "    jge __mbba_done\n");
+        asm_buf::buf_str(ab, "    test rcx, rcx\n");
+        asm_buf::buf_str(ab, "    js __mbba_done\n");
+        asm_buf::buf_str(ab, "    cmp rcx, 255\n");
+        asm_buf::buf_str(ab, "    jg __mbba_done\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rdi + rsi], cl\n");
+        asm_buf::buf_str(ab, "    mov eax, 1\n");
+        asm_buf::buf_str(ab, "__mbba_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_bb_append", is_posix);
+
+        /* SysV: __matum_bb_read(rdi=buf, rsi=len, rdx=idx) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_bb_read", is_posix);
+        asm_buf::buf_str(ab, "    mov rax, -1\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    js __mbbr_done\n");
+        asm_buf::buf_str(ab, "    cmp rdx, rsi\n");
+        asm_buf::buf_str(ab, "    jge __mbbr_done\n");
+        asm_buf::buf_str(ab, "    movzx eax, byte ptr [rdi + rdx]\n");
+        asm_buf::buf_str(ab, "__mbbr_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_bb_read", is_posix);
+
+        /* SysV: __matum_bb_write(rdi=buf, rsi=len, rdx=idx, rcx=val) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_bb_write", is_posix);
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    test rdx, rdx\n");
+        asm_buf::buf_str(ab, "    js __mbbw_done\n");
+        asm_buf::buf_str(ab, "    cmp rdx, rsi\n");
+        asm_buf::buf_str(ab, "    jge __mbbw_done\n");
+        asm_buf::buf_str(ab, "    test rcx, rcx\n");
+        asm_buf::buf_str(ab, "    js __mbbw_done\n");
+        asm_buf::buf_str(ab, "    cmp rcx, 255\n");
+        asm_buf::buf_str(ab, "    jg __mbbw_done\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rdi + rdx], cl\n");
+        asm_buf::buf_str(ab, "    mov eax, 1\n");
+        asm_buf::buf_str(ab, "__mbbw_done:\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_bb_write", is_posix);
+
+        /* SysV: __matum_putchar(dil=ch) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_putchar", is_posix);
+        asm_buf::buf_str(ab, "    sub rsp, 40\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 32], dil\n");
+        asm_buf::buf_str(ab, "    lea rdi, [rsp + 32]\n");
+        asm_buf::buf_str(ab, "    mov esi, 1\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "    add rsp, 40\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_putchar", is_posix);
+
+        /* SysV: __matum_print_chars(rdi=s) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_print_chars", is_posix);
+        asm_buf::buf_str(ab, "    sub rsp, 40\n");
+        asm_buf::buf_str(ab, "    test rdi, rdi\n");
+        asm_buf::buf_str(ab, "    jz __mpc_done\n");
+        asm_buf::buf_str(ab, "    xor esi, esi\n");
+        asm_buf::buf_str(ab, "__mpc_len:\n");
+        asm_buf::buf_str(ab, "    cmp byte ptr [rdi + rsi], 0\n");
+        asm_buf::buf_str(ab, "    je __mpc_print\n");
+        asm_buf::buf_str(ab, "    inc esi\n");
+        asm_buf::buf_str(ab, "    jmp __mpc_len\n");
+        asm_buf::buf_str(ab, "__mpc_print:\n");
+        asm_buf::buf_str(ab, "    test esi, esi\n");
+        asm_buf::buf_str(ab, "    jz __mpc_done\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "__mpc_done:\n");
+        asm_buf::buf_str(ab, "    add rsp, 40\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_print_chars", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_mem_copy", is_posix);
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
     asm_buf::buf_str(ab, "    test r8, r8\n");
@@ -407,6 +866,61 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_print_chars", is_posix);
 
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_chars", is_posix);
+    }
+
+    if (sysv != 0) {
+        /* SysV: __matum_read_line(rdi=buf, esi=cap)；rbx=buf、r12=handle、r13=idx、
+         * r14=cap-1（ReadFile 调用会破坏调用方保存寄存器以外的 SysV 传参寄存器）。 */
+        codegen_target::emit_proc_open_lit(ab, "__matum_read_line", is_posix);
+        asm_buf::buf_str(ab, "    test esi, esi\n");
+        asm_buf::buf_str(ab, "    jle __mrl_zero\n");
+        asm_buf::buf_str(ab, "    push rbx\n");
+        asm_buf::buf_str(ab, "    push r12\n");
+        asm_buf::buf_str(ab, "    push r13\n");
+        asm_buf::buf_str(ab, "    push r14\n");
+        asm_buf::buf_str(ab, "    sub rsp, 56\n");
+        asm_buf::buf_str(ab, "    mov rbx, rdi\n");
+        asm_buf::buf_str(ab, "    mov r14d, esi\n");
+        asm_buf::buf_str(ab, "    dec r14d\n");
+        asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+        asm_buf::buf_str(ab, "    mov edi, -10\n");
+        asm_buf::buf_str(ab, "    call GetStdHandle\n");
+        asm_buf::buf_str(ab, "    mov r12, rax\n");
+        asm_buf::buf_str(ab, "__mrl_loop:\n");
+        asm_buf::buf_str(ab, "    cmp r13d, r14d\n");
+        asm_buf::buf_str(ab, "    jge __mrl_done\n");
+        asm_buf::buf_str(ab, "    mov rdi, r12\n");
+        asm_buf::buf_str(ab, "    lea rsi, [rsp + 44]\n");
+        asm_buf::buf_str(ab, "    mov edx, 1\n");
+        asm_buf::buf_str(ab, "    lea rcx, [rsp + 40]\n");
+        asm_buf::buf_str(ab, "    call ReadFile\n");
+        asm_buf::buf_str(ab, "    test eax, eax\n");
+        asm_buf::buf_str(ab, "    jz __mrl_done\n");
+        asm_buf::buf_str(ab, "    cmp dword ptr [rsp + 40], 0\n");
+        asm_buf::buf_str(ab, "    je __mrl_done\n");
+        asm_buf::buf_str(ab, "    movzx eax, byte ptr [rsp + 44]\n");
+        asm_buf::buf_str(ab, "    cmp al, 10\n");
+        asm_buf::buf_str(ab, "    je __mrl_done\n");
+        asm_buf::buf_str(ab, "    cmp al, 13\n");
+        asm_buf::buf_str(ab, "    je __mrl_loop\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rbx + r13], al\n");
+        asm_buf::buf_str(ab, "    inc r13d\n");
+        asm_buf::buf_str(ab, "    jmp __mrl_loop\n");
+        asm_buf::buf_str(ab, "__mrl_done:\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rbx + r13], 0\n");
+        asm_buf::buf_str(ab, "    mov eax, r13d\n");
+        asm_buf::buf_str(ab, "    add rsp, 56\n");
+        asm_buf::buf_str(ab, "    pop r14\n");
+        asm_buf::buf_str(ab, "    pop r13\n");
+        asm_buf::buf_str(ab, "    pop r12\n");
+        asm_buf::buf_str(ab, "    pop rbx\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        asm_buf::buf_str(ab, "__mrl_zero:\n");
+        asm_buf::buf_str(ab, "    xor eax, eax\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_read_line", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_read_line", is_posix);
     asm_buf::buf_str(ab, "    test edx, edx\n");
     asm_buf::buf_str(ab, "    jle __mrl_zero\n");
@@ -455,7 +969,163 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_read_line", is_posix);
+    }
 
+    if (sysv != 0) {
+        /* SysV: __matum_print_f64(xmm0)。帧与 Win64 版一致（push×5 + sub 80）；
+         * 差异：内部调用按 SysV 传参（rdi/esi），指数计数存 [rsp+48]（SysV 下
+         * edi 是传参寄存器，跨 print_i64/print_str 调用不复存活）。 */
+        codegen_target::emit_proc_open_lit(ab, "__matum_print_f64", is_posix);
+        asm_buf::buf_str(ab, "    ucomisd xmm0, xmm0\n");
+        asm_buf::buf_str(ab, "    jp __mpf_nan\n");
+        asm_buf::buf_str(ab, "    push rbx\n");
+        asm_buf::buf_str(ab, "    push rsi\n");
+        asm_buf::buf_str(ab, "    push rdi\n");
+        asm_buf::buf_str(ab, "    push r12\n");
+        asm_buf::buf_str(ab, "    push r13\n");
+        asm_buf::buf_str(ab, "    sub rsp, 80\n");
+        asm_buf::buf_str(ab, "    xor r13d, r13d\n");
+        asm_buf::buf_str(ab, "    movq rax, xmm0\n");
+        asm_buf::buf_str(ab, "    mov rcx, -9223372036854775808\n");
+        asm_buf::buf_str(ab, "    test rax, rcx\n");
+        asm_buf::buf_str(ab, "    jz __mpf_pos\n");
+        asm_buf::buf_str(ab, "    mov r13d, 1\n");
+        asm_buf::buf_str(ab, "    mov rcx, 9223372036854775807\n");
+        asm_buf::buf_str(ab, "    and rax, rcx\n");
+        asm_buf::buf_str(ab, "    movq xmm0, rax\n");
+        asm_buf::buf_str(ab, "__mpf_pos:\n");
+        asm_buf::buf_str(ab, "    mov rcx, 9218868437227405312\n");
+        asm_buf::buf_str(ab, "    cmp rax, rcx\n");
+        asm_buf::buf_str(ab, "    je __mpf_inf\n");
+        asm_buf::buf_str(ab, "    test r13d, r13d\n");
+        asm_buf::buf_str(ab, "    jz __mpf_chk_sci\n");
+        asm_buf::buf_str(ab, "    movsd qword ptr [rsp + 64], xmm0\n");
+        asm_buf::buf_str(ab, "    mov edi, 45\n");
+        asm_buf::buf_str(ab, "    call __matum_putchar\n");
+        asm_buf::buf_str(ab, "    movsd xmm0, qword ptr [rsp + 64]\n");
+        asm_buf::buf_str(ab, "__mpf_chk_sci:\n");
+        asm_buf::buf_str(ab, "    mov rax, 4846369599423283200\n");
+        asm_buf::buf_str(ab, "    movq xmm1, rax\n");
+        asm_buf::buf_str(ab, "    ucomisd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    jae __mpf_sci\n");
+        asm_buf::buf_str(ab, "    mov dword ptr [rsp + 48], 0\n");
+        asm_buf::buf_str(ab, "    jmp __mpf_fixed\n");
+        asm_buf::buf_str(ab, "__mpf_sci:\n");
+        asm_buf::buf_str(ab, "    mov dword ptr [rsp + 48], 0\n");
+        asm_buf::buf_str(ab, "    mov rax, 4621819117588971520\n");
+        asm_buf::buf_str(ab, "    movq xmm1, rax\n");
+        asm_buf::buf_str(ab, "__mpf_sci_loop:\n");
+        asm_buf::buf_str(ab, "    ucomisd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    jb __mpf_sci_round\n");
+        asm_buf::buf_str(ab, "    divsd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    inc dword ptr [rsp + 48]\n");
+        asm_buf::buf_str(ab, "    jmp __mpf_sci_loop\n");
+        asm_buf::buf_str(ab, "__mpf_sci_round:\n");
+        asm_buf::buf_str(ab, "    mov rax, 4621819117307379712\n");
+        asm_buf::buf_str(ab, "    movq xmm2, rax\n");
+        asm_buf::buf_str(ab, "    ucomisd xmm0, xmm2\n");
+        asm_buf::buf_str(ab, "    jb __mpf_fixed\n");
+        asm_buf::buf_str(ab, "    divsd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    inc dword ptr [rsp + 48]\n");
+        asm_buf::buf_str(ab, "__mpf_fixed:\n");
+        asm_buf::buf_str(ab, "    cvttsd2si rbx, xmm0\n");
+        asm_buf::buf_str(ab, "    cvtsi2sd xmm1, rbx\n");
+        asm_buf::buf_str(ab, "    subsd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    mov rax, 4696837146684686336\n");
+        asm_buf::buf_str(ab, "    movq xmm1, rax\n");
+        asm_buf::buf_str(ab, "    mulsd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    mov rax, 4602678819172646912\n");
+        asm_buf::buf_str(ab, "    movq xmm1, rax\n");
+        asm_buf::buf_str(ab, "    addsd xmm0, xmm1\n");
+        asm_buf::buf_str(ab, "    cvttsd2si r12, xmm0\n");
+        asm_buf::buf_str(ab, "    cmp r12, 1000000\n");
+        asm_buf::buf_str(ab, "    jl __mpf_no_carry\n");
+        asm_buf::buf_str(ab, "    sub r12, 1000000\n");
+        asm_buf::buf_str(ab, "    inc rbx\n");
+        asm_buf::buf_str(ab, "__mpf_no_carry:\n");
+        asm_buf::buf_str(ab, "    mov rdi, rbx\n");
+        asm_buf::buf_str(ab, "    call __matum_print_i64\n");
+        asm_buf::buf_str(ab, "    test r12, r12\n");
+        asm_buf::buf_str(ab, "    jz __mpf_exp\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 32], 46\n");
+        asm_buf::buf_str(ab, "    mov rax, r12\n");
+        asm_buf::buf_str(ab, "    mov rcx, 10\n");
+        asm_buf::buf_str(ab, "    xor rdx, rdx\n");
+        asm_buf::buf_str(ab, "    div rcx\n");
+        asm_buf::buf_str(ab, "    add dl, 48\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 38], dl\n");
+        asm_buf::buf_str(ab, "    xor rdx, rdx\n");
+        asm_buf::buf_str(ab, "    div rcx\n");
+        asm_buf::buf_str(ab, "    add dl, 48\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 37], dl\n");
+        asm_buf::buf_str(ab, "    xor rdx, rdx\n");
+        asm_buf::buf_str(ab, "    div rcx\n");
+        asm_buf::buf_str(ab, "    add dl, 48\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 36], dl\n");
+        asm_buf::buf_str(ab, "    xor rdx, rdx\n");
+        asm_buf::buf_str(ab, "    div rcx\n");
+        asm_buf::buf_str(ab, "    add dl, 48\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 35], dl\n");
+        asm_buf::buf_str(ab, "    xor rdx, rdx\n");
+        asm_buf::buf_str(ab, "    div rcx\n");
+        asm_buf::buf_str(ab, "    add dl, 48\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 34], dl\n");
+        asm_buf::buf_str(ab, "    add al, 48\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 33], al\n");
+        asm_buf::buf_str(ab, "    mov esi, 7\n");
+        asm_buf::buf_str(ab, "__mpf_trim:\n");
+        asm_buf::buf_str(ab, "    cmp esi, 2\n");
+        asm_buf::buf_str(ab, "    jle __mpf_print_frac\n");
+        asm_buf::buf_str(ab, "    cmp byte ptr [rsp + rsi + 31], 48\n");
+        asm_buf::buf_str(ab, "    jne __mpf_print_frac\n");
+        asm_buf::buf_str(ab, "    dec esi\n");
+        asm_buf::buf_str(ab, "    jmp __mpf_trim\n");
+        asm_buf::buf_str(ab, "__mpf_print_frac:\n");
+        asm_buf::buf_str(ab, "    lea rdi, [rsp + 32]\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "__mpf_exp:\n");
+        asm_buf::buf_str(ab, "    mov edi, [rsp + 48]\n");
+        asm_buf::buf_str(ab, "    test edi, edi\n");
+        asm_buf::buf_str(ab, "    jz __mpf_done\n");
+        asm_buf::buf_str(ab, "    mov edi, 101\n");
+        asm_buf::buf_str(ab, "    call __matum_putchar\n");
+        asm_buf::buf_str(ab, "    mov edi, 43\n");
+        asm_buf::buf_str(ab, "    call __matum_putchar\n");
+        asm_buf::buf_str(ab, "    movsxd rdi, dword ptr [rsp + 48]\n");
+        asm_buf::buf_str(ab, "    call __matum_print_i64\n");
+        asm_buf::buf_str(ab, "__mpf_done:\n");
+        asm_buf::buf_str(ab, "    add rsp, 80\n");
+        asm_buf::buf_str(ab, "    pop r13\n");
+        asm_buf::buf_str(ab, "    pop r12\n");
+        asm_buf::buf_str(ab, "    pop rdi\n");
+        asm_buf::buf_str(ab, "    pop rsi\n");
+        asm_buf::buf_str(ab, "    pop rbx\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        asm_buf::buf_str(ab, "__mpf_inf:\n");
+        asm_buf::buf_str(ab, "    test r13d, r13d\n");
+        asm_buf::buf_str(ab, "    jz __mpf_pos_inf\n");
+        asm_buf::buf_str(ab, "    mov edi, 45\n");
+        asm_buf::buf_str(ab, "    call __matum_putchar\n");
+        asm_buf::buf_str(ab, "__mpf_pos_inf:\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 32], 105\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 33], 110\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 34], 102\n");
+        asm_buf::buf_str(ab, "    lea rdi, [rsp + 32]\n");
+        asm_buf::buf_str(ab, "    mov esi, 3\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "    jmp __mpf_done\n");
+        asm_buf::buf_str(ab, "__mpf_nan:\n");
+        asm_buf::buf_str(ab, "    sub rsp, 40\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 32], 110\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 33], 97\n");
+        asm_buf::buf_str(ab, "    mov byte ptr [rsp + 34], 110\n");
+        asm_buf::buf_str(ab, "    lea rdi, [rsp + 32]\n");
+        asm_buf::buf_str(ab, "    mov esi, 3\n");
+        asm_buf::buf_str(ab, "    call __matum_print_str\n");
+        asm_buf::buf_str(ab, "    add rsp, 40\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_print_f64", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_print_f64", is_posix);
     asm_buf::buf_str(ab, "    ucomisd xmm0, xmm0\n");
     asm_buf::buf_str(ab, "    jp __mpf_nan\n");
@@ -606,6 +1276,57 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_print_f64", is_posix);
 
+    asm_buf::buf_str(ab, "    lea rcx, [rsp + 32]\n");
+    asm_buf::buf_str(ab, "    mov edx, 3\n");
+    asm_buf::buf_str(ab, "    call __matum_print_str\n");
+    asm_buf::buf_str(ab, "    add rsp, 40\n");
+    asm_buf::buf_str(ab, "    ret\n");
+    codegen_target::emit_proc_close_lit(ab, "__matum_print_f64", is_posix);
+    }
+
+    if (sysv != 0) {
+        /* SysV: __matum_file_open(rdi=path, esi=access, edx=disposition)
+         * -> CreateFileA(rdi=path, rsi=access, rdx=share=3, rcx=sec=0,
+         *    r8d=disposition, r9d=128, [rsp]=template=0) */
+        codegen_target::emit_proc_open_lit(ab, "__matum_file_open", is_posix);
+        asm_buf::buf_str(ab, "    sub rsp, 24\n");
+        asm_buf::buf_str(ab, "    mov r8d, edx\n");
+        asm_buf::buf_str(ab, "    mov edx, 3\n");
+        asm_buf::buf_str(ab, "    xor ecx, ecx\n");
+        asm_buf::buf_str(ab, "    mov r9d, 128\n");
+        asm_buf::buf_str(ab, "    mov qword ptr [rsp], 0\n");
+        asm_buf::buf_str(ab, "    call CreateFileA\n");
+        asm_buf::buf_str(ab, "    add rsp, 24\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_file_open", is_posix);
+
+        /* SysV: __matum_file_close(rdi=handle) -> CloseHandle(rdi=fd) 尾跳 */
+        codegen_target::emit_proc_open_lit(ab, "__matum_file_close", is_posix);
+        asm_buf::buf_str(ab, "    jmp CloseHandle\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_file_close", is_posix);
+
+        /* SysV: __matum_file_read(rdi=handle, rsi=buf, edx=count) -> 返回 nread */
+        codegen_target::emit_proc_open_lit(ab, "__matum_file_read", is_posix);
+        asm_buf::buf_str(ab, "    sub rsp, 24\n");
+        asm_buf::buf_str(ab, "    mov qword ptr [rsp], 0\n");
+        asm_buf::buf_str(ab, "    lea rcx, [rsp]\n");
+        asm_buf::buf_str(ab, "    call ReadFile\n");
+        asm_buf::buf_str(ab, "    mov eax, dword ptr [rsp]\n");
+        asm_buf::buf_str(ab, "    add rsp, 24\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_file_read", is_posix);
+
+        /* SysV: __matum_file_write(rdi=handle, rsi=buf, edx=count) -> 返回 nwritten */
+        codegen_target::emit_proc_open_lit(ab, "__matum_file_write", is_posix);
+        asm_buf::buf_str(ab, "    sub rsp, 24\n");
+        asm_buf::buf_str(ab, "    mov qword ptr [rsp], 0\n");
+        asm_buf::buf_str(ab, "    lea rcx, [rsp]\n");
+        asm_buf::buf_str(ab, "    call WriteFile\n");
+        asm_buf::buf_str(ab, "    mov eax, dword ptr [rsp]\n");
+        asm_buf::buf_str(ab, "    add rsp, 24\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_file_write", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_file_open", is_posix);
     asm_buf::buf_str(ab, "    sub rsp, 56\n");
     asm_buf::buf_str(ab, "    mov dword ptr [rsp + 32], r8d\n");
@@ -646,10 +1367,27 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     asm_buf::buf_str(ab, "    add rsp, 56\n");
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_file_write", is_posix);
+    }
 
-    /* ADR-0055 S1：__syscall6 运行时助手（Win64 传参 -> SysV syscall 寄存器）。
-     * 入参：rcx=nr, rdx=a1, r8=a2, r9=a3, [rsp+40]=a4, [rsp+48]=a5, [rsp+56]=a6。
+    /* ADR-0055 S1：__syscall6 运行时助手。TC-0365 / CM-12 S2 起按默认 ABI 双形态：
+     * SysV（linux-x64）：rdi=nr, rsi=a1, rdx=a2, rcx=a3, r8=a4, r9=a5, [rsp+8]=a6；
+     * Win64（Windows/darwin/freestanding/uefi）：rcx=nr, rdx=a1, r8=a2, r9=a3,
+     * [rsp+40]=a4, [rsp+48]=a5, [rsp+56]=a6。
      * 返回 rax；Darwin 出错时 CF=1 且 rax=errno，此处归一为 -errno；Linux 原样返回。 */
+    if (sysv != 0) {
+        codegen_target::emit_proc_open_lit(ab, "__matum_syscall6", is_posix);
+        asm_buf::buf_str(ab, "    mov rax, rdi\n");
+        asm_buf::buf_str(ab, "    mov r10, rcx\n");
+        asm_buf::buf_str(ab, "    mov rdi, rsi\n");
+        asm_buf::buf_str(ab, "    mov rsi, rdx\n");
+        asm_buf::buf_str(ab, "    mov rdx, r10\n");
+        asm_buf::buf_str(ab, "    mov r10, r8\n");
+        asm_buf::buf_str(ab, "    mov r8, r9\n");
+        asm_buf::buf_str(ab, "    mov r9, qword ptr [rsp + 8]\n");
+        asm_buf::buf_str(ab, "    syscall\n");
+        asm_buf::buf_str(ab, "    ret\n");
+        codegen_target::emit_proc_close_lit(ab, "__matum_syscall6", is_posix);
+    } else {
     codegen_target::emit_proc_open_lit(ab, "__matum_syscall6", is_posix);
     asm_buf::buf_str(ab, "    mov rax, rcx\n");
     asm_buf::buf_str(ab, "    mov r10, r9\n");
@@ -667,4 +1405,5 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
     }
     asm_buf::buf_str(ab, "    ret\n");
     codegen_target::emit_proc_close_lit(ab, "__matum_syscall6", is_posix);
+    }
 }
