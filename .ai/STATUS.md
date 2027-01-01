@@ -6,7 +6,7 @@
 ## Overview
 
 - **Task cards**: 349 (Confirmed 18, Done 302, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 288 (latest: [SESSION-20270101-12](sessions/SESSION-20270101-12.md))
+- **Sessions**: 289 (latest: [SESSION-20270101-13](sessions/SESSION-20270101-13.md))
 - **ADRs**: 79
 - **Open bugs**: 1 (BUG-163)
 
@@ -39,8 +39,8 @@
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-13](sessions/SESSION-20270101-13.md) | GitHub Actions macOS 迁移、ADR-0054 arm64 修订与 BUG-165/BUG-166 修复收口 |
 | 2027-01-01 | [SESSION-20270101-12](sessions/SESSION-20270101-12.md) | CM-15 S2（TC-0349）双前端零堆 `dynamic(Trait)` vtable 发射与方法派发收口 |
 | 2027-01-01 | [SESSION-20270101-11](sessions/SESSION-20270101-11.md) | CM-15 S1（TC-0347）双前端零堆 `dynamic(Trait)` 解析与校验收口 |
 | 2027-01-01 | [SESSION-20270101-10](sessions/SESSION-20270101-10.md) | 处理两份 inbox 交接单（Apache-2.0 / SPDX + tatum TinyCC Ubuntu 复验） |
 | 2027-01-01 | [SESSION-20270101-09](sessions/SESSION-20270101-09.md) | CM-15 起草 ADR-0077（零堆 `dyn(Trait)` 动态 trait 对象）并同步 CM-14 状态 |
-| 2027-01-01 | [SESSION-20270101-08](sessions/SESSION-20270101-08.md) | 修复 BUG-162（C11 `diag_error` 未累计错误计数导致退出码误为 `0`） |

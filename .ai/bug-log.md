@@ -2269,3 +2269,30 @@
 - **判定**：代码缺陷（双前端不一致，违背 I-05 与显式类型原则）。
 - **建议修法**：在 `compiler/src/parser.mtm:1727` 增加 `tokens::buf_eq_lit(p.src, dereference(p.tl.offs + name), dereference(p.tl.lens + name), "_")` 条件，并补 L2 `compile_error` 回归用例。
 - **关联**：`CM-21`、`ADR-0079`
+
+### BUG-165 C11 `dynamic(Trait)` 按值传参与值接收者 thunk 在 SysV ABI（macOS/Linux）下错传裸 `TYPE_STRUCT` 及漏判 `type_is_dyn_trait`
+- **状态**：Fixed（工作区已修，待授权提交；2027-01-01T17:05:00+08:00）
+- **发现时间**：2027-01-01T16:50:36+08:00（GitHub Actions `build-macos` run `53111714483` / `53115623292`）
+- **位置**：
+  - `src/ir/irgen.c:3177`（`build_call_args` 中 `dynamic(Trait)` 按值传参分支误传 `TYPE_STRUCT` 而非 `expected_type`）
+  - `src/ir/irgen.c:4684`（`ensure_dyn_thunk` 中值接收者 struct/enum 转发误传 `TYPE_STRUCT` 而非 `inner_type`）
+  - `src/backend/x64_ir.c`（`sysv_classify_at`、`sysv_describe_value`、`sysv_emit_value_address`、`sysv_emit_call` 4 处漏判 `type_is_dyn_trait`）
+- **现象**：macOS（SysV ABI）下 `dynamic_trait` 套件 `test_heterogeneous_array`、`test_supertrait_dispatch`、`test_value_receiver_thunk` 三条用例均以 `exit=-11`（SIGSEGV）崩溃：caller 将 16 字节胖指针按未知 `TYPE_STRUCT`（size=4，`memory=1`）拷贝 4 字节上栈，而 callee 按 `rdi:rsi` 接收。修复 `build_call_args` 后前两条通过，`test_value_receiver_thunk` 因 thunk 转发同样误传裸 `TYPE_STRUCT` 返回 `exit=24`（期望 `42`）。
+- **判定**：C11 代码缺陷（SysV ABI 与 Win64 分支差异导致 Windows 下未暴露）。
+- **修法**：① `build_call_args` 改传 `expected_type`；② `ensure_dyn_thunk` 改传 `inner_type`；③ `src/backend/x64_ir.c` 上述 4 处 SysV ABI 助手补齐 `type_is_dyn_trait` 判断。
+- **验证**：`silverfox` (macOS) `dynamic_trait` **11/11 PASS** (2.8s)；Windows `dynamic_trait` **11/11 PASS** (1.5s)；`python tools/format.py src/ir/irgen.c src/backend/x64_ir.c` 0 改动。
+- **关联**：`ADR-0077`、`TC-0349`
+
+### BUG-166 POSIX（macOS/Linux）下 `generics` / `ir_ssa` / `utf8_types` / `cfg` 4 个测试套件残留 Windows 假设与过期基线
+- **状态**：Fixed（工作区已修，待授权提交；2027-01-01T17:05:00+08:00）
+- **发现时间**：2027-01-01T16:50:36+08:00（GitHub Actions `build-macos` run `53111714483` / `53115623292`）
+- **位置**：
+  - `tests/generics/test.py:37-47`（`test_generic_symbol_a/b` 未固定 `-O0`）
+  - `tests/ir_ssa/test.py`（`-S` 缺 `-c <asm_path>`、`app.asm` 写死后缀、正则写死 `matum_fn_`+`ENDP`、退出码未按 POSIX 8 位 `& 0xFF` 截断）
+  - `tests/utf8_types/test.py:136`（`test_str_freestanding_no_heap` 的 `-S` 缺 `-c <out_asm>` 且写死读 `.asm`）
+  - `tests/cfg/test.py:207`（POSIX `noncfg_baseline_hw` SHA-256 基线仍为旧值）
+- **现象**：macOS 上 `generics` 51/53、`ir_ssa` 0/1（先在 `FileNotFoundError: test_ssa_regalloc_codegen.asm` 中止，补 `-c` 后暴露其余 7 条 Windows 假设失败）、`utf8_types` 18/19、`cfg` 45/46。
+- **判定**：测试夹具跨平台缺陷与过期 POSIX 基线（`cfg/noncfg_baseline_hw` 实测 `main:` 仅 `matum_str4` / `print__ov3` 序号随标准库演进变化）。
+- **修法**：① `tests/generics/test.py` 为两条符号确定性用例显式加 `'CompilerArgs': ['-O0']`（保留 `ExpectAsmMin: 2` 不放宽断言）；② `tests/ir_ssa/test.py` 补齐 `-c <asm_path>`、`app.asm`/`app.s` 回退、兼容 Tatum 标签/块解析与 POSIX 退出码 `& 0xFF`；③ `tests/utf8_types/test.py` 补齐 `-c str(out_asm)`；④ `tests/cfg/test.py` 更新 POSIX `noncfg_baseline_hw` SHA-256 为 `25A2B55699CB7BBBD70515BD174E254D95BEF75A0D37DEB25D95B61BD8E92863`。
+- **验证**：`silverfox` (macOS)：`generics` **53/53**、`ir_ssa` **74/74**、`utf8_types` **19/19**、`cfg` **46/46** 全部 PASS；Windows 同 4 套件全部 PASS。
+- **关联**：`ADR-0054`、`TC-0334`
