@@ -1588,6 +1588,11 @@ static ASTNode *parse_primary(Parser *p) {
         return at_line(ast_new_string(tok->literal), tok->line);
     }
 
+    if (tok->type == TOK_CSTRING) {
+        advance(p);
+        return at_line(ast_new_cstring(tok->literal), tok->line);
+    }
+
     if (tok->type == TOK_RUNE_LIT) {
         advance(p);
         return at_line(ast_new_rune(tok->literal), tok->line);
@@ -1669,7 +1674,7 @@ static ASTNode *parse_primary(Parser *p) {
         ASTNode *expr = parse_expr(p);
         expect(p, TOK_RPAREN, ")");
         if (!type_is_pointer(target) && !type_is_integer(target) && !type_is_fn(target) &&
-            type_strip_const(target) != TYPE_RUNE) {
+            type_strip_const(target) != TYPE_RUNE && type_strip_const(target) != TYPE_CSTR) {
             diag_error(p->path, tok->line, 0,
                        "cast target must be a pointer, function, or integer type");
             p->had_error = 1;
@@ -1714,6 +1719,33 @@ static ASTNode *parse_primary(Parser *p) {
             /* 元组位置访问：ident.0 / ident.1.0（ADR-0066 S2） */
             if (consume_dot_tuple_index(p, &result))
                 continue;
+            /* Built-in cstr::from_ptr(ptr) constructor (ADR-0079) */
+            if (result->type == AST_IDENT && strcmp(result->value, "cstr") == 0 &&
+                current(p)->type == TOK_SCOPE && peek_token(p)->type == TOK_IDENT &&
+                strcmp(peek_token(p)->literal, "from_ptr") == 0) {
+                advance(p);             /* :: */
+                Token *fn = advance(p); /* from_ptr */
+                if (current(p)->type == TOK_LPAREN) {
+                    advance(p); /* ( */
+                    ASTNode **args = NULL;
+                    int argc = 0, cap = 0;
+                    while (current(p)->type != TOK_RPAREN && current(p)->type != TOK_EOF) {
+                        ASTNode *a = parse_expr(p);
+                        if (argc >= cap) {
+                            cap = cap ? cap * 2 : 4;
+                            args = (ASTNode **)realloc(args, sizeof(ASTNode *) * cap);
+                        }
+                        args[argc++] = a;
+                        if (current(p)->type == TOK_COMMA)
+                            advance(p);
+                        else
+                            break;
+                    }
+                    expect(p, TOK_RPAREN, ")");
+                    ast_free(result);
+                    return at_line(ast_new_func_call("cstr::from_ptr", args, argc), fn->line);
+                }
+            }
             /* 检查是否是 enum 变体访问；具体枚举由 module.c 在命名空间解析后校验 */
             if (result->type == AST_IDENT &&
                 (enum_registry_lookup(result->value) || current(p)->type == TOK_SCOPE)) {
@@ -2215,6 +2247,10 @@ static VarType parse_type_spec(Parser *p) {
     if (t == TOK_RUNE) {
         advance(p);
         return TYPE_RUNE;
+    }
+    if (t == TOK_IDENT && strcmp(current(p)->literal, "cstr") == 0) {
+        advance(p);
+        return TYPE_CSTR;
     }
     if (t == TOK_LPAREN) {
         if (peek_token(p)->type == TOK_RPAREN) {

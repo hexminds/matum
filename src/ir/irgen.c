@@ -1872,6 +1872,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
         return question_expr_type_cx(cx, node);
     case AST_STRING:
         return TYPE_STRING;
+    case AST_CSTRING:
+        return TYPE_CSTR;
     case AST_RUNE:
         return TYPE_RUNE;
     case AST_UNIT:
@@ -2048,6 +2050,8 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return TYPE_VOID;
         if (strcmp(node->call_name, "panic") == 0)
             return TYPE_NEVER;
+        if (strcmp(node->call_name, "cstr::from_ptr") == 0)
+            return TYPE_CSTR;
         ASTNode *decl = resolve_function_call(cx, node);
         return decl ? decl->func_ret_type : TYPE_INT;
     }
@@ -5117,6 +5121,25 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
         return lower_atomic_cmpxchg(cx, node);
     if (strcmp(name, "memory_barrier") == 0)
         return lower_memory_barrier(cx, node);
+    if (strcmp(name, "cstr::from_ptr") == 0) {
+        if (cx->unsafe_depth < 1) {
+            irgen_error_at(node, "'cstr::from_ptr' requires an unsafe block or function");
+            return ir_imm(0, TYPE_CSTR);
+        }
+        if (node->arg_count != 1) {
+            irgen_error_at(node, "'cstr::from_ptr' expects 1 argument");
+            return ir_imm(0, TYPE_CSTR);
+        }
+        VarType at = type_strip_const(expr_type_cx(cx, node->args[0]));
+        if (!type_is_pointer(at)) {
+            irgen_error_at(node, "'cstr::from_ptr' expects a pointer argument");
+            return ir_imm(0, TYPE_CSTR);
+        }
+        IrOperand val = lower_expr(cx, node->args[0]);
+        val.type = TYPE_CSTR;
+        return val;
+    }
+
     if (strcmp(name, "linear_into_raw") == 0 || strcmp(name, "linear_from_raw") == 0) {
         if (node->arg_count != 1) {
             char msg[160];
@@ -5693,8 +5716,10 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
     int source_is_int = type_is_integer(source_type) || source_is_enum ||
                         type_strip_const(source_type) == TYPE_RUNE;
     int source_is_ptr = type_is_pointer(source_type);
+    int source_is_cstr = (type_strip_const(source_type) == TYPE_CSTR);
     int target_is_int = type_is_integer(target) || type_strip_const(target) == TYPE_RUNE;
     int target_is_ptr = type_is_pointer(target);
+    int target_is_cstr = (type_strip_const(target) == TYPE_CSTR);
 
     /* 函数指针与 pointer(byte)/pointer(u8) 之间仅允许显式未检查往返。 */
     int byte_ptr_source = source_is_ptr && (type_pointee(source_type) == TYPE_BYTE ||
@@ -5708,6 +5733,9 @@ static IrOperand lower_cast(GenCtx *cx, ASTNode *node) {
             irgen_error_at(node, "function pointer can only be cast to a matching "
                                  "function type or pointer(byte)/pointer(u8)");
         }
+    } else if ((source_is_cstr && target_is_ptr) || (source_is_ptr && target_is_cstr) ||
+               (source_is_cstr && target_is_cstr)) {
+        /* ADR-0079: explicit 8-byte pointer reinterpret between CStr and pointer(T) */
     } else {
         if (source_is_enum && !target_is_int)
             irgen_error_at(node, "enum values can only be cast to an integer type");
@@ -5745,6 +5773,14 @@ static int check_str_rune_implicit_conv(ASTNode *node, VarType from, VarType to,
     }
     if (f == TYPE_STRING && t == TYPE_STR) {
         irgen_error_at(node, "cannot implicitly convert 'String' to 'str'");
+        return 1;
+    }
+    if (f == TYPE_CSTR && (t == TYPE_STR || t == TYPE_STRING)) {
+        irgen_error_at(node, "cannot implicitly convert 'cstr' to string type");
+        return 1;
+    }
+    if ((f == TYPE_STR || f == TYPE_STRING) && t == TYPE_CSTR) {
+        irgen_error_at(node, "cannot implicitly convert string type to 'cstr'");
         return 1;
     }
     if (f == TYPE_RUNE && is_int_or_char_type(t)) {
@@ -6807,6 +6843,16 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         IrOperand op = ir_none();
         op.kind = IRV_STR;
         op.type = TYPE_STRING;
+        op.lit_index = idx;
+        return op;
+    }
+    case AST_CSTRING: {
+        int idx = ir_add_string(P, node->value);
+        if (cx->ssa_func)
+            cx->ssa_func->incomplete = 1;
+        IrOperand op = ir_none();
+        op.kind = IRV_CSTR;
+        op.type = TYPE_CSTR;
         op.lit_index = idx;
         return op;
     }

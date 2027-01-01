@@ -72,6 +72,8 @@ public unsafe function AST_TUPLE_LIT(): i32 { return 50; }
 public unsafe function AST_RANGE(): i32 { return 51; }
 /* ADR-0075: comptime { ... } 编译期求值块。a 为 block 节点。 */
 public unsafe function AST_COMPTIME_BLOCK(): i32 { return 52; }
+/* ADR-0079: c"..." C 字符串字面量。 */
+public unsafe function AST_CSTRING(): i32 { return 53; }
 
 /* ADR-0033：类型标志位。与 C11 前端高位编码一致，复用 AstNode.flags 高位。
  * 位 256  const   绑定不可重赋值（T* const）

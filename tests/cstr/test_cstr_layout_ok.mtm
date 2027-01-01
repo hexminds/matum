@@ -1,0 +1,19 @@
+static_assert(size_of(cstr) == 8);
+static_assert(align_of(cstr) == 8);
+
+function main(): i32 {
+    let c: cstr = c"hi";
+    let p: pointer(u8) = cast(pointer(u8), c);
+    unsafe {
+        if (dereference(p) != 104) { return 1; }
+        if (dereference(p + 1) != 105) { return 2; }
+        if (dereference(p + 2) != 0) { return 3; }
+        let c2: cstr = cast(cstr, p);
+        let p2: pointer(u8) = cast(pointer(u8), c2);
+        if (dereference(p2) != 104) { return 4; }
+        let c3: cstr = cstr::from_ptr(p);
+        let p3: pointer(u8) = cast(pointer(u8), c3);
+        if (dereference(p3 + 1) != 105) { return 5; }
+    }
+    return 0;
+}

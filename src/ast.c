@@ -68,6 +68,8 @@ static int struct_field_type_size(VarType t) {
     case TYPE_STRING:
     case TYPE_STR:
         return 16;
+    case TYPE_CSTR:
+        return 8;
     case TYPE_RUNE:
         return 4;
     default:
@@ -597,6 +599,8 @@ const char *var_type_name(VarType t) {
         return "enum";
     case TYPE_STR:
         return "str";
+    case TYPE_CSTR:
+        return "cstr";
     case TYPE_RUNE:
         return "rune";
     case TYPE_UNIT:
@@ -1094,6 +1098,13 @@ ASTNode *ast_new_string(const char *value) {
     return node;
 }
 
+ASTNode *ast_new_cstring(const char *value) {
+    ASTNode *node = ast_alloc(AST_CSTRING);
+    node->value = strdup(value);
+    node->var_type = TYPE_CSTR;
+    return node;
+}
+
 ASTNode *ast_new_rune(const char *value) {
     ASTNode *node = ast_alloc(AST_RUNE);
     node->value = strdup(value);
@@ -1459,6 +1470,7 @@ void enum_payload_layout(VarType t, int *out_size, int *out_align) {
             break;
         case TYPE_STRING:
         case TYPE_STR:
+        case TYPE_CSTR:
             align = 8;
             break;
         case TYPE_RUNE:

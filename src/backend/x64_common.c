@@ -41,6 +41,7 @@ int type_size(VarType t) {
     case TYPE_F64:
     case TYPE_USIZE:
     case TYPE_ISIZE:
+    case TYPE_CSTR:
         return 8;
     case TYPE_I128:
     case TYPE_U128:
@@ -92,6 +93,7 @@ int is_64bit_type(VarType t) {
     case TYPE_I64:
     case TYPE_U64:
     case TYPE_F64:
+    case TYPE_CSTR:
         return 1;
     /* usize/isize 的语义是「指针宽度」，按实际宽度判断，
      * 这样即便将来引入 32 位后端（usize = 4 字节）也不会被当成 64 位处理 */

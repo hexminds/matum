@@ -1,0 +1,6 @@
+function main(): i32 {
+    let c: cstr = c"hi";
+    let s: str = c;
+    let _ = s;
+    return 0;
+}

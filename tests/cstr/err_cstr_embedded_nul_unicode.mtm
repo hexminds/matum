@@ -1,0 +1,5 @@
+function main(): i32 {
+    let c: cstr = c"a\u0000b";
+    let _ = c;
+    return 0;
+}

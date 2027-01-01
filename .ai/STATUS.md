@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 354 (Confirmed 18, Done 307, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 294 (latest: [SESSION-20270101-18](sessions/SESSION-20270101-18.md))
+- **Task cards**: 355 (Confirmed 18, Done 308, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 295 (latest: [SESSION-20270101-19](sessions/SESSION-20270101-19.md))
 - **ADRs**: 81
-- **Open bugs**: 1 (BUG-163)
+- **Open bugs**: 2 (BUG-163, BUG-167)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0355](task-cards/TC-0355-cm21-s2-cstr-literals.md) | Done | L2 | 2027-01-01T19:38:00+08:00 | CM-21 S2: Built-in cstr type and c"..." literals (dual frontend) |
 | [TC-0354](task-cards/TC-0354-unified-compiler-stage-naming.md) | Done | L2 | 2027-01-01T19:22:00+08:00 | Unify compiler stage naming to matumc-stage{0,1,2,3} and emit final bootstrap/matumc |
 | [TC-0353](task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Done | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
 | [TC-0352](task-cards/TC-0352-cm21-s1-contextual-literal-typing.md) | Done | L2 | 2027-01-01T18:40:00+08:00 | CM-21 S1: Contextual integer literal typing, range checks, and strict overload ambiguity rejection |
 | [TC-0351](task-cards/TC-0351-shared-tools-config-and-drift-manifest.md) | Done | L2 | 2027-01-01 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) |
-| [TC-0350](task-cards/TC-0350-english-source-of-truth-docs-translation.md) | Done | L2 | 2027-01-01 | Translate key controlled documents to English source of truth with zh-Hans mirrors |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-19](sessions/SESSION-20270101-19.md) | Built-in `cstr` and `c"..."` Literals (CM-21 S2 / TC-0355) |
 | 2027-01-01 | [SESSION-20270101-18](sessions/SESSION-20270101-18.md) | Unified Compiler Stage Naming (TC-0354 / ADR-0081) |
 | 2027-01-01 | [SESSION-20270101-17](sessions/SESSION-20270101-17.md) | Retire L1 Single-File Bootstrap & Rename Bootstrap Artifacts (TC-0353 / ADR-0080) |
 | 2027-01-01 | [SESSION-20270101-16](sessions/SESSION-20270101-16.md) | Convert tracked non-test `.mtm` SPDX copyright headers to `/* ... */` (`ADR-0078`, committed as `e7… |
 | 2027-01-01 | [SESSION-20270101-15](sessions/SESSION-20270101-15.md) | Complete the remaining batches of `TC-0350`: translate `docs/traceability.md`, `docs/technology-sel… |
-| 2027-01-01 | [SESSION-20270101-14](sessions/SESSION-20270101-14.md) | Align `matum` public-repo documentation with international English-as-source-of-truth standards, re… |

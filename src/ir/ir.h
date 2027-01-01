@@ -35,6 +35,7 @@ typedef enum {
     IRV_IMM,    /* 整数立即数 */
     IRV_FLOAT,  /* 浮点字面量（lit_index 指向 IrProgram.floats） */
     IRV_STR,    /* 字符串字面量（lit_index 指向 IrProgram.strings） */
+    IRV_CSTR,   /* C 字符串字面量单指针（lit_index 指向 IrProgram.strings，ADR-0079） */
     IRV_FUNC,   /* 函数符号（取地址用，暂未使用） */
     IRV_LABEL
 } IrVarKind;

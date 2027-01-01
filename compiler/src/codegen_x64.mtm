@@ -445,6 +445,7 @@ unsafe function TY_FN(): i32 { return codegen_types::cty_FN(); }
 unsafe function TY_I128(): i32 { return codegen_types::cty_I128(); }
 unsafe function TY_U128(): i32 { return codegen_types::cty_U128(); }
 unsafe function TY_STR(): i32 { return codegen_types::cty_STR(); }
+unsafe function TY_CSTR(): i32 { return codegen_types::cty_CSTR(); }
 unsafe function TY_RUNE(): i32 { return codegen_types::cty_RUNE(); }
 unsafe function TY_UNIT(): i32 { return codegen_types::cty_UNIT(); }
 unsafe function TY_NEVER(): i32 { return codegen_types::cty_NEVER(); }
@@ -466,6 +467,14 @@ unsafe function check_l2_str_rune_conv(cg: pointer(codegen_ctx::CodegenCtx), lin
     }
     if (from_t == TY_STRING() && to_t == TY_STR()) {
         diag::diag_error(line, col, "cannot implicitly convert 'String' to 'str'");
+        return 1;
+    }
+    if (from_t == TY_CSTR() && (to_t == TY_STR() || to_t == TY_STRING())) {
+        diag::diag_error(line, col, "cannot implicitly convert 'cstr' to string type");
+        return 1;
+    }
+    if ((from_t == TY_STR() || from_t == TY_STRING()) && to_t == TY_CSTR()) {
+        diag::diag_error(line, col, "cannot implicitly convert string type to 'cstr'");
         return 1;
     }
     if (from_t == TY_RUNE() && ty_is_int_or_char_l2(to_t) != 0) {
@@ -515,6 +524,7 @@ unsafe function node_type_tag(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(
     if (tokens::buf_eq_lit(cg.src, off, len, "String") ||
         tokens::buf_eq_lit(cg.src, off, len, "string")) { return TY_STRING(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "str")) { return TY_STR(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "cstr")) { return TY_CSTR(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "rune")) { return TY_RUNE(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "(")) { return TY_UNIT(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "never")) { return TY_NEVER(); }
@@ -633,6 +643,7 @@ unsafe function type_tok_tag(cg: pointer(codegen_ctx::CodegenCtx), tok: i32): i3
     if (tokens::buf_eq_lit(cg.src, off, len, "String") ||
         tokens::buf_eq_lit(cg.src, off, len, "string")) { return TY_STRING(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "str")) { return TY_STR(); }
+    if (tokens::buf_eq_lit(cg.src, off, len, "cstr")) { return TY_CSTR(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "rune")) { return TY_RUNE(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "(")) { return TY_UNIT(); }
     if (tokens::buf_eq_lit(cg.src, off, len, "never")) { return TY_NEVER(); }
@@ -4974,6 +4985,7 @@ unsafe function ab_ty_tag(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_
     if (t == TY_F64()) { ab_str(ab, "f64"); return; }
     if (t == TY_STRING()) { ab_str(ab, "str"); return; }
     if (t == TY_STR()) { ab_str(ab, "zstr"); return; }
+    if (t == TY_CSTR()) { ab_str(ab, "cstr"); return; }
     if (t == TY_RUNE()) { ab_str(ab, "rune"); return; }
     if (t == TY_UNIT()) { ab_str(ab, "unit"); return; }
     if (t == TY_NEVER()) { ab_str(ab, "never"); return; }
@@ -5305,6 +5317,7 @@ unsafe function ty_tag_name(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(as
     if (t == TY_F64()) { ab_str(ab, "f64"); return; }
     if (t == TY_STRING()) { ab_str(ab, "String"); return; }
     if (t == TY_STR()) { ab_str(ab, "str"); return; }
+    if (t == TY_CSTR()) { ab_str(ab, "cstr"); return; }
     if (t == TY_RUNE()) { ab_str(ab, "rune"); return; }
     if (t == TY_UNIT()) { ab_str(ab, "()"); return; }
     if (t == TY_NEVER()) { ab_str(ab, "never"); return; }
@@ -5342,6 +5355,7 @@ unsafe function expr_type_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, ou
     }
     if (np.kind == ast::AST_FLOAT()) { return TY_F64(); }
     if (np.kind == ast::AST_STRING()) { return TY_STRING(); }
+    if (np.kind == ast::AST_CSTRING()) { return TY_CSTR(); }
     if (np.kind == ast::AST_RUNE()) { return TY_RUNE(); }
     if (np.kind == ast::AST_UNIT()) { return TY_UNIT(); }
     if (np.kind == ast::AST_TUPLE_LIT()) {
@@ -5478,9 +5492,19 @@ unsafe function expr_type_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, ou
                 expr_type_tag(cg, callee.a, null) == TY_STRING()) {
                 return TY_STR();
             }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "from_ptr") != 0) {
+                let csn: pointer(ast::AstNode) = ast::ast_get(cg.pool, callee.a);
+                if (csn != null && csn.kind == ast::AST_IDENT() &&
+                    tokens::buf_eq_lit(cg.src, csn.text_off, csn.text_len, "cstr") != 0) {
+                    return TY_CSTR();
+                }
+            }
         }
         if (cname_len > 0 && tokens::buf_eq_lit(cg.src, cname_off, cname_len, "panic") != 0) {
             return TY_NEVER();
+        }
+        if (cname_len > 0 && tokens::buf_eq_lit(cg.src, cname_off, cname_len, "cstr::from_ptr") != 0) {
+            return TY_CSTR();
         }
         if (cname_len > 0 &&
             (sr_is_str_fn(cg.sr, cg.src, cname_off, cname_len) != 0 ||
@@ -6888,6 +6912,7 @@ unsafe function tupc_append_tag(cg: pointer(codegen_ctx::CodegenCtx), tag: i32, 
     if (tag == TY_F64()) { tupc_lit("f64"); return; }
     if (tag == TY_STRING()) { tupc_lit("String"); return; }
     if (tag == TY_STR()) { tupc_lit("str"); return; }
+    if (tag == TY_CSTR()) { tupc_lit("cstr"); return; }
     if (tag == TY_RUNE()) { tupc_lit("rune"); return; }
     if (tag == TY_I128()) { tupc_lit("i128"); return; }
     if (tag == TY_U128()) { tupc_lit("u128"); return; }
@@ -8425,7 +8450,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         return;
     }
 
-    if (np.kind == ast::AST_STRING()) {
+    if (np.kind == ast::AST_STRING() || np.kind == ast::AST_CSTRING()) {
         let sid: i32 = add_string(cg, np.text_off, np.text_len);
         let is_posix_sl: i32 = is_posix_target();
         codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_sl);
@@ -8718,7 +8743,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         let ct: i32 = node_type_tag(cg, np);
         let ctok: i32 = 0;
         if ((ct >= TY_I8() && ct <= TY_CHAR()) || ct == TY_PTR() ||
-            ct == TY_FN() || ct == TY_RUNE() || is_128_ty(ct) != 0) {
+            ct == TY_FN() || ct == TY_RUNE() || ct == TY_CSTR() || is_128_ty(ct) != 0) {
             ctok = 1;
         }
         if (ctok == 0) {
@@ -9330,6 +9355,15 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
                 return;
             }
+            if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "cstr::from_ptr") != 0) {
+                if (cg.unsafe_depth < 1) {
+                    diag::diag_error(np.line, 0, "'cstr::from_ptr' requires an unsafe block or function");
+                }
+                if (np.child_head >= 0) {
+                    emit_expr(cg, np.child_head);
+                }
+                return;
+            }
             /* ADR-0051：panic 内建（与 volatile_read / atomic_load 同族，编译器识别的名字）。 */
             if (tokens::buf_eq_lit(cg.src, cname_off, cname_len, "panic") != 0) {
                 emit_call_builtin_panic(cg, np);
@@ -9427,6 +9461,17 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let cal_mod: i32 = ALIAS_NONE();
             if (callee != null && callee.kind == ast::AST_FIELD()) {
                 let b_cal: pointer(ast::AstNode) = ast::ast_get(cg.pool, callee.a);
+                if (b_cal != null && b_cal.kind == ast::AST_IDENT() &&
+                    tokens::buf_eq_lit(cg.src, b_cal.text_off, b_cal.text_len, "cstr") != 0 &&
+                    tokens::buf_eq_lit(cg.src, cname_off, cname_len, "from_ptr") != 0) {
+                    if (cg.unsafe_depth < 1) {
+                        diag::diag_error(np.line, 0, "'cstr::from_ptr' requires an unsafe block or function");
+                    }
+                    if (np.child_head >= 0) {
+                        emit_expr(cg, np.child_head);
+                    }
+                    return;
+                }
                 if (b_cal != null && b_cal.kind == ast::AST_IDENT()) {
                     cal_mod = resolve_import_alias(cg, b_cal.text_off, b_cal.text_len);
                 }
@@ -11469,7 +11514,7 @@ unsafe function add_extern_unique_mod(cg: pointer(codegen_ctx::CodegenCtx), off:
         }
         i = i + 1;
     }
-    if (cg.ext_count < 256) {
+    if (cg.ext_count < 512) {
         dereference(cg.ext_offs + cg.ext_count) = off;
         dereference(cg.ext_lens + cg.ext_count) = len;
         dereference(cg.ext_mods + cg.ext_count) = mod_idx;
@@ -11694,9 +11739,9 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     el_ext_count = 0;
     el_alias_count = 0;
 
-    cg.ext_offs = cast(pointer(i32), malloc(256 * 4));
-    cg.ext_lens = cast(pointer(i32), malloc(256 * 4));
-    cg.ext_mods = cast(pointer(i32), malloc(256 * 4));
+    cg.ext_offs = cast(pointer(i32), malloc(512 * 4));
+    cg.ext_lens = cast(pointer(i32), malloc(512 * 4));
+    cg.ext_mods = cast(pointer(i32), malloc(512 * 4));
     cg.ext_count = 0;
     cg.ext_data_offs = cast(pointer(i32), malloc(256 * 4));
     cg.ext_data_lens = cast(pointer(i32), malloc(256 * 4));

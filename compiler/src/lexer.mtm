@@ -153,6 +153,66 @@ public unsafe function lex_source(src: pointer(byte), src_len: i32, tl: pointer(
             continue;
         }
 
+        // C-string literal c"..." (ADR-0079)
+        if (ch == 99 && i + 1 < src_len && cast(i32, dereference(src + (i + 1))) == 34) {
+            let start_line: i32 = line;
+            let start_col: i32 = col;
+            let qstart: i32 = i + 1;
+            i = i + 2;
+            col = col + 2;
+            let closed: i32 = 0;
+            let has_nul: i32 = 0;
+            while (i < src_len) {
+                let c: i32 = cast(i32, dereference(src + i));
+                if (c == 92 && i + 1 < src_len) {
+                    let esc: i32 = cast(i32, dereference(src + (i + 1)));
+                    if (esc == 48) {
+                        has_nul = 1;
+                    } elseif (esc == 117 || esc == 85) {
+                        let want: i32 = 4;
+                        if (esc == 85) { want = 8; }
+                        let k: i32 = 0;
+                        let cp: i32 = 0;
+                        let ok: i32 = 1;
+                        while (k < want) {
+                            if (i + 2 + k >= src_len) { ok = 0; break; }
+                            let hc: i32 = cast(i32, dereference(src + (i + 2 + k)));
+                            let hv: i32 = -1;
+                            if (hc >= 48 && hc <= 57) { hv = hc - 48; }
+                            elseif (hc >= 97 && hc <= 102) { hv = 10 + (hc - 97); }
+                            elseif (hc >= 65 && hc <= 70) { hv = 10 + (hc - 65); }
+                            if (hv < 0) { ok = 0; break; }
+                            cp = (cp << 4) | hv;
+                            k = k + 1;
+                        }
+                        if (ok != 0 && cp == 0) { has_nul = 1; }
+                    }
+                    i = i + 2;
+                    col = col + 2;
+                    continue;
+                }
+                if (c == 34) {
+                    i = i + 1;
+                    col = col + 1;
+                    closed = 1;
+                    break;
+                }
+                if (c == 10) {
+                    break;
+                }
+                i = i + 1;
+                col = col + 1;
+            }
+            if (closed == 0) {
+                diag::diag_error(start_line, start_col, "unterminated string literal");
+            } elseif (has_nul != 0) {
+                diag::diag_error(start_line, start_col, "c-string literal cannot contain embedded NUL byte");
+            } else {
+                tok_push(tl, tokens::TK_CSTRING(), start_line, start_col, qstart, i - qstart);
+            }
+            continue;
+        }
+
         // String literal "..."
         if (ch == 34) {
             let start: i32 = i;

@@ -2296,3 +2296,12 @@
 - **修法**：① `tests/generics/test.py` 为两条符号确定性用例显式加 `'CompilerArgs': ['-O0']`（保留 `ExpectAsmMin: 2` 不放宽断言）；② `tests/ir_ssa/test.py` 补齐 `-c <asm_path>`、`app.asm`/`app.s` 回退、兼容 Tatum 标签/块解析与 POSIX 退出码 `& 0xFF`；③ `tests/utf8_types/test.py` 补齐 `-c str(out_asm)`；④ `tests/cfg/test.py` 更新 POSIX `noncfg_baseline_hw` SHA-256 为 `25A2B55699CB7BBBD70515BD174E254D95BEF75A0D37DEB25D95B61BD8E92863`。
 - **验证**：`silverfox` (macOS)：`generics` **53/53**、`ir_ssa` **74/74**、`utf8_types` **19/19**、`cfg` **46/46** 全部 PASS；Windows 同 4 套件全部 PASS。
 - **关联**：`ADR-0054`、`TC-0334`
+
+### BUG-167 L2 `codegen_x64.mtm` `ext_*` 符号表固定上限 `256`/`512` 且满表时静默丢弃 `EXTERN`
+- **状态**：Open（2027-01-01T19:56:00+08:00；`TC-0355` 临时将 `cg.ext_count` 扩至 `512` 止血，待独立任务卡改为动态扩容）
+- **发现时间**：2027-01-01T19:52:00+08:00
+- **位置**：`compiler/src/codegen_x64.mtm:11517` / `11742-11744`（`cg.ext_count`、`cg.ext_offs/lens/mods`），同类固定 `256` 还有 `el_ext_count`（`3825`）、`cg.ext_data_count`（`6344`）、`cg.ext_decl_count`（`12046`）
+- **现象**：新增 `cty_CSTR` 后 `codegen_x64.mtm` 跨模块引用达到 `257` 个，满表时 `if (cg.ext_count < 256)` 静默丢弃 `cck_target8086_check_panic`，不报编译器诊断，直到 `tatum` 汇编阶段才报 `AS012: undefined symbol 'cck_target8086_check_panic'`。
+- **判定**：代码缺陷（违背 `low-level-design.md` §1.2 超限显式终止 / 动态扩容要求）。
+- **建议修法**：另开 L2 任务卡，复用 `TC-0163` / `TC-0218` 的 `realloc` 动态倍增扩容模式，统一消除 `cg.ext_*`、`el_ext_*`、`cg.ext_data_*`、`cg.ext_decl_*` 的固定上限与静默截断。
+- **关联**：`TC-0355`、`TC-0163`、`TC-0218`

@@ -1,0 +1,7 @@
+function main(): i32 {
+    let c0: cstr = c"hi";
+    let p: pointer(u8) = cast(pointer(u8), c0);
+    let c: cstr = cstr::from_ptr(p);
+    let _ = c;
+    return 0;
+}

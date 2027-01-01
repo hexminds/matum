@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "名义 CStr 类型与 c\"...\" 字面量",
+    "description": "ADR-0079 / CM-21 S2：8 字节单指针名义 CStr 类型、c\"...\" 字面量、编译期嵌入 NUL 检查、单槽 ABI 与 unsafe CStr::from_ptr（双前端）"
+  },
+  "en": {
+    "name": "Nominal CStr Type and c\"...\" Literals",
+    "description": "ADR-0079 / CM-21 S2: 8-byte single-pointer nominal CStr type, c\"...\" literals, compile-time embedded-NUL check, single-slot ABI, and unsafe CStr::from_ptr (dual-frontend)"
+  },
+  "order": 62
+}

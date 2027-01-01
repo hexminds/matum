@@ -33,6 +33,7 @@ typedef enum {
     AST_NUMBER,         /* 数字字面量 */
     AST_FLOAT,          /* 浮点字面量 */
     AST_STRING,         /* 字符串字面量 */
+    AST_CSTRING,        /* C 字符串字面量 c"..." (ADR-0079) */
     AST_RUNE,           /* 单引号 rune 字符字面量（ADR-0065 S2） */
     AST_IDENT,          /* 标识符 */
     AST_ARRAY_ACCESS,   /* 数组访问: arr[expr] */
@@ -93,6 +94,7 @@ enum {
     TYPE_RUNE,   /* standalone Unicode scalar value (ADR-0065) */
     TYPE_UNIT,   /* zero-sized unit type () (ADR-0066 S1) */
     TYPE_NEVER,  /* uninhabited bottom type never (ADR-0067) */
+    TYPE_CSTR,   /* nominal NUL-terminated C string pointer (ADR-0079) */
 };
 
 typedef TypeId VarType;
@@ -372,6 +374,7 @@ ASTNode *ast_new_unary(const char *op, ASTNode *expr);
 ASTNode *ast_new_number(const char *value);
 ASTNode *ast_new_float(const char *value);
 ASTNode *ast_new_string(const char *value);
+ASTNode *ast_new_cstring(const char *value);
 ASTNode *ast_new_rune(const char *value);
 ASTNode *ast_new_unit(void);
 ASTNode *ast_new_tuple_lit(ASTNode **elems, int elem_count);

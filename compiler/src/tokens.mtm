@@ -60,6 +60,8 @@ public unsafe function TK_RUNE_LIT(): i32 { return 46; }
 /* ADR-0069: 半开范围 .. 与闭区间范围 ..= */
 public unsafe function TK_DOTDOT(): i32 { return 47; }
 public unsafe function TK_DOTDOTEQ(): i32 { return 48; }
+/* ADR-0079: C 字符串字面量 c"..." */
+public unsafe function TK_CSTRING(): i32 { return 49; }
 
 public unsafe function buf_eq_lit(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
     let n: i32 = stdio::str_len(lit);

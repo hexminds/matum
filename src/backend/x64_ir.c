@@ -324,6 +324,11 @@ static void emit_load_scalar(EmitCtx *cx, IrOperand op) {
         buf_appendf(cb, "    mov edx, %d\n", (int)strlen(cx->prog->strings[op.lit_index].value));
         break;
     }
+    case IRV_CSTR: {
+        const char *label = cx->prog->strings[op.lit_index].label;
+        g_be->emit_symbol_lea(cb, "rax", label);
+        break;
+    }
     case IRV_FLOAT: {
         const IrLit *lit = &cx->prog->floats[op.lit_index];
         g_be->emit_load_float_literal(cb, lit->label, lit->is_f64);

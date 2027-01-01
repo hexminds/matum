@@ -90,6 +90,7 @@ typedef enum {
     TOK_NUMBER,
     TOK_FLOAT,    /* 浮点字面量 */
     TOK_STRING,   /* 字符串字面量 */
+    TOK_CSTRING,  /* C 字符串字面量 c"..." (ADR-0079) */
     TOK_RUNE_LIT, /* 单引号 rune 字符字面量（ADR-0065 S2） */
 
     /* 运算符 */

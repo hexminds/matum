@@ -1,7 +1,7 @@
 ---
-title: Contextual Integer Literal Typing and Nominal CStr with c"..." Literals (CM-21)
+title: Contextual Integer Literal Typing and Built-in cstr with c"..." Literals (CM-21)
 adr_id: ADR-0079
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -12,7 +12,7 @@ source_of_truth: false
 
 ## Status
 
-`Accepted` (2027-01-01 user approved: **Q1** = contextual typing only, no new integer literal suffixes, strict ambiguity rejection on overloads; **Q2** = nominal `CStr` type with `c"..."` literals, single 8-byte pointer ABI).
+`Accepted` (2027-01-01 user approved: **Q1** = contextual typing only, no new integer literal suffixes, strict ambiguity rejection on overloads; **Q2** = built-in nominal `cstr` type with `c"..."` literals, single 8-byte pointer ABI; revised in `0.2` to use lowercase `cstr` instead of `CStr` to match Matum's built-in primitive convention `str`/`rune`/`never` and avoid colliding with existing `core::memory::CStr` in `src/lib/memory.mtm`).
 
 This ADR addresses `CM-21` in `docs/plan/compiler-maturity-plan.md` §2.5 (T1 priority for `atalanta` kernel development).
 
@@ -87,20 +87,21 @@ Whenever an unsuffixed integer literal (including unary `-`) is contextually typ
   integer literal out of range for '<T>'
   ```
 
-### 3. Nominal `CStr` Type and `c"..."` Literals
+### 3. Built-in Nominal `cstr` Type and `c"..."` Literals
 
-1. **Type**: Introduce built-in nominal type **`CStr`** with an **8-byte single-pointer layout** (`size_of(CStr) == 8`, `align_of(CStr) == 8` on x64), passed in a single ABI argument/return slot (never expanded to `{ptr, len}`).
+1. **Type**: Introduce built-in nominal primitive type **`cstr`** (lowercase to match `str`, `rune`, and `never`, and to avoid colliding with the existing borrowed struct `core::memory::CStr` in `src/lib/memory.mtm` and owning `alloc::buffer::CString` in `src/lib/buffer.mtm`) with an **8-byte single-pointer layout** (`size_of(cstr) == 8`, `align_of(cstr) == 8` on x64), passed in a single ABI argument/return slot (never expanded to `{ptr, len}`).
 2. **Literal**: Introduce **`c"..."`** C-string literals (same escape syntax as `"..."`):
-   - Type of `c"..."` is **`CStr`**.
+   - Type of `c"..."` is **`cstr`**.
    - Emitted in `.rodata`/`.rdata`/`.const` with a guaranteed trailing NUL byte (`0x00`), zero heap allocation, valid under `--target=x64-freestanding`.
    - **Compile-time embedded-NUL check**: any `\0` / `\u0000` inside `c"..."` is a compile-time error:
      ```
      c-string literal cannot contain embedded NUL byte
      ```
 3. **Interop & existing `BUG-158` rule**:
-   - Passing `c"..."` to `extern function(path: CStr, flags: i32, mode: i32)` passes the single 8-byte pointer with zero slot shift.
-   - `CStr` supports explicit `cast(pointer(u8), c)` (and `unsafe` construction via `CStr::from_ptr(p: pointer(u8)): CStr` or `cast(CStr, ptr)` where the caller guarantees NUL termination).
-   - Existing `BUG-158` single-slot handling for `"..."` / `str` / `String` passed to `pointer(T)` remains preserved for backwards compatibility until callers migrate to `CStr` / `c"..."`.
+   - Passing `c"..."` to `extern function(path: cstr, flags: i32, mode: i32)` passes the single 8-byte pointer with zero slot shift.
+   - `cstr` supports explicit `cast(pointer(u8), c)` (and `unsafe` construction via `cstr::from_ptr(p: pointer(u8)): cstr` or `cast(cstr, ptr)` where the caller guarantees NUL termination).
+   - Existing `BUG-158` single-slot handling for `"..."` / `str` / `String` passed to `pointer(T)` remains preserved for backwards compatibility until callers migrate to `cstr` / `c"..."`.
+   - Existing `core::memory::CStr` helper functions remain intact in the standard library (zero breaking change).
 
 ### 4. Phased Implementation Plan
 

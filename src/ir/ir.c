@@ -355,6 +355,9 @@ static void ir_print_operand(const IrOperand *op) {
     case IRV_STR:
         printf("str%d", op->lit_index);
         break;
+    case IRV_CSTR:
+        printf("cstr%d", op->lit_index);
+        break;
     case IRV_FUNC:
         printf("func:%s", op->name ? op->name : "?");
         break;

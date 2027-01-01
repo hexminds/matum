@@ -1,0 +1,15 @@
+function check_abi(path: cstr, flags: i32, mode: i32): i32 {
+    let p: pointer(u8) = cast(pointer(u8), path);
+    unsafe {
+        if (dereference(p) != 47) { return 1; }
+        if (dereference(p + 1) != 97) { return 2; }
+        if (dereference(p + 2) != 0) { return 3; }
+    }
+    if (flags != 12) { return 4; }
+    if (mode != 30) { return 5; }
+    return flags + mode;
+}
+
+function main(): i32 {
+    return check_abi(c"/a", 12, 30);
+}

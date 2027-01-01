@@ -308,17 +308,26 @@ static int append_utf8(char *buf, int i, unsigned int cp) {
     return i;
 }
 
-static Token *read_string(Lexer *lex) {
-    /* 字符串字面量 "..."：内部统一保存为 UTF-8 */
+static Token *read_string_kind(Lexer *lex, int is_cstr) {
+    /* 字符串字面量 "..." / c"..."：内部统一保存为 UTF-8 */
+    int start_line = lex->line;
     int start_col = lex->col;
     char buf[4096];
     int i = 0;
+    int has_embedded_nul = 0;
     advance(lex); /* 跳过开头的 " */
 
     while (lex->current_char != '\0' && lex->current_char != '"') {
         if (lex->current_char == '\\' && peek(lex) != '\0') {
             advance(lex); /* 跳过 \ */
             switch (lex->current_char) {
+            case '0':
+                if (is_cstr)
+                    has_embedded_nul = 1;
+                if (i < (int)sizeof(buf) - 1)
+                    buf[i++] = '\0';
+                advance(lex);
+                break;
             case 'n':
                 if (i < (int)sizeof(buf) - 1)
                     buf[i++] = '\n';
@@ -355,6 +364,8 @@ static Token *read_string(Lexer *lex) {
                     advance(lex);
                     n++;
                 }
+                if (n == want && cp == 0 && is_cstr)
+                    has_embedded_nul = 1;
                 if (n == want && i < (int)sizeof(buf) - 4)
                     i = append_utf8(buf, i, cp);
                 break;
@@ -376,9 +387,17 @@ static Token *read_string(Lexer *lex) {
         advance(lex); /* 跳过结尾的 " */
     }
 
+    if (is_cstr && has_embedded_nul) {
+        diag_error(lex->path, start_line, start_col,
+                   "c-string literal cannot contain embedded NUL byte");
+        return token_new(TOK_ILLEGAL, buf, start_line, start_col);
+    }
+
     buf[i] = '\0';
-    return token_new(TOK_STRING, buf, lex->line, start_col);
+    return token_new(is_cstr ? TOK_CSTRING : TOK_STRING, buf, lex->line, start_col);
 }
+
+static Token *read_string(Lexer *lex) { return read_string_kind(lex, 0); }
 
 /* ADR-0065 S2: 单引号 rune 字符字面量，严格校验 Unicode 标量值。 */
 static int is_unicode_scalar(unsigned int cp) {
@@ -787,6 +806,15 @@ Token *lexer_next_token(Lexer *lex) {
             advance(lex);
             skip_block_comment(lex);
             continue;
+        }
+
+        /* C 字符串字面量 c"..." (ADR-0079) */
+        if (lex->current_char == 'c' && peek(lex) == '"') {
+            int start_col = lex->col;
+            advance(lex); /* 跳过 'c' */
+            Token *ct = read_string_kind(lex, 1);
+            ct->col = start_col;
+            return ct;
         }
 
         /* 字符串字面量 */
