@@ -1,10 +1,10 @@
 ---
 title: Matum Technology Selection
 doc_id: TECH
-version: 0.24
+version: 0.25
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -42,6 +42,7 @@ This document records **selection decisions**: what we use, why, and what we exp
 | Resource destruction (`ADR-0059`) | **C1 two-tier model**: POD drops at scope exit + `linear` resources explicitly consumed (`defer`/`errdefer`), no implicit `Drop` | Affine + implicit `Drop` / strict linear for all / C2 three-tier hybrid | Implicit `Drop` conflicts with explicit `Allocator`, cannot return `Result`, and needs drop flags; all-linear is unusable for scalars (§7) |
 | Memory access & borrowing (`ADR-0060`) | **B1 non-escaping second-class refs + XOR mutability (Polonius-lite) + V1 built-in views + R1 implicit return-borrow binding** | No borrow check (Zig) / `'a` lifetimes (Rust) / unchecked slices / forbid returning refs | No check misses realloc UAF & loses `noalias`; `'a` requires global solver; unchecked slices dangle; forbidding returns hurts ergonomics (§7) |
 | Allocation & global state | **A1 explicit `Allocator` + 4-tier pyramid (Arena-1/2) + N1 `NonBlockingAllocator` (N-B) + G1–G3 global isolation + `MaybeUninit(T)`** | Implicit global heap (`new`/`delete`) / runtime `AllocFlags` / safe bare mutable globals | Implicit heap splits stdlib; runtime flags miss IRQ deadlocks at compile time (`ADR-0060`–`0064`) |
+| Product version identity & build inputs (`ADR-0082`) | **Manual release bump + every git build carries `+g<rev12>[.dirty]`; identity injected through `--build-define` / `build_const("KEY")`; one format across matum/tatum/atalanta** | Auto `X.Y.(Z+1)-dev.<n>` counter / per-commit PATCH bump; generated `version.mtm` source / sidecar JSON | Dev counters need tags and full history and yield environment-dependent strings; per-commit bump erases MINOR semantics; generated source dirties the tree; sidecar loses identity when a binary is copied (§10) |
 
 ## 3. Runtime and Build Dependencies
 
@@ -156,3 +157,118 @@ function next_byte(r: dynamic(Reader)): i32 {
 
 ### 9.11 Contextual Integer Literal Typing & Nominal `CStr` / `c"..."` (`CM-21` / `ADR-0079`)
 Unsuffixed integer literals infer width/signedness from expected context (ambiguous contexts fail loudly with no silent default); nominal `CStr` and `c"..."` literals provide explicit NUL-terminated C ABI interop distinct from `{ptr, len}` `String`/`str`.
+
+## 10. Product Version Identity and Build-Input Injection (`ADR-0082`, `FR-38`, `TC-0366`)
+
+> Normative contract, invariants, and rejected alternatives live in [adr/0082-build-input-constants-and-version-identity.md](./adr/0082-build-input-constants-and-version-identity.md). This section preserves the full background knowledge, concrete examples, and comparison tables behind the selection.
+
+### 10.1 Background: why a version-managed toolchain needs two numbers
+
+Version metadata answers three separate questions, and conflating them is the root cause of "every build says 0.1.0":
+
+1. **What does this artifact promise?** → the *release number* (`MAJOR.MINOR.PATCH`), a human semantic decision committed in source.
+2. **Which exact source produced this binary?** → the *build identity* (VCS revision plus dirty state), which can only come from version-control state at build time.
+3. **Is this an official release?** → a *tag* on a clean commit, not something the version string can decide by itself.
+
+**SemVer 2.0.0 rules that shape the design:**
+
+| Rule | Consequence for Matum |
+| --- | --- |
+| Format `MAJOR.MINOR.PATCH[-prerelease][+build]` | `0.2.0+g027c9947049f` is a valid SemVer 2.0.0 version |
+| Build metadata (`+...`) is ignored in precedence | `0.2.0+gAAA` and `0.2.0+gBBB` compare equal; `+g<sha>` identifies a commit but cannot order two dev builds |
+| Prerelease sorts below the same `X.Y.Z`; dot segments compare numerically | `0.2.1-dev.2 < 0.2.1-dev.10 < 0.2.1 < 0.3.0` (the comparison rule a dev-counter scheme would rely on) |
+| Under `0.x`, anything may change | Pre-1.0 convention: breaking/language/CLI/package-contract changes bump MINOR, fixes/tests/tooling bump PATCH |
+| Matum package parser rejects `+build` (`src/pkg/semver.c:19`, `ERR_BUILD`) and accepts `-prerelease` | `compiler/matum.toml` `version` (package identity, `src/pkg/depclosure.c`) stays pure `X.Y.Z`; `+g<sha>` lives only in `--version` stdout |
+
+**Release number vs build identity — why the hash cannot be written into source:**
+
+- A commit's SHA is computed over the commit content. Writing that SHA into a source file changes the content, hence the SHA (self-reference). The release number can be committed *before* the commit; the SHA can only be read *after* the commit exists, at build time.
+- Hashing the binary itself is circular (the hash is part of the binary).
+- A timestamp, hostname, path, or environment variable would make output depend on the machine (`NFR-01` / `I-05` violation) and cannot distinguish two builds on the same day.
+- Industry practice: Rust `rustc 1.75.0 (82e1608df 2023-12-21)` (release + commit), Go 1.18+ embeds `vcs.revision` + `vcs.modified`, Linux appends `+` to locally modified trees, container references pin `tag@sha256`. Matum adopts the same separation with the SemVer build-metadata slot: `+g<rev12>` and `.dirty`.
+- Reading the revision: `git rev-parse HEAD` truncated to 12 lowercase hex characters by our own code (not `--short`, whose length follows `core.abbrev`); dirty from non-empty `git status --porcelain`; without `.git`, omit `+g...` instead of inventing an identity.
+- **Matum-specific constraints**: two frontends (C11 `matumc-stage0` and self-hosted `matumc`) must agree byte-for-byte; `.mtm` source has no compile-time environment/file access (`ADR-0075` pure `comptime`); `ADR-0056` rejected user-defined `--cfg` flags because they extend compile inputs; the bootstrap fixed point requires `matumc-stage2 == matumc-stage3`; `tools/build.py:275-280` re-runs CMake configure only when `CMakeCache.txt` is missing, so a configure-time-only stamp goes stale on incremental builds.
+
+### 10.2 State before the change (measured 2027-01-02)
+
+| Location | State |
+| --- | --- |
+| `CMakeLists.txt:5,68` | `project(matumc VERSION 0.1.0)` → `MATUM_VERSION` compile definition |
+| `src/main.c:1031-1035` | `matumc-stage0 --version` prints `matumc 0.1.0`, with a hardcoded fallback literal |
+| `bootstrap/matumc.exe --version` | `unknown option: --version`, exit 1 (self-hosted driver has only `--help/-h`) |
+| `src/main.c:210`, `compiler/src/driver.mtm:2197` | Both `--help` banners still print `matum compiler v0.0.1` |
+| `compiler/matum.toml:4` | `version = "0.1.0"` (third literal) |
+| `CHANGELOG.md` / git | `[0.1.0] - 2026-12-26` at `cf02450`, `[Unreleased]` section, `git tag -l` empty, 299 commits to HEAD `027c9947049f` |
+
+### 10.3 Decision point 1: how the release number advances
+
+Timeline using the real repository state (baseline `cf02450` = 0.1.0, HEAD `027c9947049f` = 299 commits later; this feature would release as `0.2.0` under the pre-1.0 MINOR rule):
+
+| Build point | A: bump at release | B: auto dev counter | C: bump PATCH per commit |
+| --- | --- | --- | --- |
+| Baseline `cf02450`, tagged `v0.1.0`, clean | `0.1.0+gcf02450` | `0.1.0+gcf02450` | `0.1.0` |
+| First commit after baseline | `0.1.0+g<sha>` | `0.1.1-dev.1+g<sha>` | `0.1.1` |
+| Current HEAD (299th commit) | `0.1.0+g027c9947049f` | `0.1.1-dev.299+g027c9947049f` | `0.1.299` |
+| Release commit (version set to 0.2.0, tagged `v0.2.0`) | `0.2.0+g<sha>` | `0.2.0+g<sha>` | `0.1.300` (MINOR meaning lost) |
+| Build with uncommitted edits | `0.1.0+g<sha>.dirty` | `0.1.1-dev.299+g<sha>.dirty` | same + `.dirty` |
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A: manual bump at release, always `+g<rev12>[.dirty]`** | Needs only HEAD + worktree; works in shallow CI clones (`fetch-depth: 1`, the current CI default); release number stable between releases; matches the documented source of truth (`docs/process/document-versioning.md:36`); `+g...` is ignored by SemVer precedence so `>=` gates are not fooled; one format for three repos | The string alone cannot tell the release build apart from a later commit on the same number (compare sha against tag); depends on release discipline; a missed bump is caught only by the gate |
+| **B: auto `X.Y.(Z+1)-dev.<n>+g<rev12>`** | Self-describing: `-dev.N` marks unreleased builds; SemVer ordering meaningful (`dev.2 < dev.10 < release`); downstream can gate "release only" without tag lookup | Needs tags + full history (no tags exist; every build CI job is shallow and would need `fetch-depth: 0`); same commit yields different strings in full clone vs shallow clone/tarball, contradicting `NFR-01` expectations; the PATCH digit is a guess (HEAD should become `0.2.0`, would print `0.1.1-dev.299`); manifest and binary versions lose prefix containment; cost triples across repos |
+| **C: bump PATCH per commit** | Total order in the number itself; no tag or history needed | 299 commits become `0.1.299`, erasing MINOR semantics; three version literals edited per commit, merge conflicts and colliding numbers across branches; still needs the sha to identify the commit |
+
+| Dimension | A | B | C |
+| --- | --- | --- | --- |
+| String alone separates release vs development | No (tag needed) | Yes | Yes |
+| No tag/history dependency | Yes | No | Yes |
+| Same commit → same string in every environment | Yes | No (shallow/tarball degrade) | Yes |
+| Correct SemVer ordering | Yes (metadata ignored) | Yes | Yes (semantics distorted) |
+| Release number is predictable | Yes (human decision) | No (PATCH digit is a guess) | No |
+| Three-repo adoption cost | Low | High ×3 | Medium ×3 with merge noise |
+| Version and manifest prefix agree | Yes, natively | Needs extra rule | Yes |
+
+**Selected: A.** It already satisfies linearity, comparability, and commit-level traceability (`X.Y.Z` + sha); B buys only self-description of prerelease at the cost of tag discipline, clone-depth divergence, and patch-digit guessing, multiplied by three repos. A is upgradeable: adding `-dev.N` later inserts a prerelease segment before `+` without breaking the format or parsers.
+
+### 10.4 Decision point 2: how identity reaches the self-hosted compiler
+
+| Option | Pros | Cons | Decision |
+| --- | --- | --- | --- |
+| 1: stamp generates `compiler/src/version.mtm` (gitignored) + C header | No language change | Generated file inside `compiler/src/`; a forgotten gitignore entry or interrupted stamp dirties the tree and flips `.dirty`; bare `--manifest` compile requires a pre-existing file; hand edits overwritten | Rejected |
+| 2: source holds release number; sha in `bootstrap/matumc.build.json` sidecar | Zero generated source | Copying the binary loses identity for CI artifacts, installers, and hand-copied tools; `--version` cannot show sha; original pain remains | Rejected |
+| 3: language-level build-input injection (`--build-define NAME=VALUE` + `build_const("KEY")`) | One formal mechanism for all build-derived strings; nothing generated in source tree; explicit deterministic compile input; both frontends share one contract; user programs can embed their own identity; removes the dirty loop | L3 language + CLI change in both frontends; extends the `NFR-01` input definition; new reserved word; every bootstrap stage must receive identical flags | **Selected** |
+
+### 10.5 Decision point 3: matum only or one three-repo contract
+
+| Option | Pros | Cons | Decision |
+| --- | --- | --- | --- |
+| A: matum only | Smallest scope | Mixed formats in cross-repo logs (`matumc 0.2.0+g...` beside `tatum 0.1.0`); no single parser; triage stays ambiguous | Rejected |
+| B: one format, matum lands first, then handoff notes to `tatum` and `atalanta` `.ai/inbox/` | Consistent `<tool> <X.Y.Z>[+g<rev12>][.dirty]` across all user-facing binaries; other repos stay read-only here; they can adopt with the same rules | Their implementation and verification are outside this repo's gates | **Selected** |
+
+### 10.6 Adopted scheme and examples
+
+- **Format**: `matumc <X.Y.Z>+g<rev12>[.dirty]` (no-git build: `matumc <X.Y.Z>`); one stdout line, exit 0, empty stderr, `-V` ≡ `--version`.
+- **Language**: `build_const("KEY")` takes a string-literal key and yields the injected UTF-8 value, lowered exactly like an equal string literal (hosted `String`; `str`-expected or freestanding zero-heap `.rdata`; injected bytes never re-lexed). Limits: name `[A-Za-z_][A-Za-z0-9_]*` ≤ 64 bytes, value ≤ 256 bytes valid UTF-8 without control bytes, ≤ 64 defines, duplicates rejected; unknown key is a compile error with verbatim dual-frontend diagnostics.
+- **Compiler self-build**: `tools/version.py` computes the stamp from `CMakeLists.txt` + git; `tools/build.py` refreshes the generated header under `build/` every build; `tools/bootstrap.py` passes the same triple as `--build-define` to every stage, preserving `matumc-stage2 == matumc-stage3`.
+- **Guardrails**: (1) `tools/version.py --check` aligns `CMakeLists.txt` / `compiler/matum.toml` / `CHANGELOG.md` (and requires declared version == tag when HEAD is tagged `vX.Y.Z`); (2) release procedure in `docs/operations.md`; (3) three-repo format contract with handoff notes after matum verification.
+
+```matum
+// app.mtm — built with:
+//   matumc --build-define APP_REV=027c9947049f --build-define APP_CHANNEL=nightly app.mtm -o app.exe
+import "std";
+
+function main(): i32 {
+    println(build_const("APP_REV"));      // 027c9947049f
+    println(build_const("APP_CHANNEL"));  // nightly
+    return 0;
+}
+```
+
+```text
+$ matumc --version            # clean tree at tag v0.2.0
+matumc 0.2.0+g<c330 sha12>
+$ matumc --version            # dirty worktree
+matumc 0.2.0+g<c333 sha12>.dirty
+$ matumc --build-define APP_REV app.mtm
+error: malformed --build-define 'APP_REV' (expected NAME=VALUE)
+```

@@ -1,10 +1,10 @@
 ---
 title: Matum 技术选型
 doc_id: TECH
-version: 0.23
+version: 0.25
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: false
 ---
 
@@ -50,6 +50,7 @@ source_of_truth: false
 | 资源销毁机制（已落地，ADR-0059） | **C1 两层模型**：POD/普通值按作用域自由丢弃 + `linear` 资源显式消费（联动 `defer`/`errdefer`），无隐式 Drop | 方案 A（仿射类型 + 隐式 Drop）/ 方案 B（全员严格线性）/ 方案 C2（POD + 隐式 Drop + `linear` 三层混合） | 隐式 Drop（A/C2）与显式 `Allocator` 冲突、无法返回 `Result`、需要运行期 Drop Flag；全员线性（B）对标量/POD 不实用；详见 §7（M1 `TC-0260` / M2 `TC-0261` 已落地） |
 | 内存访问与借用模型（已落地，ADR-0060） | **B1 非逃逸第二类引用 + 可变即独占（XOR Mutability，精简版 Polonius）+ V1 内置非逃逸视图 + R1 隐式绑定返回借用** | 路线 A（Zig 式无借用检查）/ 路线 B2（Rust 式 `'a` 生命周期标注与结构体持引用）/ V2（切片不参与借用检查）/ R2（禁止函数返回引用） | 路线 A 无法编译期拦截扩容 UAF 且失去 `noalias` 优化；B2 引入高复杂度生命周期求解器；V2 放任切片悬空；R2 损害容器访问人体工学；详见 §7（M3a–M3c `TC-0264`～`TC-0267` 已落地） |
 | 内存分配与全局状态模型（分切片推进中） | **A1 彻底显式 `Allocator` + 四层分配金字塔（Arena-1/2）+ N1 `NonBlockingAllocator`（N-B）+ G1～G3 全局可变隔离 + `MaybeUninit(T)`** | A2（保留隐式全局堆 `new`/`delete`）/ N2（运行期 `AllocFlags`）/ 裸可变全局安全区直写 | A2 导致标准库分裂与隐藏全局锁/OOM；N2 引入运行期开销且编译期无法拦截中断分配死锁；G1～G3 已落地（ADR-0060），M4a（ADR-0061 / `TC-0268`）与 M4b-1（ADR-0062 / `TC-0269`）已落地，M4b-2/3 与 M4c/M4d 待实施 |
+| 产品版本身份与构建输入（ADR-0082） | **发布时人工 bump + 每次 git 构建恒带 `+g<rev12>[.dirty]`；身份经 `--build-define` / `build_const("KEY")` 注入；matum/tatum/atalanta 三仓统一格式** | 自动 `X.Y.(Z+1)-dev.<n>` 计数 / 每提交 bump PATCH；生成 `version.mtm` 源码 / 旁路 JSON | dev 计数依赖 tag 与完整历史且同一 commit 在不同环境串不同；每提交 bump 抹平 MINOR 语义；生成源码污染工作树；旁路 JSON 在二进制被拷走后丢失身份（§10） |
 
 ## 3. 运行时与构建依赖
 
@@ -1812,4 +1813,119 @@ function bad_examples(): i32 {
     let w: u64 = n;               // error: still requires explicit cast(u64, n)
     return r;
 }
+```
+
+## 10. 产品版本身份与构建输入注入（`ADR-0082` / `FR-38` / `TC-0366`）
+
+> 规范性契约、不变量检查与被否决方案全文见 [adr/0082-build-input-constants-and-version-identity.md](../adr/0082-build-input-constants-and-version-identity.md)。本节保留选型讨论的完整内容：背景知识、具体例子、各决策点与方案优劣对比表格、最终采纳方案。
+
+### 10.1 背景知识：为什么编译器需要"两个版本号"
+
+版本信息其实在回答三个不同问题，把它们混为一谈正是"每次编译都是 0.1.0"的病根：
+
+1. **这个产物承诺了什么？** → **发布号**（`MAJOR.MINOR.PATCH`），由人决定的语义承诺，提交在源码里。
+2. **这个二进制到底来自哪一份源码？** → **构建身份**（VCS 修订 + 脏状态），只能由构建时的版本库状态给出。
+3. **这是不是正式发布版？** → 干净提交上的 **tag**，版本串本身说了不算。
+
+**影响方案形态的 SemVer 2.0.0 规则：**
+
+| 规则 | 对 Matum 的含义 |
+| --- | --- |
+| 格式 `MAJOR.MINOR.PATCH[-prerelease][+build]` | `0.2.0+g027c9947049f` 是合法 SemVer 2.0.0 版本串 |
+| 构建元数据（`+...`）在优先级比较中被忽略 | `0.2.0+gAAA` 与 `0.2.0+gBBB` 同优先级；`+g<sha>` 能定位提交，但无法给两个开发构建排序 |
+| 预发布版低于同号正式版；点分段按数值比较 | `0.2.1-dev.2 < 0.2.1-dev.10 < 0.2.1 < 0.3.0`（若选自动 dev 计数方案就要依赖这条） |
+| `0.x` 阶段任何东西都可能变 | 1.0 前惯例：破坏性/语言/CLI/包契约变更升 MINOR；修复/测试/工具升 PATCH |
+| Matum 包解析器拒绝 `+build`（`src/pkg/semver.c:19` `ERR_BUILD`）、支持 `-prerelease` | `compiler/matum.toml` 的 `version`（包身份，`src/pkg/depclosure.c` 比对）必须保持纯 `X.Y.Z`；`+g<sha>` 只出现在 `--version` 输出 |
+
+**发布号与构建身份为什么必须分开——hash 为什么写不进源码：**
+
+- commit 的 SHA 由提交内容算出；把 SHA 写进某个源文件，SHA 立刻改变（自指）。发布号可以在提交前写好；SHA 只能在提交之后、构建时读取。
+- 用二进制自身的哈希更荒谬（先有鸡还是先有蛋）。
+- 时间戳、主机名、路径、环境变量会让输出依赖机器，违反 `NFR-01` / `I-05`，而且同一天两次构建仍然无法区分。
+- 业界参照：`rustc 1.75.0 (82e1608df 2023-12-21)`（发布号 + commit）；Go 1.18+ 自动嵌入 `vcs.revision`/`vcs.modified`；Linux 内核给本地修改过的工作树加 `+`；容器用 `tag@sha256` 同时表达两者。Matum 采用同一分工，落进 SemVer 的 build metadata 槽：`+g<rev12>` 与 `.dirty`。
+- 读取方式：`git rev-parse HEAD` 由我们自己的代码截取前 12 位小写十六进制（不用 `--short`，它的长度随 `core.abbrev` 配置变化）；脏状态取自非空的 `git status --porcelain`；没有 `.git` 时省略 `+g...`，不编造身份。
+- **Matum 自身约束**：双前端（C11 `matumc-stage0` 与自举 `matumc`）必须逐字节一致；`.mtm` 源码没有编译期环境/文件读取（`ADR-0075` 纯 `comptime`）；`ADR-0056` 已拒绝用户自定义 `--cfg` 旗标（理由正是它会扩大编译输入）；自举要求 `matumc-stage2 == matumc-stage3` 固定点；`tools/build.py:275-280` 只在 `CMakeCache.txt` 缺失时才重跑 CMake configure，只在 configure 期算一次的 stamp 在增量构建时会过期。
+
+### 10.2 改造前的实际状态（2027-01-02 实测）
+
+| 位置 | 现状 |
+| --- | --- |
+| `CMakeLists.txt:5,68` | `project(matumc VERSION 0.1.0)` → `MATUM_VERSION` 编译宏 |
+| `src/main.c:1031-1035` | `matumc-stage0 --version` 输出 `matumc 0.1.0`，还有一份硬编码回退字面量 |
+| `bootstrap/matumc.exe --version` | `unknown option: --version`，exit 1（自举驱动只有 `--help/-h`） |
+| `src/main.c:210`、`compiler/src/driver.mtm:2197` | 两个 `--help` 横幅都还写着 `matum compiler v0.0.1` |
+| `compiler/matum.toml:4` | `version = "0.1.0"`（第三份字面量） |
+| `CHANGELOG.md` / git | `[0.1.0] - 2026-12-26`（`cf02450`）、`[Unreleased]`、`git tag -l` 为空、距 HEAD `027c9947049f` 已有 299 个提交 |
+
+### 10.3 决策点 1：发布号怎么推进
+
+用真实仓库数据演示时间轴（基线 `cf02450` 即 0.1.0，HEAD `027c9947049f` 在其后第 299 个提交；本次功能按 pre-1.0 的 MINOR 规则发布时定为 `0.2.0`）：
+
+| 构建点 | A：发布时人工 bump | B：自动 dev 计数 | C：每提交 bump PATCH |
+| --- | --- | --- | --- |
+| 基线 `cf02450`，打 `v0.1.0`，clean | `0.1.0+gcf02450` | `0.1.0+gcf02450` | `0.1.0` |
+| 基线后第 1 个提交 | `0.1.0+g<sha>` | `0.1.1-dev.1+g<sha>` | `0.1.1` |
+| 当前 HEAD（第 299 个提交） | `0.1.0+g027c9947049f` | `0.1.1-dev.299+g027c9947049f` | `0.1.299` |
+| 发布提交（版本改 0.2.0，打 `v0.2.0`） | `0.2.0+g<sha>` | `0.2.0+g<sha>` | `0.1.300`（MINOR 语义丢失） |
+| 带未提交改动构建 | `0.1.0+g<sha>.dirty` | `0.1.1-dev.299+g<sha>.dirty` | 同名 + `.dirty` |
+
+| 选项 | 有利 | 不利 |
+| --- | --- | --- |
+| **A：发布时人工 bump，始终带 `+g<rev12>[.dirty]`** | 只需 HEAD 与工作树状态；浅克隆 CI（当前构建 job 就是 `fetch-depth: 1`）可用；发布周期内发布号稳定；与既有事实源约定一致（`docs/process/document-versioning.md:36` 写明 `CMakeLists.txt` + `CHANGELOG.md`）；SemVer 优先级忽略 `+g...`，下游 `>=` 门禁不会被开发提交误导；三仓格式统一 | 版本串本身分不出正式发布版与同一发布号之后的开发提交（要拿 sha 对 tag）；依赖发布纪律；漏 bump 只能靠门禁发现 |
+| **B：自动 `X.Y.(Z+1)-dev.<n>+g<rev12>`** | 自描述：`-dev.N` 一眼是未发布构建；SemVer 排序有意义（`dev.2 < dev.10 < 正式版`）；下游只看 `--version` 即可判断是否正式版，不必查 tag | 依赖 tag 与完整历史（三仓目前均无 tag，CI 构建 job 均为浅克隆，须改 `fetch-depth: 0`）；同一 commit 在完整克隆与浅克隆/压缩包下得到不同串，与 `NFR-01` 预期冲突；PATCH 位是猜的（当前 HEAD 实际应发 `0.2.0`，却会打印 `0.1.1-dev.299`）；清单版本与二进制版本失去前缀包含关系；成本 ×3 |
+| **C：每提交 bump PATCH** | 纯版本号即全序；不依赖 tag/历史 | 299 个提交变成 `0.1.299`，MINOR 语义彻底丢失；每提交改三处版本字面量，分支合并冲突且跨分支撞号；仍要靠 sha 才知道是哪个提交 |
+
+| 维度 | A | B | C |
+| --- | --- | --- | --- |
+| 版本串即可区分发布/开发 | 否（靠 tag） | 是 | 是 |
+| 不依赖 tag 与完整历史 | 是 | 否 | 是 |
+| 同 commit 各环境输出一致 | 是 | 否（浅克隆/压缩包降级） | 是 |
+| SemVer 排序正确 | 是（metadata 忽略） | 是 | 是（号义失真） |
+| 发布号可预告 | 是（人决定） | 否（PATCH 位是猜的） | 否 |
+| 三仓统一成本 | 低 | 高 ×3 | 中 ×3 且合并噪音大 |
+| 清单版本与产物版本前缀一致 | 天然一致 | 需额外规则 | 天然一致 |
+
+**最终选 A**。A 已经覆盖线性可比与提交级可定位（`X.Y.Z` + sha）；B 多买到的只有"字符串自描述发布/开发"，代价是 tag 纪律、深浅克隆分叉、PATCH 位猜测，D3 统一时还要乘三。而且 A 可升级：将来真要加 `-dev.N`，只需在 `X.Y.Z` 与 `+` 之间插入 prerelease 段，既有格式与三仓解析正则都不被破坏。
+
+### 10.4 决策点 2：构建身份怎么进到自举编译器
+
+| 选项 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| 1：stamp 生成 `compiler/src/version.mtm`（gitignore）+ C 头文件 | 无需改语言 | 生成文件落在 `compiler/src/`；漏 gitignore 或 stamp 中断会让工作树变脏并翻转 `.dirty`；裸跑 `--manifest` 需先生成文件；手改被静默覆盖 | 否决 |
+| 2：源码只存发布号，sha 放 `bootstrap/matumc.build.json` 旁路 | 零生成源码 | 二进制单文件拷走即丢身份（CI 产物、安装器、手工复制的工具全部退回老问题）；`--version` 根本报不出 sha | 否决 |
+| 3：语言级正式构建输入注入（`--build-define NAME=VALUE` + `build_const("KEY")`） | 一种机制承载所有构建派生字符串；源码树零生成物；编译输入显式且确定；双前端共享同一契约；用户程序也能嵌入自己的构建身份；彻底消除生成文件的"脏循环" | L3 语言与 CLI 变更，双前端都要改；扩展 `NFR-01` 的输入定义；新增保留字；每个自举阶段都必须收到同一组旗标 | **采纳** |
+
+### 10.5 决策点 3：只改 matum 还是三仓统一
+
+| 选项 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- |
+| A：只做 matum | 范围最小 | 跨仓日志混着 `matumc 0.2.0+g...` 与 `tatum 0.1.0`，没有统一解析规则；排障仍无法对齐 | 否决 |
+| B：统一格式，matum 先落地，再向 `tatum`、`atalanta` 的 `.ai/inbox/` 发交接单 | 所有对外二进制统一 `<tool> <X.Y.Z>[+g<rev12>][.dirty]`；本会话内其他仓保持只读；对方可按同一规则与同款 `version.py` 自行落地 | 对方的实现与验证不在本仓门禁内，需要后续跟进 | **采纳** |
+
+### 10.6 最终采纳方案与示例
+
+- **格式**：`matumc <X.Y.Z>+g<rev12>[.dirty]`（无 git 构建：`matumc <X.Y.Z>`）；stdout 单行、exit 0、stderr 为空、`-V` ≡ `--version`。
+- **语言**：`build_const("KEY")` 只接受字符串字面量键，返回注入的 UTF-8 文本，按等值字符串字面量同路径降级（托管默认 `String`；期望 `str` 或 freestanding 下零堆 `.rdata`；注入字节绝不重新词法/语法分析）。上限：键名 `[A-Za-z_][A-Za-z0-9_]*` ≤ 64 字节，值 ≤ 256 字节合法 UTF-8 且无控制字节，最多 64 条，重复即报错；未知键是编译错误，双前端诊断逐字一致。
+- **编译器自举**：`tools/version.py` 从 `CMakeLists.txt` + git 算一次 stamp；`tools/build.py` 每次构建都刷新 `build/` 下的生成头；`tools/bootstrap.py` 用同一组三元组作为 `--build-define` 编译每一个阶段，保持 `matumc-stage2 == matumc-stage3`。
+- **三条护栏**：① `tools/version.py --check` 对齐 `CMakeLists.txt` / `compiler/matum.toml` / `CHANGELOG.md`（HEAD 恰好有 `vX.Y.Z` tag 时声明版本必须等于它）；② 发布流程写入 `docs/operations.md`；③ 三仓格式契约，matum 验证通过后发交接单。
+
+```matum
+// app.mtm —— 构建命令：
+//   matumc --build-define APP_REV=027c9947049f --build-define APP_CHANNEL=nightly app.mtm -o app.exe
+import "std";
+
+function main(): i32 {
+    println(build_const("APP_REV"));      // 027c9947049f
+    println(build_const("APP_CHANNEL"));  // nightly
+    return 0;
+}
+```
+
+```text
+$ matumc --version            # 位于 tag v0.2.0 的干净工作树
+matumc 0.2.0+g<c330 sha12>
+$ matumc --version            # 工作树有未提交改动
+matumc 0.2.0+g<c333 sha12>.dirty
+$ matumc --build-define APP_REV app.mtm
+error: malformed --build-define 'APP_REV' (expected NAME=VALUE)
 ```
