@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "构建输入常量 build_const / --build-define（ADR-0082）",
+    "description": "ADR-0082 / FR-38 / TC-0366：build_const(\"KEY\") 与可重复 --build-define NAME=VALUE 的正例（托管 String、str 上下文、freestanding 零堆产物、空值/UTF-8/符号值、字面量等价、多模块 --manifest）与双前端一致诊断"
+  },
+  "en": {
+    "name": "Build-input constants build_const / --build-define (ADR-0082)",
+    "description": "ADR-0082 / FR-38 / TC-0366: positive cases for build_const(\"KEY\") with repeatable --build-define NAME=VALUE (hosted String, str context, freestanding zero-heap output, empty/UTF-8/symbol values, literal equivalence, multi-module --manifest) plus matching dual-frontend diagnostics"
+  },
+  "order": 76
+}

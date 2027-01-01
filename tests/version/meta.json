@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "产品版本身份 -V/--version 与 tools/version.py（ADR-0082）",
+    "description": "ADR-0082 / FR-38 / TC-0366：双前端 -V/--version 单行身份、--help 横幅一致性、tools/version.py --check/--print/--header 门禁与跨前端一致"
+  },
+  "en": {
+    "name": "Product version identity -V/--version and tools/version.py (ADR-0082)",
+    "description": "ADR-0082 / FR-38 / TC-0366: dual-frontend -V/--version one-line identity, --help banner consistency, tools/version.py --check/--print/--header and cross-frontend equality"
+  },
+  "order": 77
+}

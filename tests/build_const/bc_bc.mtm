@@ -1,0 +1,6 @@
+function main(): i32 {
+    let s: String = build_const("KEY");
+    println(s);
+    println(build_const("KEY"));
+    return 0;
+}

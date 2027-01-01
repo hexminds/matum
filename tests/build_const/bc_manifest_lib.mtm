@@ -1,0 +1,6 @@
+namespace bcmulti::libmod;
+
+public function tag_len(): i32 {
+    let s: str = build_const("APP_TAG");
+    return s.len;
+}

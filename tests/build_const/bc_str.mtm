@@ -1,0 +1,10 @@
+function slen(x: str): i32 {
+    return x.len;
+}
+
+function main(): i32 {
+    let r: str = build_const("APP_REV");
+    println(slen(r));
+    println(slen(build_const("APP_REV")));
+    return 0;
+}

@@ -1,0 +1,7 @@
+function slen(x: str): i32 {
+    return x.len;
+}
+
+function main(): i32 {
+    return slen(build_const("FREE_TAG"));
+}

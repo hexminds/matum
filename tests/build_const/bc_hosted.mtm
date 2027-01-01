@@ -1,0 +1,6 @@
+function main(): i32 {
+    let s: String = build_const("APP_NAME");
+    println(s);
+    println(build_const("APP_NAME"));
+    return 0;
+}

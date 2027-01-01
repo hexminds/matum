@@ -1,0 +1,6 @@
+function main(): i32 {
+    let s: String = "hello";
+    println(s);
+    println("hello");
+    return 0;
+}

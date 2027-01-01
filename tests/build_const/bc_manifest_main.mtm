@@ -1,0 +1,10 @@
+namespace bcmulti::mainmod;
+
+use bcmulti::libmod;
+
+public function main(): i32 {
+    let n: i32 = libmod::tag_len();
+    println(n);
+    println(build_const("APP_TAG"));
+    return 0;
+}

@@ -14,7 +14,12 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+TOOLS_DIR = Path(__file__).resolve().parent.parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
 import test_runner as tr  # noqa: E402
+import version as version_mod  # noqa: E402
 
 
 def sha256_file(path: Path) -> str:
@@ -72,6 +77,9 @@ def main() -> int:
         asm_args = ["--syntax=masm", "-f", "win64"]
 
     manifest = root / "compiler" / "matum.toml"
+    # ADR-0082 / FR-38: the compiler sources use build_const() for the triple,
+    # so every direct `--manifest compiler/matum.toml` compile must pass it.
+    build_defines = version_mod.build_define_args(version_mod.compute_stamp(root))
     ext_s1_env = os.environ.get("MATUM_L2_STAGE1", "")
     ext_s2_env = os.environ.get("MATUM_L2_STAGE2", "")
     ext_s3_env = os.environ.get("MATUM_L2_STAGE3", "")
@@ -172,9 +180,9 @@ def main() -> int:
         build_ok = out_exe.is_file()
         build_cmd = f"reuse MATUM_L2_STAGE1={out_exe}"
     else:
-        rc, build_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(out_exe)])
+        rc, build_out = run_s([str(compiler), *build_defines, "--manifest", str(manifest), "-o", str(out_exe)])
         build_ok = (rc == 0) and out_exe.is_file()
-        build_cmd = f"{compiler} --manifest compiler/matum.toml -o {out_exe}"
+        build_cmd = f"{compiler} {' '.join(build_defines)} --manifest compiler/matum.toml -o {out_exe}"
     add_check(
         "compiler_pkg/build_pkg",
         "run",
@@ -855,9 +863,9 @@ def main() -> int:
             tatum_pkg_exe = root / "build" / f"_cp_tatum_pkg{exe_ext}"
             tc_env = os.environ.copy()
             tc_env["MATUM_TOOLCHAIN"] = "tatum"
-            rc, tb_out = run_s([str(compiler), "--manifest", str(manifest), "-o", str(tatum_pkg_exe)], env=tc_env)
+            rc, tb_out = run_s([str(compiler), *build_defines, "--manifest", str(manifest), "-o", str(tatum_pkg_exe)], env=tc_env)
             tb_ok = (rc == 0) and tatum_pkg_exe.is_file()
-            tb_cmd = f"MATUM_TOOLCHAIN=tatum {compiler} --manifest compiler/matum.toml"
+            tb_cmd = f"MATUM_TOOLCHAIN=tatum {compiler} {' '.join(build_defines)} --manifest compiler/matum.toml"
         add_check(
             "compiler_pkg/build_pkg_tatum",
             "run",
@@ -976,11 +984,11 @@ def main() -> int:
             fp_ok_local = False
             fp_msg_local = ""
             try:
-                rc_fp, s2_out = run_s([str(out_exe), *self_modules, "-o", str(s2_exe)])
+                rc_fp, s2_out = run_s([str(out_exe), *build_defines, *self_modules, "-o", str(s2_exe)])
                 fp_ok_local = (rc_fp == 0) and s2_exe.is_file()
                 fp_msg_local = f"s2={s2_out.strip()}"
                 if fp_ok_local:
-                    rc_fp, s3_out = run_s([str(s2_exe), *self_modules, "-o", str(s3_exe)])
+                    rc_fp, s3_out = run_s([str(s2_exe), *build_defines, *self_modules, "-o", str(s3_exe)])
                     fp_ok_local = (rc_fp == 0) and s3_exe.is_file()
                     fp_msg_local = f"s3={s3_out.strip()}"
                 if fp_ok_local:
@@ -1014,11 +1022,11 @@ def main() -> int:
                     m_ok_local = m2_exe.is_file() and m3_exe.is_file()
                     m_msg_local = f"reused {m2_exe} & {m3_exe}"
                 else:
-                    rc_m, m2_out = run_s([str(out_exe), "--manifest", str(manifest), "-o", str(m2_exe)])
+                    rc_m, m2_out = run_s([str(out_exe), *build_defines, "--manifest", str(manifest), "-o", str(m2_exe)])
                     m_ok_local = (rc_m == 0) and m2_exe.is_file()
                     m_msg_local = f"s2={m2_out.strip()}"
                     if m_ok_local:
-                        rc_m, m3_out = run_s([str(m2_exe), "--manifest", str(manifest), "-o", str(m3_exe)])
+                        rc_m, m3_out = run_s([str(m2_exe), *build_defines, "--manifest", str(manifest), "-o", str(m3_exe)])
                         m_ok_local = (rc_m == 0) and m3_exe.is_file()
                         m_msg_local = f"s3={m3_out.strip()}"
                 if m_ok_local:
