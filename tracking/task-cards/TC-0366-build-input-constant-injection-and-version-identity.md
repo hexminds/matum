@@ -2,7 +2,7 @@
 card_id: TC-0366
 title: Build-input constant injection (`build_const` / `--build-define`) and product version identity (`-V` / `--version`, `tools/version.py` gate)
 level: L3
-status: Draft
+status: Done
 owner: funnyddq
 created: 2027-01-02
 related_fr: [FR-38, FR-26, FR-23]
@@ -122,7 +122,7 @@ Done when `matumc-stage0 --version` and `bootstrap/matumc --version` agree, the 
 - `compiler/src/tokens.mtm`, `compiler/src/lexer.mtm`, `compiler/src/ast.mtm`, `compiler/src/parser.mtm`, `compiler/src/codegen_ctx.mtm`, `compiler/src/codegen_x64.mtm`, `compiler/src/driver.mtm`
 - `tools/version.py` (new), `tools/build.py`, `tools/bootstrap.py`, `tools/verify.py`
 - `CMakeLists.txt`, `.github/workflows/ci.yml`
-- `tests/build_const/**`, `tests/version/**`
+- `tests/build_const/**`, `tests/version/**`, `tests/compiler_pkg/test.py` (only to pass the build triple when it invokes `--manifest compiler/matum.toml` directly)
 - `docs/low-level-design.md`, `docs/high-level-design.md`, `docs/traceability.md`, `docs/operations.md`, `docs/process/document-versioning.md`, `docs/development-status.md`
 - `CHANGELOG.md`
 - `tracking/task-cards/TC-0366-build-input-constant-injection-and-version-identity.md`, `tracking/bug-log.md`
@@ -143,15 +143,34 @@ Done when `matumc-stage0 --version` and `bootstrap/matumc --version` agree, the 
 
 ## Acceptance Criteria
 
-- [ ] Red stage recorded (command + failures)
-- [ ] Green stage recorded (command + pass counts for both frontends)
-- [ ] `python tools/verify.py --bootstrap` exited `0` on Windows (and the Linux host path touched by `tools/bootstrap.py` reviewed; Linux run recorded if host available)
-- [ ] `python tools/verify.py --gates-only` exited `0` (includes new `version` gate)
-- [ ] `python tools/gen_ai_index.py` refreshed
-- [ ] Controlled docs bumped `+0.1` once each
-- [ ] Release procedure (guardrail 2) written into `docs/operations.md`; gate (guardrail 1) wired into `verify.py` + CI; handoff notes (guardrail 3) written to both `.ai/inbox/` dirs
-- [ ] Task-level DoD checked
+- [x] Red stage recorded (command + failures)
+- [x] Green stage recorded (command + pass counts for both frontends)
+- [x] `python tools/verify.py --bootstrap` exited `0` on Windows (and the Linux host path touched by `tools/bootstrap.py` reviewed; Linux run recorded if host available)
+- [x] `python tools/verify.py --gates-only` exited `0` (includes new `version` gate)
+- [x] `python tools/gen_ai_index.py` refreshed
+- [x] Controlled docs bumped `+0.1` once each
+- [x] Release procedure (guardrail 2) written into `docs/operations.md`; gate (guardrail 1) wired into `verify.py` + CI; handoff notes (guardrail 3) written to both `.ai/inbox/` dirs
+- [x] Task-level DoD checked
 
 ## Actual Changes / Deviations
 
-Draft — no implementation performed yet.
+Implemented per Design Plan on 2027-01-02 (Windows):
+
+- **C11 frontend**: `TOK_BUILD_CONST`/`build_const` keyword in `src/tokens.{h,c}` + `src/lexer.c`; `AST_BUILD_CONST` in `src/ast.{h,c}`; primary parsing with literal/orphan-key validation in `src/parser.c`; `irgen_set_build_consts` + lookup lowering through the existing string-literal pool (`src/ir/irgen.{h,c}`); `--build-define`/`-V`/`--version`/usage identity in `src/main.c`; Windows UTF-8 argv (`win_utf8_argv`: `GetCommandLineW` + MSVCRT quoting + strict CP_UTF8, declared without `<windows.h>`).
+- **L2 frontend**: `build_const` keyword + `tokens::decode_string_span` (`compiler/src/tokens.mtm`); `AST_BUILD_CONST=54` (`compiler/src/ast.mtm`); parser/diagnostics (`compiler/src/parser.mtm`); `str_is_raw`/`bdef_*` context fields + `g_bdef_*`/`set_build_defines`/`bdef_resolve`/raw `.rdata` byte emission (`codegen_ctx.mtm`, `codegen_x64.mtm`, `codegen_data.mtm`); mono relocation (`codegen_mono.mtm`); 8086 rejection (`backend_8086.mtm`); CLI parsing/validation/version identity (`driver.mtm`).
+- **Tooling**: new `tools/version.py` (`compute_stamp`, `build_define_args`, `render_header`, `write_header_if_changed`, `--header`, `--check`, `--print`); `CMakeLists.txt` configure-time header generation under `${CMAKE_BINARY_DIR}/generated`; `tools/build.py` refresh before each build; `tools/bootstrap.py` passes the same triple to every stage on all platform paths; `tools/verify.py` adds the `version` gate; `.github/workflows/ci.yml` `docs-and-governance` runs `python tools/version.py --check`.
+- **Tests**: new `tests/build_const/` (25 cases) and `tests/version/` (13 cases); `tests/compiler_pkg/test.py` passes the build triple to every direct `--manifest compiler/matum.toml` compile, the bare-module self fixed point, and the manifest fixed point.
+- **Docs/records**: `docs/low-level-design.md` 0.84→0.85, `docs/high-level-design.md` 0.24→0.25, `docs/traceability.md` 0.125→0.126 (FR-38 Covered), `docs/operations.md` 0.37→0.38, `docs/process/document-versioning.md` 0.8→0.9, `docs/development-status.md` 0.208→0.209, `CHANGELOG.md` `[Unreleased]`, `tracking/bug-log.md` (`BUG-178`), `.ai/sessions/SESSION-20270102-02.md`, cross-repo handoff notes under `../tatum/.ai/inbox/` and `../atalanta/.ai/inbox/`.
+
+**Red baseline** (HEAD snapshot, 2027-01-02): `oldtree/build/release/matumc-stage0.exe --version` → `matumc 0.1.0` (no `+g<rev12>`); `--help` → `matum compiler v0.0.1`; HEAD L2 `--version` → `unknown option: --version` (exit 1); `--build-define` unknown; `tests/build_const` and `tests/version` absent.
+
+**Green baseline** (2027-01-02, Windows PowerShell): `python tools/verify.py --bootstrap` → `VERIFY OK` (`207.40s`): gates all PASS (incl. `version` gate `OK version CMakeLists.txt=0.1.0 compiler/matum.toml=0.1.0 CHANGELOG.md=0.1.0 tag=none`); `bootstrap (stage1→2→3)` fixed point SHA-256 `AD304569527E3ECE867C3BFF7FB456057A5EA2A02C84931662E4B33AA311BE4D` (stage2==stage3); `test (stage0)` **65 suites | 1234/1234 passed** (`build_const` 25/25, `version` 13/13, `compiler_pkg` 43/43); `test (self-hosted)` **65 suites | 965/965 passed** (`build_const` 25/25, `version` 13/13). Measured identity `matumc 0.1.0+g1c753a30b228.dirty` identical on `matumc-stage0`, `bootstrap/matumc`, and `python tools/version.py --print`.
+
+**Deviations / notes**:
+
+- `tests/compiler_pkg/test.py` needed the triple at two extra call sites beyond the original list: the self fixed point (`out_exe *self_modules`, `s2 *self_modules`) compiles the compiler sources directly and failed `unknown build_const key` without it; the manifest fixed point (`m2`/`m3`) likewise.
+- L2 `--build-define` with a missing argument originally printed to stdout; fixed to stderr (`error: --build-define requires NAME=VALUE\n`) to match C11 and keep stdout artifact-free.
+- Windows stage0 receives argv through ANSI `main(int, char**)` (CP936 on this host) while L2 `sys::argv` is strict UTF-8; added `win_utf8_argv()` so non-ASCII values (`café`, `✓`) compile identically on both frontends.
+- `BUG-178` found and logged (Open, pre-existing at HEAD): `matumc-stage1` built by C11 stage0 segfaults compiling any function with a `str` parameter; stage2/stage3 and `bootstrap/matumc` are unaffected. Not fixed here (out of card scope).
+- `tools/version.py --check` reports `tag=none` (repository has no tags yet); the declared version stays `0.1.0` — bumping it is a release action per `docs/operations.md` §5 and is not part of this card.
+- Linux/macOS hosts were not available this session; `tools/bootstrap.py` defines passing was reviewed for the Linux native, macOS, and `--no-build` paths.

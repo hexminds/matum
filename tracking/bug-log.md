@@ -2423,3 +2423,16 @@
 - **修复（`TC-0364`）**：`dyn_ensure_vtable` 改用 `emit_public_prefix(vb, is_pos)` 与 `emit_data_int_prefix(vb, 8, is_posix_target())`；vtable 段头 POSIX 发射 `section .rodata`，非 POSIX 保持 `.const` + `ALIGN 8` 字节不变。
 - **验证**：ubuntu `dynamic_trait` 11/11；Windows 全量 VERIFY OK（同 BUG-176）；非 POSIX 发射字节不变。
 - **关联**：`TC-0364`、`CM-03`、`ADR-0072`、`BUG-176`
+
+### BUG-178 C11 编译出的 `matumc-stage1` 在编译任意含 `str` 形参的函数时段错误
+
+- **状态**：Open（2027-01-02T04:56:00+08:00 登记；`TC-0366` 期间发现，非本轮引入；按 `AGENTS.md` §11 只记账，不在本卡修复）
+- **发现时间**：2027-01-02T04:45:00+08:00
+- **位置**：C11 前端（`src/`）生成的 L2 `stage1` 运行期（`bootstrap/matumc-stage1.exe`，由 C11 stage0 编译 `compiler/src/*.mtm` 得到）；复现于 `str` 胖指针形参的代码生成路径，具体误编译的 `compiler/src/` 位置待定位
+- **现象**：`bootstrap/matumc-stage1.exe` 编译任何含 `str` 形参的函数即崩溃（无输出产物）：
+  - 最小复现 `sp_min.mtm`：`function take(x: str): i32 { return 0; } function main(): i32 { return 0; }` → `bootstrap/matumc-stage1.exe sp_min.mtm -S -o sp_min.s`，退出码 `139`（Segmentation fault）；不带 `-S` 同样 `139`。
+  - 对照：`function take(x: String)` 与 `function take(x: i32)` 同一输入 `-S` 均 `rc=0`；C11 stage0 自身编译 `sp_min.mtm` `-S` `rc=0`；`bootstrap/matumc-stage2.exe` / `bootstrap/matumc.exe`（由 stage1 生成）编译同一输入 `-S` `rc=0` 且可运行（`strparam_bug.mtm` 编译产物返回 `3`）。
+  - HEAD 已存在：用 `HEAD` 快照 `build/probe/oldtree/build/release/matumc-stage0.exe`（HEAD 版 C11，`--version` 输出 `matumc 0.1.0`）编译 `oldtree/compiler/matum.toml` 得 `old_s1_from_oldc11.exe`，对同一 `sp_min.mtm` 同样 `rc=139`；`TC-0366` 改动的 C11 编译出的 stage1 行为一致。
+- **判定**：代码缺陷（C11→L2 代码生成缺陷，`stage1` 由 C11 编译产生时触发；与 `BUG-158` 同属一类）。非 `TC-0366` 回归：HEAD 快照复现、stage2/stage3 自举固定点不受影响（编译器自身源码不触发该路径），但会影响所有使用 C11 stage0 产出的 stage1 编译含 `str` 形参用户程序的场景。
+- **验证**：复现与对照命令见上；2027-01-02 Windows 本地 `build/probe/` 执行。
+- **关联**：`TC-0366`、`ADR-0082`、`BUG-158`
