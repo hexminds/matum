@@ -811,10 +811,12 @@ unsafe function assemble_freestanding_one(asm_path: pointer(byte), out_path: poi
         return rc;
     }
     if (g_host_linux != 0) {
-        /* TC-0362：Linux 宿主，Tatum 原生语法直接汇编（.o → elf64，.bin → bin），
-         * 无 cmd /c；对齐 C11 linux_assemble_freestanding。 */
+        /* TC-0362 / TC-0367：Linux 宿主，Tatum 原生语法直接汇编
+         * （.o → elf64，.bin → bin，--target=uefi → win64 COFF64），无 cmd /c；
+         * 对齐 C11 linux_assemble_freestanding 的 PLAT_BUILD_UEFI 路径。 */
         let fs_fmt: String = "elf64";
         if (cstr_ends_with_ci(out_path, olen, ".bin") != 0) { fs_fmt = "bin"; }
+        if (g_target_uefi != 0 || g_win64_tatum != 0) { fs_fmt = "win64"; }
         let cp: i32 = cmd_append_str(address(cmd[0]), 0, "tatum --syntax=tatum -f ");
         cp = cmd_append_str(address(cmd[0]), cp, fs_fmt);
         cp = cmd_append_str(address(cmd[0]), cp, " -o \"");
