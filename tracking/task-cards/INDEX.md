@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 365 张：Confirmed 20、Done 315、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 366 张：Confirmed 20、Done 316、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -31,7 +31,7 @@
 | TC-0360 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） | L2 | 2027-01-01T22:20:00+08:00 | [TC-0360-cm03-s1-linux-fixture-and-extern-entry.md](TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) |
 | TC-0362 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） | L2 | 2027-01-01 | [TC-0362-matumc-linux-host-default-target.md](TC-0362-matumc-linux-host-default-target.md) |
 
-### Done（315）
+### Done（316）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -350,6 +350,7 @@
 | TC-0364 | CM-03 — matumc Linux host self-hosted suite bring-up (dialect for explicit targets, POSIX vtable emission, fixture gaps) | L2 | 2027-01-02 | [TC-0364-matumc-linux-selfhost-suite-bringup.md](TC-0364-matumc-linux-selfhost-suite-bringup.md) |
 | TC-0365 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation | L3 | 2027-01-02 | [TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md](TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) |
 | TC-0366 | Build-input constant injection (`build_const` / `--build-define`) and product version identity (`-V` / `--version`, `tools/version.py` gate) | L3 | 2027-01-02 | [TC-0366-build-input-constant-injection-and-version-identity.md](TC-0366-build-input-constant-injection-and-version-identity.md) |
+| TC-0367 | CM-03 S3: align Linux-host L2 UEFI freestanding object format to COFF64 (`-f win64`) | L3 | 2027-01-02 | [TC-0367-cm03-s3-linux-uefi-coff-object-format.md](TC-0367-cm03-s3-linux-uefi-coff-object-format.md) |
 
 ### Completed（2）
 

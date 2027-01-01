@@ -1,10 +1,10 @@
 ---
 title: Matum Risk Register
 doc_id: RISKS
-version: 0.28
+version: 0.29
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -15,7 +15,7 @@ Every risk must state an **observable trigger signal**, never vague claims like 
 | ID | Risk | Trigger Signal (Observable) | Impact | Mitigation | Level |
 | --- | --- | --- | --- | --- | --- |
 | RISK-01 | Dual-frontend semantic drift between C frontend and `matumc.mtm` | New `stage1_err_*` cases asserting one side only; new "unimplemented" rows in HLD §3 | High | Fixed-point comparison + diff table tracking; new language features land on both frontends or register explicitly | High |
-| RISK-02 | Limited verification scope of Linux C11 backend | `tests/freestanding/test_linux.py` fails on Linux; SysV ABI mismatches; targeted regression mistaken for full Linux/macOS support | Medium | **Partially mitigated (TC-0129)**: targeted regression covers normal, freestanding ELF64, and SysV interop; full Linux suite tracked separately (`NP-13`); macOS tracked under RISK-27 | Medium |
+| RISK-02 | Limited verification scope of Linux C11 backend | `tests/freestanding/test_linux.py` fails on Linux; SysV ABI mismatches; targeted regression mistaken for full Linux/macOS support | Medium | **Mitigated (TC-0129 + TC-0367 / CM-03)**: full Linux suite green on both frontends (`VERIFY OK` 2027-01-02, stage0 1193/1193, self-hosted 941/941) after tatum `6144c789` and L2 `BUG-179` fix; macOS tracked under RISK-27 | Low |
 | RISK-03 | Doc/implementation drift | Documented capability lacks a test; dangling refs in `check_docs.py` | Medium | Controlled docs + traceability matrix + gates; HTML copies deprecated (ADR-0011) | Medium |
 | RISK-04 | Single-person local gate reliance | **Mitigated (remote & CI enabled)**: `origin` and `.github/workflows/ci.yml` active (`operations.md` §5); branch protection & `CODEOWNERS` still needed before opening community PRs | Low | Always run `python tools/verify.py` before commit; anchored commit messages | Mitigated |
 | RISK-05 | Session context loss | New session re-proposes rejected options; missing handoff note | Medium | Mandatory `.ai/sessions/` note per session; ADR index serves as rejected-options log | Medium |

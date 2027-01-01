@@ -2436,3 +2436,14 @@
 - **判定**：代码缺陷（C11→L2 代码生成缺陷，`stage1` 由 C11 编译产生时触发；与 `BUG-158` 同属一类）。非 `TC-0366` 回归：HEAD 快照复现、stage2/stage3 自举固定点不受影响（编译器自身源码不触发该路径），但会影响所有使用 C11 stage0 产出的 stage1 编译含 `str` 形参用户程序的场景。
 - **验证**：复现与对照命令见上；2027-01-02 Windows 本地 `build/probe/` 执行。
 - **关联**：`TC-0366`、`ADR-0082`、`BUG-158`
+
+### BUG-179 Linux 宿主 L2 `assemble_freestanding_one` 将 UEFI 对象汇编为 elf64，自托管 `uefi` 3 例报 LK009
+
+- **状态**：Fixed（`TC-0367`；2027-01-02T05:24:51+08:00 双平台 VERIFY OK 后关闭）
+- **发现时间**：2027-01-02T05:13:27+08:00（ubuntu 自托管全量验证）
+- **位置**：`compiler/src/driver.mtm:813-819`（`g_host_linux` 分支）
+- **现象**：ubuntu 自托管 `matumc` `tests/uefi/` 3 例（`basic_pe32plus`、`custom_entry`、`default_efi_ext`）失败，`tatum-link: error[LK009]: --reloc and --def are only valid for PE output` / `--subsystem is only valid for PE output`；同环境 stage0 `uefi` 5/5 PASS。
+- **判定**：代码缺陷。C11 `src/platform/linux/linux_asm.c:206-218` 的 `PLAT_BUILD_UEFI` 固定 `-f win64` 产 COFF64；L2 Linux 分支仅按 `.bin`→`bin`、其余→`elf64` 推导，导致 UEFI `.obj` 被汇编成 ELF64，`tatum-link` 对非 PE 输入拒绝 PE-only 参数。对照实验：同一 `efi_basic.s`，`-f elf64` + efi 链接 → `LK009` rc=2；`-f win64` + 同链接 → rc=0 且产出 1024 B PE32+ `.efi`。
+- **修复（`TC-0367`）**：`driver.mtm` Linux 宿主分支在 `g_target_uefi != 0 || g_win64_tatum != 0` 时选择 `fs_fmt = "win64"`；其余路径不变。
+- **验证**：Linux `python3 tools/verify.py --bootstrap --force`（tatum `6144c789`）`VERIFY OK` 79.36s，stage0 `1193/1193`、自托管 `941/941`、固定点 `246F64FD6BB96CB66BDF5A2DC657DFF6FB7DCEA2893FF914DCBBC0CFDF42503C`；Windows PowerShell `python tools/verify.py --bootstrap` `VERIFY OK` 213.21s，stage0 `1234/1234`、自托管 `965/965`、固定点 `D3788D30BF985B8B7287505686E03CDE240F09CDB9F0F7962EE45BDE13F77844`。
+- **关联**：`TC-0367`、`CM-03`、`NP-13`、`ADR-0031`、`BUG-175`

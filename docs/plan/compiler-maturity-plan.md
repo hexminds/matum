@@ -1,10 +1,10 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.56
+version: 0.57
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: false
 ---
 
@@ -22,7 +22,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | --- | --- | --- | --- | --- | --- |
 | P0 | **CM-01** | Re-verify Windows full baseline + sync `development-status.md` | — | **Done** (2026-12-31) | [development-status.md](../development-status.md) |
 | P0 | **CM-02** | Consume `tatum` `TC-503` receipt; re-verify Ubuntu `tcc 0.9.28rc` 109/109 zero warnings | `tatum` commits `TC-503` | **Done** (2027-01-01; Ubuntu `tcc 0.9.28rc` on `tatum` `f8b47ca2`: `109/109`, 0 errors, 0 warnings; receipt handled and deleted) | [SESSION-20270101-10](../../.ai/sessions/SESSION-20270101-10.md) |
-| P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | In Progress (matumc Linux host wiring `TC-0362`: stage0 failures 28→7 — `BUG-171` 20 fixed, `BUG-172` fixture assertions 3 fixed, compiler_pkg 43/43 + os_primitives_l2 both hosts; `TC-0364` self-hosted matumc Linux suite 870/902→888/902 — Linux host dialect for explicit targets + POSIX dynamic-vtable emission + fixture gaps; `TC-0365`/`BUG-175` shim port + native SysV default ABI: `compiler_pkg` 43/43, `dynamic_trait` 11/11, `cfg` 46/46; ubuntu self-hosted `872/880` with only external tatum 7 (`abi` dotted-section 4 + `uefi` `LK009` 3) + `extern_let` 1 environment limit; stage0 `1122/1132` with the same 8 plus `freestanding/atalanta_kex_image` 1 and `tmp_isolation/kex_no_asm_left` 1) | [TC-0360](../../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md), [TC-0362](../../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md), [TC-0365](../../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) |
+| P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | **Done** (2027-01-02 `TC-0367`: ubuntu `VERIFY OK` 79.36s, stage0 1193/1193 & self-hosted 941/941, Windows `VERIFY OK` 213.21s 1234/1234 & 965/965, `BUG-179` fixed; earlier progression: matumc Linux host wiring `TC-0362`: stage0 failures 28→7 — `BUG-171` 20 fixed, `BUG-172` fixture assertions 3 fixed, compiler_pkg 43/43 + os_primitives_l2 both hosts; `TC-0364` self-hosted matumc Linux suite 870/902→888/902 — Linux host dialect for explicit targets + POSIX dynamic-vtable emission + fixture gaps; `TC-0365`/`BUG-175` shim port + native SysV default ABI: `compiler_pkg` 43/43, `dynamic_trait` 11/11, `cfg` 46/46; ubuntu self-hosted `872/880` with only external tatum 7 (`abi` dotted-section 4 + `uefi` `LK009` 3) + `extern_let` 1 environment limit; stage0 `1122/1132` with the same 8 plus `freestanding/atalanta_kex_image` 1 and `tmp_isolation/kex_no_asm_left` 1) | [TC-0360](../../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md), [TC-0362](../../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md), [TC-0364](../../tracking/task-cards/TC-0364-matumc-linux-selfhost-suite-bringup.md), [TC-0365](../../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md), [TC-0367](../../tracking/task-cards/TC-0367-cm03-s3-linux-uefi-coff-object-format.md) |
 | P0 | **CM-04** | Sync stale controlled docs (`charter.md` §3.2, `next-phase-plan.md`) | — | **Done** (2026-12-31, `ADR-0074` Accepted; invariants `I-01`–`I-12` unchanged) | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
 | P1 | **CM-05** | P1-a batch 1: clear ptr/fn `lea` `incomplete = 1` in `irgen.c` (`L2365`/`L3422`/`L3446`) | CM-01 | **Done** (2026-12-31) | [TC-0290](../../tracking/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a batch 2: clear remaining unary/binary/index/field/struct-assign `incomplete = 1` | CM-05 | **Done** (2026-12-31; `TYPE_STR .len` kept as fallback) | [TC-0291](../../tracking/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
@@ -52,7 +52,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 ### P0: Stabilize Baselines & Eliminate Drift
 - **CM-01 (Done)**: Windows `python tools/verify.py --bootstrap` exited `0`; numbers and L2 fixed-point SHA256 recorded in [development-status.md](../development-status.md).
 - **CM-02**: After `tatum` commits `TC-503`, build `tatum` and `tatum-link` on Linux with `tcc 0.9.28rc` + `-DTATUM_STATIC_LINK=OFF`. Accept: 109/109 zero errors, zero warnings; delete receipt.
-- **CM-03 (`NP-13`)**: Pass all non-Windows-only suites on Linux host, fixing SysV ABI or path diffs; update `RISK-02` and `development-status.md`. Accept: `python3 tools/verify.py --bootstrap` exits `0` on Linux.
+- **CM-03 (`NP-13`, Done 2027-01-02)**: All 65 suites pass on Linux host on both frontends after tatum `6144c789` (BUG-093 / TC-454 / TC-499) and L2 `BUG-179` fix (`TC-0367`); `RISK-02` mitigated and `development-status.md` updated. Accept met: `python3 tools/verify.py --bootstrap --force` exits `0` on Linux (and Windows `verify.py --bootstrap` remains green).
 - **CM-04 (Done)**: Align `charter.md` §3.2 and `next-phase-plan.md` with landed capabilities (`NP-07`, `ADR-0067`–`0070`).
 
 ### P1: Default SSA Backend & Register Allocation

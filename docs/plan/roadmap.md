@@ -1,10 +1,10 @@
 ---
 title: Matum Roadmap
 doc_id: ROADMAP
-version: 0.76
+version: 0.77
 status: Accepted
 owner: funnyddq
-last_reviewed: 2027-01-01
+last_reviewed: 2027-01-02
 source_of_truth: true
 ---
 
@@ -19,7 +19,7 @@ This file is the **single source of truth** for phases, task groups, and gates. 
 | M0 | Language core & bootstrap | Host frontend compiles full language subset; bootstrap frontend works; fixed point holds | Done (as of `b156b2a`) |
 | M1 | Codegen purification | AST → TAC → asm three layers; backend vtable; dumpable IR | Basically complete; closeout in T-05 |
 | M2 | Governance & docs framework | Controlled docs, ADRs, processes, runtime records, end-to-end gates | Done (T-01–T-04, gate G1 passed) |
-| M3 | Portability & robustness | Linux C11/Tatum target verification; diagnostic quality; scale limits; env checks | Done: TC-0129 verified Linux C11/Tatum & SysV ABI interop; diagnostics/limits/bootstrap caps in TC-0013/0014/0017/0011/0016; macOS x86_64 hosted landed in M7 (ADR-0054); Linux full language suite pending |
+| M3 | Portability & robustness | Linux C11/Tatum target verification; diagnostic quality; scale limits; env checks | Done: TC-0129 verified Linux C11/Tatum & SysV ABI interop; diagnostics/limits/bootstrap caps in TC-0013/0014/0017/0011/0016; macOS x86_64 hosted landed in M7 (ADR-0054); Linux full language suite closed on both frontends (`TC-0367`, 2027-01-02) |
 | M4 | Language extensions & 4-layer model | T-16 four-layer model (Package/Module/Namespace/Symbol, ADR-0016) + `i128/u128` (ADR-0050) + `#[cfg]` (ADR-0056) + IR opt passes (ADR-0029) | Mostly complete (T-16 ①–⑤, `i128/u128` TC-0164, `#[cfg]` TC-0214 closed; Block-Argument SSA optimization moved into M7) |
 | M5 | Full bootstrap (L2 multi-file Matum compiler) | T-17: Rewrite and self-host `matumc` in modern Matum (`[[module]]` + `tatum`/`tatum-link` + no CRT) | Achieved (`python tools/bootstrap.py --mode l2` 12-module fixed point matches; L2 full 0-Failed check integrated in `verify.py --bootstrap`) |
 | M6 | Bare-metal & OS development | T-18–T-22: `--target=x64-freestanding`, x64 kernel & shell with `tatum` bootloader; kernel evolution moved to `atalanta` (`tatum → matum → atalanta`) | Language & prototype closed (T-18/T-19 done; T-20 ①②③ VMM done; higher-half/sched/userland/FS moved to `atalanta`; UEFI `--target=uefi` tracked in `NP-07`) |
@@ -69,7 +69,7 @@ M7 main line (strictly ordered by Performance > Safety > Control > Simplicity):
 ```
 
 - **T-01–T-05, T-16 are complete**: see table above; `design/module-design-deprecated.md` remains `Deprecated`.
-- **Platform claims match verified boundaries**: Windows x64 and macOS x86_64 hosted have dual-frontend full-suite & fixed-point baselines in `development-status.md`; Linux has C11/Tatum normal + ELF64 freestanding verified (TC-0129), while the full Linux language suite remains pending (`RISK-02` / `NP-13`).
+- **Platform claims match verified boundaries**: Windows x64 and macOS x86_64 hosted have dual-frontend full-suite & fixed-point baselines in `development-status.md`; Linux now has dual-frontend full-suite & fixed-point baselines as well (`TC-0367` / `CM-03`, `RISK-02` mitigated), with macOS ABI flip (`CM-12` S2b) and GDB verification (`CM-10`) still open.
 - **32-bit x86 (IA-32 protected mode)**: currently listed as unimplemented in `charter.md` §3.2; enabling it requires an L3 ADR and a new `x86-freestanding` target.
 
 ## 4. Gates
