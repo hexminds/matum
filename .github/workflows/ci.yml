@@ -17,11 +17,11 @@ jobs:
   docs-and-governance:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -35,9 +35,9 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -47,9 +47,9 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
@@ -60,22 +60,31 @@ jobs:
         run: python tools/build.py -c both
 
   build-macos:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: matum
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: hexminds/tatum
           path: tatum
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
 
+      - name: Ensure Rosetta 2 is available (for x86_64 Mach-O test binaries)
+        if: runner.arch == 'ARM64'
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+
       - name: Install Ninja, NASM and Bochs
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: brew install ninja nasm bochs
 
       - name: Build tatum (Release)
