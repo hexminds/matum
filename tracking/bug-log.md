@@ -2392,7 +2392,9 @@
 - **关联**：`ADR-0071`、`CM-10`、`BUG-173`、交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`
 
 ### BUG-175 matumc Linux 宿主生成程序的 Win32 兼容垫片缺口：缺 `SetEnvironmentVariableA`，且 `FindFirstFileA`/`CreatePipe`/`CopyFileA`/`TerminateProcess`/`CreateProcessA` 探针行为不符
-- **状态**：Open（2027-01-02T00:05:00+08:00 登记；2027-01-02T00:42:00+08:00 经用户确认，修复并入 `CM-12` S2 范围——垫片按 SysV 寄存器映射在 ADR-0072 S2 原生发射路径上一次性移植（C11 `src/backend/backend_gas.c` 实现集为蓝本），不另开承接卡，避免先按 Win64 映射移植、S2 翻默认 ABI 后二次改造）
+- **状态**：Fixed（`TC-0365`；2027-01-02T00:05:00+08:00 登记；2027-01-02T00:42:00+08:00 经用户确认，修复并入 `CM-12` S2 范围——垫片按 SysV 寄存器映射在 ADR-0072 S2 原生发射路径上一次性移植（C11 `src/backend/backend_gas.c` 实现集为蓝本），不另开承接卡，避免先按 Win64 映射移植、S2 翻默认 ABI 后二次改造；2027-01-02T03:26:37+08:00 验证通过收口）
+- **修复（`TC-0365`）**：`compiler/src/codegen_target.mtm` `emit_linux_win64_shims` 整段改写为 SysV 参数映射（`rdi/rsi/rdx/rcx/r8/r9`），`is_linux_shim_sym` 与全局符号表纳入 `SetEnvironmentVariableA`；补齐 env override 表、getdents64 目录枚举状态机、`CreatePipe`/`SetHandleInformation`、`CopyFileA`、`TerminateProcess`、`CreateProcessA` `__matum_child_envp` + `STARTF_USESTDHANDLES` dup2、`GetLastError`/`Sleep` 及 `.bss` 状态。
+- **验证**：ubuntu 上 `bootstrap/matumc` `compiler_pkg` 43/43（7 个 `shim_*` 全绿），自宿主 `872/880`（余 8 项 = tatum 外部 7 + `extern_let` 1 环境限制）；Windows 侧 `compiler_pkg` 43/43 不变。
 - **发现时间**：2027-01-02T00:05:00+08:00
 - **位置**：`compiler/src/codegen_target.mtm` `is_linux_shim_sym`（符号清单未含 `SetEnvironmentVariableA`）与 `emit_linux_win64_shims`（既有 Linux 垫片行为）
 - **现象**：ubuntu 上以自举 `bootstrap/matumc` 运行 `python3 tools/test.py --compiler bootstrap/matumc --include-bootstrap -j 4`，`compiler_pkg` 套件 36/43，7 例失败：

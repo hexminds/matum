@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 364 (Confirmed 20, Done 313, Completed 2, Draft 1, Abandoned 1, Approved 1, Ready 2, Unknown 24)
+- **Task cards**: 364 (Confirmed 20, Done 314, Completed 2, Draft 1, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 301 (latest: [SESSION-20270102-01](sessions/SESSION-20270102-01.md))
 - **ADRs**: 81
-- **Open bugs**: 3 (BUG-173, BUG-174, BUG-175)
+- **Open bugs**: 2 (BUG-173, BUG-174)
 
 ## Active Task Cards
 
@@ -29,7 +29,7 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0365](../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) | Ready | L3 | 2027-01-02 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation |
+| [TC-0365](../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) | Done | L3 | 2027-01-02 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation |
 | [TC-0364](../tracking/task-cards/TC-0364-matumc-linux-selfhost-suite-bringup.md) | Done | L2 | 2027-01-02 | CM-03 — matumc Linux host self-hosted suite bring-up (dialect for explicit targets, POSIX vtable emission, fixture gaps) |
 | [TC-0363](../tracking/task-cards/TC-0363-cm10-s3-linux-gdb-source-line.md) | Draft | L1 | 2027-01-01 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging |
 | [TC-0362](../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md) | Confirmed | L2 | 2027-01-01 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） |
