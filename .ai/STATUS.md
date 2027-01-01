@@ -5,9 +5,9 @@
 
 ## Overview
 
-- **Task cards**: 352 (Confirmed 18, Done 305, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 353 (Confirmed 18, Done 305, Completed 2, Abandoned 1, Approved 1, Ready 2, Unknown 24)
 - **Sessions**: 292 (latest: [SESSION-20270101-16](sessions/SESSION-20270101-16.md))
-- **ADRs**: 79
+- **ADRs**: 80
 - **Open bugs**: 1 (BUG-163)
 
 ## Active Task Cards
@@ -29,11 +29,11 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0353](task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Ready | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
 | [TC-0352](task-cards/TC-0352-cm21-s1-contextual-literal-typing.md) | Done | L2 | 2027-01-01T18:40:00+08:00 | CM-21 S1: Contextual integer literal typing, range checks, and strict overload ambiguity rejection |
 | [TC-0351](task-cards/TC-0351-shared-tools-config-and-drift-manifest.md) | Done | L2 | 2027-01-01 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) |
 | [TC-0350](task-cards/TC-0350-english-source-of-truth-docs-translation.md) | Done | L2 | 2027-01-01 | Translate key controlled documents to English source of truth with zh-Hans mirrors |
 | [TC-0349](task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) | Done | L2 | 2027-01-01T15:45:00+08:00 | CM-15 S2：零堆 dynamic(Trait) 确定性 vtable 发射、值接收者 thunk 与间接调用降级（ADR-0077） |
-| [TC-0348](task-cards/TC-0348-apache2-license-and-spdx.md) | Done | L3 | 2027-01-01T04:08:00+08:00 | 将许可由 MIT 切换为 Apache-2.0、新增 NOTICE/check_copyright.py 并补齐英文 SPDX 头（ADR-0078） |
 
 ## Recent 5 Sessions
 

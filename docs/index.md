@@ -1,7 +1,7 @@
 ---
 title: Matum Documentation Index
 doc_id: INDEX
-version: 0.96
+version: 0.97
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -129,6 +129,7 @@ Core slot numbers `01`–`09` are fixed; no vacant slots remain.
 | [ADR-0077](./adr/0077-zero-heap-dyn-trait.md) | Zero-heap dynamic trait objects (`dynamic(Trait)`, CM-15, Accepted) |
 | [ADR-0078](./adr/0078-apache2-license-and-spdx.md) | License migration: MIT → Apache-2.0 and English SPDX headers (D-02, Accepted, `TC-0348`) |
 | [ADR-0079](./adr/0079-contextual-literal-typing-and-extern-str-interop.md) | Contextual literal typing and nominal `CStr`/`c"..."` (CM-21, Accepted) |
+| [ADR-0080](./adr/0080-retire-l1-single-file-bootstrap.md) | Retire legacy L1 single-file bootstrap and rename multi-module bootstrap to `stage{1,2,3}` (Proposed, `TC-0353`) |
 
 ### 3.2 Plans & Status
 
