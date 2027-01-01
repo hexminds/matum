@@ -1,7 +1,7 @@
 ---
 title: Matum High-Level Design
 doc_id: HLD
-version: 0.23
+version: 0.24
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -30,7 +30,7 @@ This document describes **layering, data flow, the process model, and replacemen
 - **External platform dependencies**: Windows uses `ml64`/`link`; Linux x86_64 uses `tatum`/`tatum-link`. Linux stage0 is built with GCC/CMake.
 - **Linux C11 ABI**: The Linux x86-64 backend follows SysV AMD64; regular targets are assembled and linked by Tatum, while `x64-freestanding` emits only an ELF64 relocatable object without injecting Linux syscalls or runtime glue. Aggregate argument and return classification contracts are specified in `low-level-design.md` §3; this support does not imply macOS/Mach-O is complete.
 - **No network, no server, no runtime daemon**: one invocation performs one compilation.
-- **Dual frontends**: the C frontend (`src/`, full-featured) and the bootstrap frontends (`matumc.mtm` / `compiler/`), which share the language specification but do not share code.
+- **Dual frontends**: the C11 seed compiler (`src/`, emitting `matumc-stage0`) and the self-hosted `matumc` compiler (`compiler/`), which share the language specification but do not share code.
 
 ## 2. Layering
 
@@ -68,7 +68,7 @@ Any reverse arrow (e.g., `ir/` including `backend/`, or `platform/` including `p
 
 Divergence between the C frontend and the bootstrap frontends is the easiest place for docs to drift. This table is the **sole** registry of differences; any capability change on either side must update this table first.
 
-| Capability | C Frontend `src/` | L1 Bootstrap `matumc.mtm` | L2 Bootstrap `compiler/` |
+| Capability | `stage0` (`src/`, C11) | `matumc` (`compiler/`, Matum) |
 | --- | --- | --- | --- |
 | Language | C11 | Matum | Matum (12 modules) |
 | Input | File path | stdin / single file | File path / `--manifest` multi-module |
@@ -76,7 +76,7 @@ Divergence between the C frontend and the bootstrap frontends is the easiest pla
 | CLI options | Full (`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` and package management) | Not supported | Full x64/8086 compilation and package management (`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--target=8086-rom`/`--tokens`/`--ast`/`--help`) |
 | Prelude injection | Auto-located and concatenated | Manually included by user | Auto-resolves `import` and attaches `memory`/`buffer` by default (built-in `stdio`) |
 | Modules & 4-layer model (ADR-0016) | Supported (`[[module]]` + `namespace`/`use` + read-only/fetch package management) | Not supported | Supported (aligned with C frontend on x64 suites) |
-| Output dialect & targets | Windows MASM, Linux x64 Tatum native syntax, 8086-rom | Windows MASM x64; Linux L1 uses Tatum native syntax (default) with NASM compatibility mode | Windows MASM x64; Linux x64 Tatum native syntax (default) with NASM compatibility mode; 8086-rom (`nasm -f bin`) |
+| Output dialect & targets | Windows MASM, Linux x64 Tatum native syntax, 8086-rom | Windows MASM x64; Linux x64 Tatum native syntax (default) with NASM compatibility mode; 8086-rom (`nasm -f bin`) |
 | Integers & floats | Full `i64` range + full `f32`/`f64` | Two's-complement truncated `i32` + partial float | Full (`basics` 11/11, `datatypes` 35/35 green) |
 | Symbol table capacity | Dynamically grown | Fixed arrays (`tok_*` 65536, `loc_*` 512, etc.) | Dynamically grown (struct field registration temp tables, `sr.fld_*`, and name pools double via `realloc` with no fixed field cap; FR-27 / BUG-065) |
 | Intermediate representation | Standalone three-address code IR + Block-Argument SSA (`ir/`, `ADR-0029`; default `-O1`) | Direct AST lowering | Direct AST lowering + `asm_peephole.mtm` local optimization (`ADR-0073` Accepted: lightweight TAC/SSA deferred until revisit triggers are met) |
@@ -129,7 +129,7 @@ The **only cross-stage contracts** are the AST and `IrProgram`; all other state 
 
 - **Artifact shape**: a single `matumc.exe` (roughly 400 KB in Debug/Release scale), with no installer, no registry entries, and no service.
 - **Installation**: place `matumc.exe` and `src/lib/` in the same relative layout; the library search path can be overridden with `MATUM_LIB_PATH` (`low-level-design.md` §7).
-- **Release gate**: `plan/roadmap.md` Gate passes; `python tools/test.py` is all green; `python tools/bootstrap.py --mode l2` produces matching fixed-point outputs.
+- **Release gate**: `plan/roadmap.md` Gate passes; `python tools/test.py` is all green; `python tools/bootstrap.py` produces matching fixed-point outputs (`matumc-stage2 == matumc-stage3 -> matumc`).
 - **Rollback**: keep the previous executable (no data migration); at the repository level use `git revert` (`process/change-control.md` §6).
 
 ## 8. Relationship to Detailed Design

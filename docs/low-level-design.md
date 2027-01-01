@@ -1,7 +1,7 @@
 ---
 title: Matum Low-Level Design (Contract Index)
 doc_id: LLD
-version: 0.82
+version: 0.83
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -52,41 +52,16 @@ Migration table (legacy → Tatum subset):
 
 Per-target rendering: Windows MASM uses `<size> ptr [...]`; Linux outputs Tatum native syntax without `ptr`, and Tatum resolves symbol memory operands with x64 RIP-relative addressing. `backend_gas.c` is a historical filename and does not emit GNU GAS dialect.
 
-### 1.2 L1 Bootstrap Frontend Resource Limits (TC-0016)
+### 1.2 Conditional Compilation `#[cfg]` Contract (ADR-0056 / `FR-37`, implemented, `TC-0214`)
 
-The L1 bootstrap frontend (`matumc.mtm`, output `bootstrap/stage1.exe`) uses fixed-size arrays for symbol tables — its largest difference from the dynamically growing C frontend. Limits live next to their array declarations (`cap_*`) and must stay in sync.
-
-| Array | Capacity | Write Site | Diagnostic |
-| --- | --- | --- | --- |
-| `src_buf` | 131,072 bytes | `main` input read (file / stdin) | `error: input file exceeds 131071 bytes` |
-| `tok_types` / `tok_str_start` / `tok_line` / `tok_based` | 65,536 each | `add_token` | `error: too many tokens (limit 65536)` |
-| `str_pool` | 524,288 bytes | `str_alloc` | `error: too many interned strings (limit 524287)` |
-| `lex_buf` | 4,096 bytes | `lex_string` | `error: too many bytes in a string literal (limit 4095)` |
-| `loc_*` (6 arrays) | 512 each | `loc_add` | `error: too many local variables (limit 512)` |
-| `struct_*` (4 arrays) | 64 each | `parse_struct_decl` | `error: too many struct types (limit 64)` |
-| `field_*` (4 arrays) | 512 each | `parse_struct_decl` | `error: too many struct fields (limit 512)` |
-| `glob_*` (6 arrays) | 256 each | `glob_add` | `error: too many global variables (limit 256)` |
-| `fn_*` (5 arrays) | 256 (`fn_ptype`/`fn_parr` 2,048) | `fn_add` / `fn_add_param` | `error: too many functions (limit 256)`, `error: too many parameters per function (limit 8)` |
-| `data_buf` / `bss_buf` | 131,072 bytes each | `data_put` / `bss_put` | `error: too many data section bytes (limit 131071)` |
-| `rodata_buf` | 524,288 bytes | `rodata_put` | `error: too many rodata section bytes (limit 524287)` |
-| `out_buf` | 2,097,152 bytes | `out_put` | `error: too many output bytes (limit 2097151)` |
-| `g_loop_start` / `g_loop_end` | 32 each | loops | `error: too many nested loops (limit 32)` |
-| `lex_ident` / `lex_number` | 256 / 64 | lexing | `error: too many bytes in an identifier (limit 255)`, `… bytes in a number literal (limit 63)` |
-
-**Contract**: every write site checks capacity first; only the first overflow prints (`g_limit_shown`), sets `g_fatal`, and `main` exits `1` without emitting partial assembly. Resource-limit errors omit `<file>:<line>:`.
-
-**Why per-site checks matter**: parallel `.bss` arrays sit contiguously; slight overflows at `i > cap` spill into the next array consistently until asynchronous write rates corrupt unrelated tables (e.g., 66,000 `;` silently dropped a function with exit 0), violating NFR-05.
-
-### 1.3 Conditional Compilation `#[cfg]` Contract (ADR-0056 / `FR-37`, implemented, `TC-0214`)
-
-> Implemented on both C11 and L2 frontends; `tests/cfg/` locks the predicate truth table, skipper boundaries, target matrix, and all diagnostics.
+> Implemented on both `stage0` and `matumc`; `tests/cfg/` locks the predicate truth table, skipper boundaries, target matrix, and all diagnostics.
 
 - **Syntax & placement**: `#[cfg(<predicate>)]` may appear only in a contiguous attribute block before top-level declarations/imports (composable with `export`/`public`/`package`/`private`/`unsafe`/`const`/`extern` and existing attributes). Allowed targets: `import`/`use`, function defs and `extern` decls (including `extern "<abi>"`), global `let`/`extern let`, `struct`/`class`/`enum`/`type`/`trait`. Forbidden on `module`, statements/expressions inside functions, `struct`/`class` fields or methods, `enum` variants, and `trait` method signatures. Multiple `#[cfg]` on one item AND together.
 - **Predicate set**: `target_os` ∈ `{"windows", "linux", "darwin", "uefi", "none"}` (`"uefi"` via `--target=uefi`, `ADR-0031` / `TC-0284`); `target_arch` ∈ `{"x86_64", "x86"}`; bare `freestanding`. Combinators: `all(...)`/`any(...)` (≥1 arg), `not(...)` (exact 1 arg), arbitrarily nested, no empty parens or trailing commas. Evaluated non-short-circuiting at parse time (both sides validate keys and values) without reading env, clock, or filesystem.
 - **Target mapping**: Windows x64 hosted → `("windows", "x86_64", false)`; Linux x86_64 → `("linux", "x86_64", false)`; macOS x86_64 → `("darwin", "x86_64", false)`; `x64-freestanding` → `("none", "x86_64", true)`; `8086-rom` → `("none", "x86", true)`; `uefi` → `("uefi", "x86_64", true)`.
-- **Target injection**: C11 `src/platform/` exposes `platform_target_os_name()` (no `#ifdef`); `src/main.c` combines it with `target_8086`/`target_freestanding` and calls `parser_set_cfg_target(...)` before root parsing (shared with nested `import`s). L2 `compiler/src/driver.mtm` calls `set_cfg_target(os_id, arch_id, freestanding)`. Parsers do not depend on drivers or platform preprocessor macros.
+- **Target injection**: `stage0` `src/platform/` exposes `platform_target_os_name()` (no `#ifdef`); `src/main.c` combines it with `target_8086`/`target_freestanding` and calls `parser_set_cfg_target(...)` before root parsing (shared with nested `import`s). `matumc` `compiler/src/driver.mtm` calls `set_cfg_target(os_id, arch_id, freestanding)`. Parsers do not depend on drivers or platform preprocessor macros.
 - **Skipping**: Top-level attribute loops pre-scan contiguous `#[...]` blocks and evaluate `cfg`. If all are active, strip `cfg` and continue normal parsing. If any is `false`, skip remaining attributes and one balanced top-level item span — braced declarations (`function`/`struct`/`class`/`enum`/`trait`) skip to matching `}` (ignoring braces inside strings); semicolon declarations (`import`/`use`/`type`/`let`/bodyless `extern`) skip to depth-0 `;` — without calling `parse_*`, registering structs, emitting AST nodes, or loading `import` paths. Lexical validity and delimiter balance are still enforced (`unclosed cfg-excluded item`, `unexpected closing bracket in cfg-excluded item`).
-- **Diagnostics**: see §6 `cfg` row (verbatim identical on C11 and L2).
+- **Diagnostics**: see §6 `cfg` row (verbatim identical on `stage0` and `matumc`).
 
 ## 2. IR Contract
 
@@ -103,9 +78,9 @@ The L1 bootstrap frontend (`matumc.mtm`, output `bootstrap/stage1.exe`) uses fix
 | Atomic & barrier built-ins | `atomic_load(p): T`, `atomic_store(p, v): void`, `atomic_fetch_add(p, delta): T`, `atomic_exchange(p, v): T`, `atomic_compare_exchange(p, expected, desired): bool`, `memory_barrier(): void` (ADR-0025): `seq_cst`, 1/2/4/8-byte integer `T`; x64 emits `mov`/`lock xchg`/`lock xadd`/`lock cmpxchg`+`sete al; movzx eax, al`/`mfence`; `8086-rom` rejects `IRF_ATOMIC` |
 | `panic` & trap built-ins (ADR-0051, `TC-0172`) | `panic(msg: String): void` is a compiler built-in (1 `String` arg). With `#[panic_handler]`, calls handler then `IRI_TRAP`; hosted without handler emits `IRI_PANIC_DEFAULT` (prints `panic: <msg>\n` to stderr, exits 101); freestanding without handler errors `freestanding target requires a #[panic_handler] function`. `IRI_PANIC_DEFAULT`/`IRI_TRAP` append to the intrinsic enum; freestanding emits `ud2`, Atalanta static user calls `sys_exit(101)`, `8086-rom` rejects both `panic` and `#[panic_handler]` |
 | Restricted function pointers (ADR-0026) | `function(T1,...): R`: encoded in C11 as `TYPE_FN_FLAG | (sig_id << 8)` with signature table; `address(fn)` lowers to `IR_LEA` + func symbol; `fp(args)` lowers to `IR_CALL` with `IRF_INDIRECT`; overloads require explicit `cast`; exact structural signature matching; `8086-rom` rejects |
-| `extern "<abi>"` tag (ADR-0053 S2/S3, `TC-0178` / `TC-0179`) | `IrFunc` and `IrInstr` (`IR_CALL` only) carry `call_abi`: `DEFAULT`, `C`, `WIN64`, `SYSV64`, `EFIAPI`. Effective ABI resolves `DEFAULT`/`C` → target default, `WIN64`/`EFIAPI` → Microsoft x64, `SYSV64` → System V AMD64; mismatches report `conflicting ABI for function '<name>'`; indirect calls use target default. `src/ir/` stores only the source tag (I-02). L2 uses `AstNode.call_abi` |
+| `extern "<abi>"` tag (ADR-0053 S2/S3, `TC-0178` / `TC-0179`) | `IrFunc` and `IrInstr` (`IR_CALL` only) carry `call_abi`: `DEFAULT`, `C`, `WIN64`, `SYSV64`, `EFIAPI`. Effective ABI resolves `DEFAULT`/`C` → target default, `WIN64`/`EFIAPI` → Microsoft x64, `SYSV64` → System V AMD64; mismatches report `conflicting ABI for function '<name>'`; indirect calls use target default. `src/ir/` stores only the source tag (I-02). `matumc` uses `AstNode.call_abi` |
 | External data symbols (ADR-0047, `TC-0162` / `TC-0168`) | `IRGlobal` adds `is_extern`, `is_readonly` (`immut`), `is_linker_symbol` (`#[linker_symbol]`), reusing `is_external = 1` for storage exemption. Emits on-demand unmangled `EXTERN`/`extern` only for referenced symbols (MASM `BYTE/WORD/DWORD/QWORD`, `BYTE` for aggregates with `lea`; ELF64 RIP-relative). `8086-rom` rejects |
-| `__syscall6` built-in (ADR-0055 S1, `TC-0211`) | `__syscall6(nr, a1, a2, a3, a4, a5, a6): i64` (`unsafe` only, `IRI_SYSCALL6`, `--ir` prints `syscall6`). POSIX passes System V syscall regs (Linux raw `rax`, Darwin normalizes CF-set `errno` to `-errno`); L2 calls `__matum_syscall6`. Non-POSIX targets error `intrinsic '__syscall6' is only supported on POSIX hosted targets` |
+| `__syscall6` built-in (ADR-0055 S1, `TC-0211`) | `__syscall6(nr, a1, a2, a3, a4, a5, a6): i64` (`unsafe` only, `IRI_SYSCALL6`, `--ir` prints `syscall6`). POSIX passes System V syscall regs (Linux raw `rax`, Darwin normalizes CF-set `errno` to `-errno`); `matumc` calls `__matum_syscall6`. Non-POSIX targets error `intrinsic '__syscall6' is only supported on POSIX hosted targets` |
 
 Machine-readable definitions live in `src/ir/ir.h`.
 
@@ -165,8 +140,8 @@ The Linux classifier merges fields per eightbyte into INTEGER or SSE (INTEGER wi
 | `match` (ADR-0038 / `TC-0127`) | none (pure lowering) | none | `match <enum_var> { <Variant>(<bind>...) => <expr>, ..., _ => <expr> }`. Enum-variable scrutinee only; exhaustive; scalar bindings/results only (aggregates error). Verbatim dual-frontend diagnostics listed in original spec; `8086-rom` rejects (`match is not supported on target 8086-rom`) |
 | `?` error propagation (ADR-0039 / `TC-0128`) | none (pure lowering) | none | Postfix `expr?`, higher precedence than unary/binary ops. Requires `{Ok, Err}` (1 payload each) enum, enclosing fn returning matching `Result(_, E_fn)`, scalar `T`/`E`, `E == E_fn`. On `Err`, writes sret, runs `defer` LIFO, returns early. Forbidden inside `defer`; `8086-rom` rejects |
 | `errdefer` (ADR-0058 / `TC-0260`) | none (pure lowering, zero drop flag) | none | `errdefer <stmt>` / `errdefer { <stmt>* }` only in `Result`-returning functions; shares LIFO stack with `defer` (`DEFER_ALWAYS`/`DEFER_ON_ERR`). Zero-cost skip on `Ok`; runs on `?`/`Err`/dynamic `Err`. Forbids `return`, `?`, and escaping `break`/`continue` inside block; `8086-rom` rejects |
-| `linear` resources (ADR-0059 / `TC-0261`) | none (static check, zero drop flag) | none | `linear struct`/`enum`/`type`; C11 `is_linear`, L2 `EF_LINEAR = 262144`. `check_linear_decls` enforces contagion and global ban; arrays inherit linearity. 3-state definite-init check (`Uninit`/`Init`/`Consumed`) integrated with `defer`/`errdefer` and loops. `unsafe` `linear_into_raw`/`linear_from_raw` emit 0 extra instructions |
-| Borrow XOR, R1 & views (ADR-0060 M3b/M3c, `TC-0265`–`TC-0267`) | none (static check; views are 16B `{ptr/data, len}`) | none | C11 `src/ir/irgen.c` and L2 `compiler/src/sema_mem.mtm` implement `check_borrow_xor` with intra-procedural CFG, 4×30-bit (120 origins) bitset liveness and loan reachability, `BxPlace` field splitting (`depth ≤ 4`), `linear` freeze while borrowed, call-arg aliasing checks, and R1 return-borrow propagation. M3c enforces B1/R1 on `Slice`/`Slice(T)`/`Str` while exempting POD `RawSlice`/`RawSlice(T)`/`RawStr` |
+| `linear` resources (ADR-0059 / `TC-0261`) | none (static check, zero drop flag) | none | `linear struct`/`enum`/`type`; `stage0` `is_linear`, `matumc` `EF_LINEAR = 262144`. `check_linear_decls` enforces contagion and global ban; arrays inherit linearity. 3-state definite-init check (`Uninit`/`Init`/`Consumed`) integrated with `defer`/`errdefer` and loops. `unsafe` `linear_into_raw`/`linear_from_raw` emit 0 extra instructions |
+| Borrow XOR, R1 & views (ADR-0060 M3b/M3c, `TC-0265`–`TC-0267`) | none (static check; views are 16B `{ptr/data, len}`) | none | C11 `src/ir/irgen.c` and `matumc` `compiler/src/sema_mem.mtm` implement `check_borrow_xor` with intra-procedural CFG, 4×30-bit (120 origins) bitset liveness and loan reachability, `BxPlace` field splitting (`depth ≤ 4`), `linear` freeze while borrowed, call-arg aliasing checks, and R1 return-borrow propagation. M3c enforces B1/R1 on `Slice`/`Slice(T)`/`Str` while exempting POD `RawSlice`/`RawSlice(T)`/`RawStr` |
 | `MaybeUninit(T)` & definite init (ADR-0061 M4a, `TC-0268`) | same as `T` | same as `T` | `src/lib/core.mtm` defines `type MaybeUninit(T) = struct { value: T; };`. Policy A forbids safe `address(uninit)` (`unsafe` allowed and sets `Init`), tracks plain `struct` fields (≤64) via bitmask, and treats `MaybeUninit` locals as `DI_INIT` |
 | `trait` & parameterized `Result(T,E)` (ADR-0034 / ADR-0035) | none | none | `trait Name { function m(...): R; }` (implicit receiver as first arg, no `Self`), `A: TraitName` bounds on generics, static monomorphized dispatch to direct `call` (`__T<hash>`). Slices 1–3 landed `src/lib/alloc.mtm` (`Result(T,E)`, `Allocator`, `Arena`/`ArenaState`, `VecCore`). Dynamic erasure deferred |
 
@@ -176,11 +151,11 @@ The Linux classifier merges fields per eightbyte into INTEGER or SSE (INTEGER wi
 
 | Item | Contract |
 | --- | --- |
-| Layout modes | `#[layout(C)]` (natural alignment, nested non-packed struct uses child `total_align`); `#[layout(packed)]` (all field align 1, contiguous, `total_align = 1`); `#[layout(auto)]` (own fields stably sorted by descending align); bare default matches `LAYOUT_C` field alignment with minimum `size_of = 8` on both C11 and L2 |
+| Layout modes | `#[layout(C)]` (natural alignment, nested non-packed struct uses child `total_align`); `#[layout(packed)]` (all field align 1, contiguous, `total_align = 1`); `#[layout(auto)]` (own fields stably sorted by descending align); bare default matches `LAYOUT_C` field alignment with minimum `size_of = 8` on both `stage0` and `matumc` |
 | `#[packed]` | Shorthand for `#[layout(packed)]`; last mode wins in source order; `struct`/`class` only |
 | `#[align(N)]` | Single integer literal `N ∈ {1, 2, 4, 8, 16}`; `struct`/`class` only; composable with `#[layout(...)]`/`#[packed]`; `total_align = max(base_total_align, N)`, `size_of` rounded up to multiple of `total_align` |
-| True address alignment (`BUG-062`, x86-64) | C11 stack slots (`A=16` bypasses 8-aligned pool) and L2 `add_local_ex` align before allocation (relying on `rbp ≡ 0 mod 16`); globals emit `ALIGN A` (`A ≥ 2`); heap `new` relies on 16B `malloc`. `8086-rom` guarantees metadata only |
-| L2 internal encoding | `AST_STRUCT_DECL` `sp.flags`: bits 0..1 `layout_mode`, bit 2 `must_use`, bits 3..4 `vis`, bits 5..6 `naked`/`interrupt`, bit 7 `is_cls`, bits 8..10 `align_code` (0=none, 1..5 = 1/2/4/8/16) |
+| True address alignment (`BUG-062`, x86-64) | `stage0` stack slots (`A=16` bypasses 8-aligned pool) and `matumc` `add_local_ex` align before allocation (relying on `rbp ≡ 0 mod 16`); globals emit `ALIGN A` (`A ≥ 2`); heap `new` relies on 16B `malloc`. `8086-rom` guarantees metadata only |
+| `matumc` internal encoding | `AST_STRUCT_DECL` `sp.flags`: bits 0..1 `layout_mode`, bit 2 `must_use`, bits 3..4 `vis`, bits 5..6 `naked`/`interrupt`, bit 7 `is_cls`, bits 8..10 `align_code` (0=none, 1..5 = 1/2/4/8/16) |
 
 **External data symbols (`extern let`, ADR-0047, `TC-0162` S1+S4, `TC-0168` S2)**:
 
@@ -215,7 +190,7 @@ The Linux classifier merges fields per eightbyte into INTEGER or SSE (INTEGER wi
 
 | Item | Convention |
 | --- | --- |
-| Channel | Errors on stderr, normal output on stdout (L1 bootstrap still uses stdout; see `high-level-design.md` §3) |
+| Channel | Errors on stderr, normal output on stdout |
 | Format | `<file>:<line>[:<col>]: error: <reason>`, degrading gracefully to `<file>:<line>: error: …` or `error: …` |
 | Minimum fields | File path, line, reason (omit location only when no source position exists) |
 | Exit point | Unified through `diag_error(file, line, col, fmt, ...)` in `src/utils.c` |
@@ -317,7 +292,7 @@ Search order: `-L` > `MATUM_LIB_PATH` > `--config` > built-in defaults (`src/lib
 | Expected values | Hand-derived `ExpectOutput` / `ExpectErrors`; never generated from implementation output |
 | Isolation | Per-suite `tests/_test_tmp/<suite>-<pid>/` |
 | Reports | `tests/test_reports/results.json` + `report.html` (with Token/AST/IR/SSA snapshots) |
-| Fixed point | `python tools/bootstrap.py --mode l2` (`stage2 == stage3` SHA256) and `--mode all` (incl. L1) |
+| Fixed point | `python tools/bootstrap.py` (`matumc-stage2 == matumc-stage3 -> matumc`, SHA-256) |
 
 ## 10. Change Triggers
 

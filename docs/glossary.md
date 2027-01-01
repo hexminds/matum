@@ -1,7 +1,7 @@
 ---
 title: Matum Glossary
 doc_id: GLOSSARY
-version: 0.13
+version: 0.14
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -16,7 +16,7 @@ This file holds the **sole authoritative definition** of project terms. Other do
 
 | Term | English / Code | Definition | Avoid Using |
 | --- | --- | --- | --- |
-| Frontend | frontend | Umbrella term for both the host frontend `src/` (C11) and bootstrap frontend `matumc.mtm` (Matum) | Saying "the compiler" when referring to only one |
+| Frontend | frontend | Umbrella term for both the `stage0` C11 frontend (`src/`) and the `matumc` frontend (`compiler/src/`) | Saying "the compiler" when referring to only one |
 | Lexer | lexer | Module that turns source text into Tokens (`src/lexer.c`) | Tokenizer, scanner |
 | Parser | parser | Recursive-descent module that builds the AST (`src/parser.c`) | Ambiguous "analyzer" |
 | Module loader | module loader | Module that recursively loads `import`, checks visibility, renames, and merges ASTs (`src/module.c`) | Linker |
@@ -73,12 +73,14 @@ The four terms below are defined by ADR-0016. See `plan/roadmap.md` T-16 for rol
 
 | Term | Definition | Avoid Using |
 | --- | --- | --- |
-| Bootstrap | Compiling Matum source with a compiler written in Matum | Self-compile (ambiguous) |
-| stage0 | Host frontend `matumc.exe`, built by a C compiler | Phase 1 |
-| stage1 | Bootstrap compiler produced by compiling `matumc.mtm` with `matumc.exe` | Bootstrap build |
-| stage2 | Compiler produced by compiling `matumc.mtm` with stage1 | — |
-| Fixed point | Byte-identical assembly output between stage1 and stage2 (equal SHA256) | Convergence, stability |
-| Bootstrap source | `matumc.mtm`: the Matum-language bootstrap frontend source | — |
+| Bootstrap | Compiling Matum source with the Matum-written `matumc` compiler | Self-compile (ambiguous) |
+| stage0 | C11 seed compiler `matumc-stage0` (`src/`) | Phase 1 |
+| stage1 | `matumc-stage1`, produced by compiling `compiler/matum.toml` with `stage0` | Bootstrap build |
+| stage2 | `matumc-stage2`, produced by compiling `compiler/matum.toml` with `stage1` | — |
+| stage3 | `matumc-stage3`, produced by compiling `compiler/matum.toml` with `stage2` | — |
+| matumc | Verified self-hosted compiler copied from `matumc-stage3` after `stage2 == stage3` | — |
+| Fixed point | Byte-identical `matumc-stage2` and `matumc-stage3` binaries (equal SHA-256) | Convergence, stability |
+| Bootstrap source | `compiler/src/` (manifest `compiler/matum.toml`): the Matum compiler source | — |
 
 ## 4. Testing
 

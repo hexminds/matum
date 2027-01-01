@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Architecture
 doc_id: DESIGN-ARCH
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -56,10 +56,11 @@ Matum is a **self-hosting compiler** focused on:
 ### 1.3 Classic Bootstrap Tradition
 
 ```
-Stage 0: C compiler (matumc.exe)      ← built from C source via MSVC/GCC
-Stage 1: Bootstrap compiler (stage1)  ← matumc.exe compiles matumc.mtm
-Stage 2: Fixed-point check (stage2)   ← stage1 compiles matumc.mtm
-Check:   stage1.asm == stage2.asm     ← byte-identical SHA256
+Stage 0: C11 seed compiler (matumc-stage0) ← built from src/ via MSVC/GCC
+Stage 1: Bootstrap (matumc-stage1)         ← stage0 compiles compiler/matum.toml
+Stage 2: Bootstrap (matumc-stage2)         ← stage1 compiles compiler/matum.toml
+Stage 3: Fixed point (matumc-stage3)       ← stage2 compiles compiler/matum.toml
+Check:   stage2 == stage3 -> matumc        ← byte-identical SHA-256
 ```
 
 ---
@@ -100,7 +101,7 @@ matum/
 │   └── jsonc.mtm           # JSONC parser (import "jsonc";)
 ├── tests/                  # Test suites
 ├── examples/               # Sample programs
-├── matumc.mtm              # L1 bootstrap compiler source
+├── compiler/               # Self-hosted matumc compiler source
 └── tools/                  # Pure Python 3 build/test/bootstrap/verify scripts
 ```
 
@@ -130,7 +131,7 @@ Assembler + Linker   → Executable
 
 ### 2.3 Dual-Frontend Architecture
 
-Matum maintains both a C11 frontend (`src/`) and bootstrap frontends (`matumc.mtm` L1 / `compiler/` L2). For the authoritative live capability matrix, see `high-level-design.md` §3.
+Matum maintains both the C11 seed compiler (`src/`, `stage0`) and the self-hosted compiler (`compiler/`, `matumc`). For the authoritative live capability matrix, see `high-level-design.md` §3.
 
 #### Namespace Isolation
 

@@ -1,7 +1,7 @@
 ---
 title: Matum Toolchain and Bootstrap Capabilities
 doc_id: REF-TOOLCHAINS
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -17,18 +17,18 @@ source_of_truth: false
 | Stage | Milestone | Key Tools |
 | --- | --- | --- |
 | 1 | First Windows bootstrap (C → native → native) | `cl`, `ml64`, `link` |
-| 2 | Windows L2 bootstrap via Tatum (`tatum --syntax=masm -f win64`) | `tatum`, `tatum-link` |
-| 3 | First Linux bootstrap (GCC/CMake stage0) | `gcc`, `cmake` |
-| 4 | Linux Tatum-native L1/L2 bootstrap | `tatum --syntax=tatum -f elf64`, `tatum-link` |
+| 2 | Windows `matumc` bootstrap via Tatum (`tatum --syntax=masm -f win64`) | `tatum`, `tatum-link` |
+| 3 | First Linux bootstrap (GCC/CMake `stage0`) | `gcc`, `cmake` |
+| 4 | Linux Tatum-native `matumc` bootstrap | `tatum --syntax=tatum -f elf64`, `tatum-link` |
 
 ## 2. Capability Retention Matrix
 
 | Capability | Status | Switch | Section |
 | --- | --- | --- | --- |
 | Windows MSVC (`ml64`/`link`) bootstrap | Retained (non-default) | `python tools/bootstrap.py --toolchain msvc` | §3.1 |
-| Windows Tatum (`masm`) L2 bootstrap | Retained (default) | `python tools/bootstrap.py --mode l2 --toolchain tatum` | §3.2 |
-| Linux GCC stage0 | Retained | `python tools/bootstrap.py` stage0 (CMake) | §3.3 |
-| Linux Tatum-native L1/L2 bootstrap | Retained (default) | `python tools/bootstrap.py --asm-dialect tatum` | §3.4 |
+| Windows Tatum (`masm`) `matumc` bootstrap | Retained (default) | `python tools/bootstrap.py --toolchain tatum` | §3.2 |
+| Linux GCC `stage0` | Retained | `python tools/bootstrap.py` `stage0` (CMake) | §3.3 |
+| Linux Tatum-native `matumc` bootstrap | Retained (default) | `python tools/bootstrap.py --asm-dialect tatum` | §3.4 |
 | Linux NASM compatibility fallback | Retained | `python tools/bootstrap.py --asm-dialect nasm` | §3.4 |
 | 8086 real-mode ROM (NASM `-f bin`) | Retained | `--target=8086-rom` | §3.5 |
 | GNU `as` (GAS) assembly path | **Closed** | — | §4 |
@@ -49,8 +49,8 @@ Early MSYS2 GNU `as` syntax probes are closed and not claimed as a delivery targ
 
 | Platform | Stage 0 | Assembler | Linker | Bootstrap |
 | --- | --- | --- | --- | --- |
-| Windows | CMake (MSVC `cl`) | `tatum --syntax=masm -f win64` | `tatum-link` | L1 + L2 |
-| Linux | CMake (GCC) | `tatum --syntax=tatum -f elf64` | `tatum-link -e _start` | L1 + L2 |
+| Windows | CMake (MSVC `cl`) | `tatum --syntax=masm -f win64` | `tatum-link` | `stage0` + `matumc` |
+| Linux | CMake (GCC) | `tatum --syntax=tatum -f elf64` | `tatum-link -e _start` | `stage0` + `matumc` |
 
 ## 6. Related Documents
 

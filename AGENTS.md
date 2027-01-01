@@ -1,7 +1,7 @@
 ---
 title: matum Development Protocol (AI and Human Collaborator Entry Point)
 doc_id: AGENTS
-version: 0.28
+version: 0.29
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -88,11 +88,11 @@ Corresponds to `docs/process/definition-of-ready.md`. L0/L1 may be trimmed; L2/L
 - **No new dependencies**: New dependencies require the evaluation matrix in `docs/technology-selection.md` plus an ADR. Use the standard library whenever possible.
 - **No unrelated refactors**: Log messy code instead of fixing it unless explicitly authorized by the task card.
 - **Keep it compiling**: Compile after each logical change rather than batching large uncompiled edits.
-- **L2 bootstrap frontend extra guardrails** (BUG-043 / TC-0135; contract in `docs/low-level-design.md` §12):
+- **`matumc` extra guardrails** (BUG-043 / TC-0135; contract in `docs/low-level-design.md` §12):
   - Byte slices written into global state (e.g., `diag`) must be copied by value; never store pointers into temporary source buffers such as `cg.src`;
   - Adding an enum value/flag to a shared table (e.g., `sym_kind`) requires grepping all read sites repo-wide and filtering explicitly;
   - Merged cross-module template tables must not return the first bare-name match; lookups must carry a visibility predicate;
-  - After changing `compiler/src/*.mtm`, final verification must run `python tools/verify.py --bootstrap` (docs/collab gates + C11 full + L2 12-module fixed point + L2 full 0-Failed re-check; `python tools/verify.py` defaults to C11 only).
+  - After changing `compiler/src/*.mtm`, final verification must run `python tools/verify.py --bootstrap` (docs/collab gates + `stage0` full + `matumc` fixed point + `matumc` full 0-Failed re-check; `python tools/verify.py` defaults to `stage0` only).
 
 ---
 
@@ -207,7 +207,7 @@ python tools/verify.py --gates-only           # T0+: docs/index/budget/site gate
 python tools/verify.py --category arrays      # T1: gates + build + single suite
 python tools/verify.py --fast                 # T2: gates + build + fast regression
 python tools/verify.py                        # T3: gates + build + C11 parallel (writes .verify_stamp.json)
-python tools/verify.py --bootstrap            # T4: T3(incl. compiler_pkg) + L2 fixed point + L2 full
+python tools/verify.py --bootstrap            # T4: T3(incl. compiler_pkg) + matumc fixed point + matumc full
 python tools/verify.py --force                # Ignore .verify_stamp.json cache, force rebuild & full run
 python tools/verify.py --report               # Full run plus results.json + report.html
 python tools/verify.py --no-tests             # Gates + build only
@@ -291,7 +291,7 @@ Format (enforced by `.githooks/commit-msg`; English with leading anchor across a
 - **Anchor**: First token after colon, no brackets (`TC-xxxx`/`ADR-xxxx`/`FR-xx`/`NFR-xx`/`RISK-xx`/`BUG-xxx`/`ENV-REPRO`/`TRI-REPO`). `fix(...)` must be a separate commit referencing a `BUG-xxx` registered in `tracking/bug-log.md` (enforced by `check_commit_msg.py`).
 - Write commit messages in English by default.
 - One commit per logical change. Version bumps travel with their doc edits; never mix unrelated edits.
-- Before committing, pass 1 run of `python tools/verify.py` (with `--bootstrap` if L2 changed) and paste actual output into the delivery note. **Authorized commit fast-path**: When the user replies "提交" / "commit" and code/tests are unchanged since the green run (including docs-only handoffs), run `git add` + `git commit` directly (relying on `.githooks/pre-commit`)—**do not** re-run `verify.py` / `test.py` / `bootstrap.py`.
+- Before committing, pass 1 run of `python tools/verify.py` (with `--bootstrap` if `matumc` changed) and paste actual output into the delivery note. **Authorized commit fast-path**: When the user replies "提交" / "commit" and code/tests are unchanged since the green run (including docs-only handoffs), run `git add` + `git commit` directly (relying on `.githooks/pre-commit`)—**do not** re-run `verify.py` / `test.py` / `bootstrap.py`.
 - Default branch is `master` (remote `origin` + `.github/workflows/ci.yml`); see `docs/process/branching-strategy.md`.
 
 ---
@@ -325,7 +325,7 @@ Code/doc drift happens. Follow this fixed procedure:
 ## 13. Pre-Delivery Checklist
 
 - [ ] If `src/**/*.{c,h}` changed, ran `python tools/format.py <files>` before final verification (`verify.py` checks `format.py --check`)
-- [ ] After code freeze, ran 1× `python tools/verify.py` (with `--bootstrap` for L2) green (pasted actual output); after docs-only handoff, ran `python tools/verify.py --gates-only`
+- [ ] After code freeze, ran 1× `python tools/verify.py` (with `--bootstrap` for `matumc`) green (pasted actual output); after docs-only handoff, ran `python tools/verify.py --gates-only`
 - [ ] Added/updated tests map 1:1 to requirement IDs
 - [ ] Controlled docs bumped per §9.1; `doc_version.py --check` passed
 - [ ] `.ai/sessions/INDEX.md`, `tracking/task-cards/INDEX.md`, and `.ai/STATUS.md` refreshed via `python tools/gen_ai_index.py`

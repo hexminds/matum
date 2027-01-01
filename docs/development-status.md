@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.199
+version: 0.200
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -25,13 +25,13 @@ This file is the **single source of truth for latest runtime numbers** (`charter
   - `TC-0288` (`de70957`): TinyCC `0.9.28rc` compiled `matum` stage0 (33/33, 0 errors, 0 warnings) with dual-host cross fixed-point verification.
   - `TC-0284`–`TC-0287`: `--target=uefi` (`NP-07`), `never` (`ADR-0067`), untagged `union` (`ADR-0068`), and `Range(T)`/`RangeInclusive(T)` (`ADR-0069`) landed on both frontends.
 - **TC-0240 (NP-09 / ADR-0057 S3)** (2026-12-29, macOS baseline `374e9ae`): `silverfox` macOS 11.7.11 x86_64 49 suites C11 873/873, L2 689/689 green.
-- *Earlier rounds (`TC-0239` and prior) are archived in [development-log.md](../tracking/development-log.md).*
+- **Note**: Earlier `TC-0289`/2026-12-31 baseline numbers below reflect pre-`ADR-0081` naming (`l2_stage*`); run `python tools/verify.py --bootstrap` to refresh.
 
 ## 2. Unverified Surfaces & Open Items
 
 - **Linux host full language suite (`RISK-02` / `NP-13`)**: C11/Tatum hosted targets, `x64-freestanding` ELF64 (TC-0129), and ADR-0070 TinyCC bootstrap (TC-0288/0289) are verified on Linux, but the full 60-suite run is not yet automated on Linux CI/host (`sys_linux.mtm`, `i128/u128` SysV ABI, Linux `panic`/`#[cfg]` branches pending).
 - **`tatum` `TC-503` TinyCC zero-warning re-check**: Receipt `.ai/inbox/2026-12-31-tatum-to-matum-tinycc-s2-receipt.md` awaits re-verification under Ubuntu `tcc 0.9.28rc` (109/109, 0 errors, 0 warnings).
-- **L2 Linux default ABI drift (ADR-0053 decision 11)**: L2 `--target=linux-x64` still defaults to Win64 ABI via `convert_masm_to_linux`; native SysV runtime and default flip await an ADR slice.
+- **`matumc` Linux default ABI drift (ADR-0053 decision 11)**: `matumc` `--target=linux-x64` still defaults to Win64 ABI via `convert_masm_to_linux`; native SysV runtime and default flip await an ADR slice.
 - **SSA backend default & regalloc (P1)**: `src/ir/irgen.c` still has 39 `ssa_func->incomplete = 1` sites; `src/backend/x64_ir.c` has not yet wired `ssa_regalloc`.
 - **Cloud macOS CI runner (`T-10` / `MAC-13`)**: `build-macos` job in `.github/workflows/ci.yml` awaits remote GitHub runner execution after push.
 
@@ -42,7 +42,7 @@ python tools/doctor.py               # Environment check and upstream tatum prob
 python tools/verify.py --docs-only   # T0: docs and collaboration gates
 python tools/verify.py --fast        # T2: fast regression
 python tools/verify.py               # T3: C11 full parallel run
-python tools/verify.py --bootstrap   # T4: C11 full + L2 12-module fixed point + L2 0-Fail re-check
+python tools/verify.py --bootstrap   # T4: stage0 full + matumc fixed point + matumc 0-Fail re-check
 ```
 
 ## 4. Maintenance Rules

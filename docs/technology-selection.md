@@ -1,7 +1,7 @@
 ---
 title: Matum Technology Selection
 doc_id: TECH
-version: 0.23
+version: 0.24
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -33,7 +33,7 @@ This document records **selection decisions**: what we use, why, and what we exp
 | Target architectures | x86-64 (hosted + freestanding) and 16-bit 8086 real mode (ROM) | 32-bit x86 / ARM64 | x86-64 covers desktop/server/bare-metal; 8086-rom approved by `ADR-0014`/`0015`; ARM64 lacks backend/test host |
 | Assembly dialect | Tatum native syntax across Windows (`win64`), Linux (`elf64`), macOS (`macho64`); Windows also supports MASM | MASM-only / GNU GAS AT&T | Single dialect isn't cross-platform; AT&T diverges too far from existing templates (`ADR-0021`, `ADR-0040`, `ADR-0054`) |
 | Intermediate representation | Custom TAC + Block-Argument SSA (`ADR-0029`) | LLVM IR / AST direct emit | LLVM is a massive dependency; AST-only proved hard to maintain (`ADR-0003`); Block-Argument SSA is equivalent to `phi` and cleaner (§8) |
-| Bootstrap I/O | L1 via stdin/stdout; L2 multi-module via `std.sys` | File-only / stdin-only | L1 avoids chicken-and-egg (`ADR-0004`); L2 achieves CRT-free cross-platform self-hosting (`ADR-0021`, `ADR-0055`) |
+| Bootstrap I/O | `matumc` multi-module via `std.sys` | File-only / stdin-only | Achieves CRT-free cross-platform self-hosting (`ADR-0021`, `ADR-0055`) |
 | Test orchestration | Pure Python 3 concurrent runner (`tools/test.py` + `tests/*/test.py` + `meta.json`) + optional JSON/HTML report | CTest / Pester / PowerShell / pytest | `TC-0182` removed PowerShell; CTest lacks compile-run-stdout ergonomics; Pester/pytest add external deps |
 | Doc gates | Python stdlib scripts | Node / PowerShell scripts | Node pulls npm; PowerShell has UTF-8/YAML pitfalls (`ADR-0010`) |
 | Doc rendering | Markdown source, local HTML generator | Hand-maintained HTML / static-site framework | Hand-maintained HTML drifts; frameworks add deps (`ADR-0011`) |
@@ -50,7 +50,7 @@ This document records **selection decisions**: what we use, why, and what we exp
 | MSVC (`cl`; optional `ml64`/`link`) | VS 2022+ (tested VS 18, MSVC 14.51/14.52) | Build C11 `matumc.exe` on Windows | Cannot build C11 frontend on Windows |
 | Windows SDK | 10.0.26100 tested | `rc`/`mt`, link libs | CMake configure or link fails |
 | CMake + Ninja | CMake ≥ 3.21 (tested 4.3.1-msvc1) | Build `matumc[.exe]` (`build/debug\|release/`) | Manual compiler invocation only |
-| `tatum` / `tatum-link` (sibling repo) | Auto-detected by `tools/env_config.py` | Default assembler/linker on Win/Linux/macOS & L2 bootstrap | Cannot link default Tatum targets or run L2 bootstrap |
+| `tatum` / `tatum-link` (sibling repo) | Auto-detected by `tools/env_config.py` | Default assembler/linker on Win/Linux/macOS & `matumc` bootstrap | Cannot link default Tatum targets or run `matumc` bootstrap |
 | Python | ≥ 3.10 (Win 3.13 / macOS 3.10.0 tested) | Build, test, bootstrap, and doc gates (`tools/*.py`, PEP 604 `X \| None`) | Python tool entries fail (see [process/build-environment-requirements.md](./process/build-environment-requirements.md) §2) |
 | Node.js (optional) | ≥ 18 (tested 22) | Legacy `tests/scripts/gen_html.js` HTML report only | Does not affect builds or tests |
 
@@ -58,7 +58,7 @@ This document records **selection decisions**: what we use, why, and what we exp
 
 - **Compiler binary**: zero third-party libraries. Links only `advapi32` (Windows registry API in platform layer) plus default system libs.
 - **Tests & gates**: pure Python 3 stdlib (`pathlib`, `re`, `json`, `subprocess`, `argparse`, `concurrent.futures`); optional `gen_html.js` uses Node built-ins.
-- **Generated artifacts**: `build/debug|release/matumc[.exe]`, `bootstrap/l2_stage{1,2,3}[.exe]`, `tests/test_reports/{results.json,report.html}`, `docs/site/**`.
+- **Generated artifacts**: `build/debug|release/matumc-stage0[.exe]`, `bootstrap/matumc-stage{1,2,3}[.exe]`, `bootstrap/matumc[.exe]`, `tests/test_reports/{results.json,report.html}`, `docs/site/**`.
 - **External CLI tools (not bundled)**:
   - `nasm` (`-f bin` for `--target=8086-rom`) and `bochs` (ROM/OS execution evidence), overridden via `MATUM_NASM` / `MATUM_BOCHS`.
   - `tatum` and `tatum-link` for Win64, Linux ELF64, and macOS Mach-O (`ADR-0021`, `ADR-0040`, `ADR-0054`). `tests/freestanding/test_linux.py` also uses GCC for C/SysV interop checks.

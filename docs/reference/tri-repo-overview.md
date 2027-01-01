@@ -1,10 +1,10 @@
 ---
 title: Hexminds Native Tri-Repo Overview (tatum / matum / atalanta)
 doc_id: TRI-REPO-OVERVIEW
-version: 0.1
+version: 0.2
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
@@ -21,7 +21,7 @@ source_of_truth: true
 ```mermaid
 flowchart LR
     T["1. tatum<br/>Assembler / Linker / Disassembler<br/>(C11 + .dat tables)"]
-    M["2. matum<br/>Compiler + L2 Self-Hosting + Pkg<br/>(C11 L1 + Matum L2)"]
+    M["2. matum<br/>Compiler + matumc Self-Hosting + Pkg<br/>(stage0 + matumc)"]
     A["3. atalanta<br/>16->32->64 Boot + Freestanding Kernel + KEX<br/>(Matum + Tatum asm)"]
     T -->|"tatum + tatum-link<br/>(COFF64 / ELF64 / flat bin)"| M
     T -->|"MBR/loader flat bin + PE64 link"| A
@@ -55,7 +55,7 @@ Every repository exposes the exact same pure Python 3 standard-library entry poi
 | `python tools/verify.py --docs-only` | T0: doc/mirror/index/context-budget gates | Yes | Yes | Yes |
 | `python tools/verify.py --fast` | T2: fast regression | Debug core CTest | 38-suite fast run | 6-round Bochs smoke |
 | `python tools/verify.py` | T3: standard close-out gate | Debug+Release CTest + diff | Full 42-suite C11 | CTest + 32-round Bochs + Golden |
-| T4 deep gate | Domain-specific release gate | Full matrix | `--bootstrap` (L2 fixed point + 0-Fail) | `--determinism` (2x SHA-256) |
+| T4 deep gate | Domain-specific release gate | Full matrix | `--bootstrap` (`matumc` fixed point + 0-Fail) | `--determinism` (2x SHA-256) |
 
 ---
 

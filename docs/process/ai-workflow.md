@@ -1,7 +1,7 @@
 ---
 title: Matum AI Collaboration Workflow
 doc_id: AI-WORKFLOW
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -83,7 +83,7 @@ Keep initial reads to **≤ 6 docs**; split tasks if larger.
 
 ```sh
 python tools/verify.py                     # T3: gates + build + C11 full concurrent tests (writes .verify_stamp.json)
-python tools/verify.py --bootstrap         # T4: T3 + L2 fixed point + L2 full 0-Fail
+python tools/verify.py --bootstrap         # T4: T3 + matumc fixed point + matumc full 0-Fail
 python tools/verify.py --fast              # T2: gates + build + fast regression
 python tools/verify.py --category <suite>  # T1: targeted single suite
 python tools/verify.py --docs-only         # T0: docs-only gate (aborts if code changed)

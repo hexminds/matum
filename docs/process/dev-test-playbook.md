@@ -1,7 +1,7 @@
 ---
 title: Matum Design, Review, Development & Testing Playbook
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.10
+version: 0.11
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -74,7 +74,7 @@ Follow TDD (red → green → refactor). When editing `compiler/src/*.mtm`, enfo
 | **T1** | `python tools/verify.py --category <suite>` | Single-suite TDD loop |
 | **T2** | `python tools/verify.py --fast` | Gates + build + fast concurrent regression |
 | **T3** | `python tools/verify.py` | Gates + build + full C11 concurrent suites (writes `.verify_stamp.json`) |
-| **T4** | `python tools/verify.py --bootstrap` | T3 + L2 12-module fixed point + L2 full 0-Fail |
+| **T4** | `python tools/verify.py --bootstrap` | T3 + `matumc` fixed point + `matumc` full 0-Fail |
 | **Report** | `python tools/verify.py --report` | Adds AST/IR/SSA dumps + `results.json` + `report.html` |
 
 ### Host Capabilities (`MAC-03` / `TC-0190`)

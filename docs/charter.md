@@ -1,7 +1,7 @@
 ---
 title: Matum Project Charter
 doc_id: CHARTER
-version: 0.16
+version: 0.17
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -14,11 +14,11 @@ This document is the project's **highest constraint**. When any design doc, code
 
 ## 1. Vision & Positioning
 
-Matum is a **self-hosting systems programming language and compiler**. It provides a C11 host frontend (`src/`), a single-file L1 bootstrap frontend (`matumc.mtm`), and a multi-module L2 bootstrap compiler (`compiler/src/`, 28 modules). Both lower the same source to x86-64 assembly, which the platform toolchain assembles and links into executables.
+Matum is a **self-hosting systems programming language and compiler**. It provides a C11 seed compiler (`src/`, emitting `matumc-stage0`) and the self-hosted `matumc` compiler (`compiler/src/`, 28 modules). Both lower the same source to x86-64 assembly, which the platform toolchain assembles and links into executables.
 
 One-line summary: *a small systems language with explicit semantics, deterministic output, and self-hosting proof*.
 
-Matum is not "yet another C replacement": it does not pursue syntax compatibility with C/C++. It pursues **explicit semantics, pinned behavior, and a compiler that proves itself**—fixed-point bootstrapping (byte-identical output across consecutive stages) is the primary correctness signal. Both C11 and L2 frontends now also support controlled `-O1` optimization (see §3.2), though LLVM-scale loop optimizations and auto-vectorization remain out of scope.
+Matum is not "yet another C replacement": it does not pursue syntax compatibility with C/C++. It pursues **explicit semantics, pinned behavior, and a compiler that proves itself**—fixed-point bootstrapping (byte-identical output across consecutive stages) is the primary correctness signal. Both `stage0` and `matumc` now also support controlled `-O1` optimization (see §3.2), though LLVM-scale loop optimizations and auto-vectorization remain out of scope.
 
 ## 2. Users & Value Proposition
 
@@ -128,7 +128,7 @@ Drift starts when the same fact lives in two places and diverges. Each category 
 - **Dependencies**: Zero third-party libraries in the compiler core; build/test tools (CMake, Python, Node) must not become runtime dependencies.
 - **No network**: Compiler, tests, and gates make no network requests; no telemetry or accounts.
 - **Trust boundary for generated code**: The compiler never executes user programs. Raw `asm { ... }` passthrough lets users write arbitrary assembly—a known design boundary (`security-privacy.md` §3).
-- **Platforms**: Windows x64 is primary; Linux x86-64 C11 supports hosted and `x64-freestanding` ELF64 targets (ADR-0040); **macOS `x86_64` hosted target shipped (ADR-0054, `MAC-01`–`14`)**; **UEFI target `--target=uefi` shipped (ADR-0031, `TC-0284`)**; **16-bit 8086 real-mode ROM target** (ADR-0014, probe stage). Linux L1/L2 bootstrap scope is governed by ADR-0041 / ADR-0072.
+- **Platforms**: Windows x64 is primary; Linux x86-64 C11 supports hosted and `x64-freestanding` ELF64 targets (ADR-0040); **macOS `x86_64` hosted target shipped (ADR-0054, `MAC-01`–`14`)**; **UEFI target `--target=uefi` shipped (ADR-0031, `TC-0284`)**; **16-bit 8086 real-mode ROM target** (ADR-0014, probe stage). Linux `matumc` bootstrap scope is governed by ADR-0041 / ADR-0072.
 
 ## 9. Documentation Rules
 

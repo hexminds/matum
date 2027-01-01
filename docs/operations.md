@@ -1,7 +1,7 @@
 ---
 title: Matum Build and Operations
 doc_id: OPERATIONS
-version: 0.36
+version: 0.37
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -17,8 +17,8 @@ This document is the single source for "how to run things": environment, command
 | Component | Requirement | Check Command |
 | --- | --- | --- |
 | Windows 10/11 x64 | Windows build, bootstrap, and test platform | — |
-| Linux x86_64 | GCC/CMake builds C11 stage0; Tatum native syntax produces regular and freestanding ELF64; Tatum and `tatum-link` run L1/L2 bootstrap | `gcc --version`, `cmake --version`, `tatum --help` |
-| macOS x86_64 (Darwin) | Accepted as a first-class hosted target (ADR-0054, 2026-12-27; Tatum `macho64` + Darwin runtime), implemented across `MAC` slices in `docs/plan/macos-hosted-target-plan.md`: builds `matumc` and runs the full suite (including Bochs-executed `rom8086`), fixture portability and L2 fixed point are working, CI includes a macOS x86_64 job; `verify.py --bootstrap` closeout remains pending MAC-14 — **do not claim generally available until completed**; measured baseline lives in `development-status.md` §1, §2.1 | `uname -m`, `sw_vers` |
+| Linux x86_64 | GCC/CMake builds `matumc-stage0`; Tatum native syntax produces regular and freestanding ELF64; Tatum and `tatum-link` run `matumc` bootstrap | `gcc --version`, `cmake --version`, `tatum --help` |
+| macOS x86_64 (Darwin) | Accepted as a first-class hosted target (ADR-0054, 2026-12-27; Tatum `macho64` + Darwin runtime), implemented across `MAC` slices in `docs/plan/macos-hosted-target-plan.md`: builds `matumc-stage0` and runs the full suite (including Bochs-executed `rom8086`), fixture portability and `matumc` fixed point are working, CI includes a macOS x86_64 job; `verify.py --bootstrap` closeout remains pending MAC-14 — **do not claim generally available until completed**; measured baseline lives in `development-status.md` §1, §2.1 | `uname -m`, `sw_vers` |
 | Visual Studio 2022+ (C++ workload) | Provides `cl`, `ml64`, `link`; measured VS 18 Enterprise / MSVC **14.52.37025** (2026-12-10; previously 14.51.36231) | `python tools/doctor.py` |
 | Windows SDK | Provides `rc`, `mt`, and link libraries; measured 10.0.26100 | `where rc` |
 | CMake | ≥ 3.21 (measured 4.3.1-msvc1) | `cmake --version` |
@@ -34,7 +34,7 @@ On Windows, `tools/build.py`, `tools/doctor.py`, `tools/test.py`, `tools/bootstr
 | Purpose | Command |
 | --- | --- |
 | **Environment check (recommended first, ~1 s)** | `python tools/doctor.py` (supports `--json` / `--strict`) |
-| **Unified verification (full / L2 bootstrap / fast / docs-only)** | `python tools/verify.py`, `python tools/verify.py --bootstrap`, `python tools/verify.py --fast`, `python tools/verify.py --docs-only` |
+| **Unified verification (full / `matumc` bootstrap / fast / docs-only)** | `python tools/verify.py`, `python tools/verify.py --bootstrap`, `python tools/verify.py --fast`, `python tools/verify.py --docs-only` |
 | **Parallel test run (default 6 workers)** | `python tools/test.py`, `python tools/test.py --fast`, `python tools/test.py -c basics,arrays` |
 | **Bootstrap & fixed point** | `python tools/bootstrap.py` |
 | Build Debug (recommended, auto-loads MSVC + Ninja preset) | `python tools/build.py` |
@@ -63,12 +63,12 @@ Core principle: **explicit build–test pairing; never guess implicitly.**
 
 | Entry / Scenario | Build Config | Compiler Used for Tests | Purpose |
 | --- | --- | --- | --- |
-| `python tools/verify.py --bootstrap` (T4) | `release` (MSVC `/O2`) | Explicit `--compiler build/release/matumc[.exe]`, also used to build L2 `stage1` | **Sole performance baseline & dual-frontend comparison**; never mixes with `build/debug/matumc[.exe]` |
-| `python tools/verify.py` (T3) / `--fast` (T2) / `--category` (T1) | `debug` | Explicit `--compiler build/debug/matumc[.exe]` | Fastest incremental dev build with assertions & symbols; prevents accidentally testing stale `release` |
-| Standalone `python tools/test.py` | Does not build | Auto-detect (`--compiler` > `MATUM_COMPILER` > `.matum.local.json` > `build/` artifact) | Useful while debugging C11; pass `--compiler build/release/matumc[.exe]` explicitly for cross-frontend timing |
+| `python tools/verify.py --bootstrap` (T4) | `release` (MSVC `/O2`) | Explicit `--compiler build/release/matumc-stage0[.exe]`, also used to build `matumc-stage1` | **Sole performance baseline & dual-frontend comparison**; never mixes with `build/debug/matumc-stage0[.exe]` |
+| `python tools/verify.py` (T3) / `--fast` (T2) / `--category` (T1) | `debug` | Explicit `--compiler build/debug/matumc-stage0[.exe]` | Fastest incremental dev build with assertions & symbols; prevents accidentally testing stale `release` |
+| Standalone `python tools/test.py` | Does not build | Auto-detect (`--compiler` > `MATUM_COMPILER` > `.matum.local.json` > `build/` artifact) | Useful while debugging `stage0`; pass `--compiler build/release/matumc-stage0[.exe]` explicitly for cross-frontend timing |
 | `python tools/bootstrap.py` | Default `release` (`--debug` switches) | `matumc-stage{1,2,3}` have no Debug/Release split | Prints per-stage `[TIME] stage1/2/3`, verifies fixed point, emits `bootstrap/matumc[.exe]` |
 
-- **Timing summary**: `tools/verify.py` prints `=== 耗时汇总 ===` / timing summary (`build matumc`, `C11 test`, `L2 bootstrap (s1+s2+s3)`, `L2 test`, `TOTAL`).
+- **Timing summary**: `tools/verify.py` prints timing summaries for `build (stage0)`, `bootstrap (stage1→2→3)`, `test (stage0)`, and `test (self-hosted)`.
 - **Raw reports stay gitignored**: `tests/test_reports/{results.json,report.html}` are never committed; milestone-level aggregates are recorded in the uncontrolled board `tracking/perf-baseline.md`.
 
 ## 3. First-Time Setup
@@ -121,7 +121,7 @@ You can also enable hooks at clone time: `git clone -c core.hooksPath=.githooks 
 | Inline asm global access in Tatum outputs `mov qword [rel out1], r12` | Tatum forbids `ptr` and explicit `rip`; renderer adds `rel` on Tatum | Write `mov qword [out1], r12` in source; assert `mov qword \[(?:rel )?out1\], r12` (`TC-0193`) |
 | On POSIX, `sys_exec("cmd /c exit 0")` returns 127 | No `cmd /c` on POSIX; shim runs `/bin/sh -c` | Fixture copies drop `cmd /c` and redirect missing-command stderr (`TC-0193`) |
 | `#[naked]` probes hardcoding `rcx` crash on SysV (`exit=-11`/`-10`) | SysV first integer arg is `rdi`, not `rcx` | Non-Win64 hosts generate ABI-matched copies in `tests/defer/test.py`, `tests/stack_phase/test.py`, and `tests/abi/test.py` (`TC-0193`) |
-| L2 bootstrap compiler fails on macOS (`cmd /c` missing or `kernel32` undefined) | L2 previously hardcoded Win64 toolchain | Fixed in `TC-0194`: `--target=darwin-x64` (auto-selected via `host_is_darwin()`), `convert_masm_to_darwin`, Darwin shim, `tatum --syntax=tatum -f macho64`, `tatum-link -e _start -l system` |
+| `matumc` bootstrap fails on macOS (`cmd /c` missing or `kernel32` undefined) | `matumc` previously hardcoded Win64 toolchain | Fixed in `TC-0194`: `--target=darwin-x64` (auto-selected via `host_is_darwin()`), `convert_masm_to_darwin`, Darwin shim, `tatum --syntax=tatum -f macho64`, `tatum-link -e _start -l system` |
 
 > **Historical note**: Legacy `.ps1` scripts (`build.ps1`, `test.ps1`, `verify.ps1`, `bootstrap.ps1`, `setup_env.ps1`) were migrated to pure Python 3 and removed in `TC-0182`; references above are retained only for historical troubleshooting.
 
@@ -167,7 +167,7 @@ $env:PATH = "$msys\mingw64\bin;" + $env:PATH
 
 The remote repository is `https://github.com/hexminds/matum` with CI in `.github/workflows/ci.yml` (`docs-and-governance` + `build-windows` + `build-linux` + `build-macos`). There is no installer; releases are reproducible local artifacts:
 
-1. `python3 tools/verify.py` all green (doc gates + build + full tests); add `--bootstrap` when L2 or dual-frontend code changed;
+1. `python3 tools/verify.py` all green (doc gates + build + full tests); add `--bootstrap` when `matumc` or dual-frontend code changed;
 2. Record environment details (MSVC/CMake/Windows SDK or Darwin/Tatum versions) in `development-status.md`;
 3. Artifacts: `build/matumc.exe` (Windows) or `build/debug/matumc` / `build/release/matumc` (POSIX) + `src/lib/`;
 4. No code signing (known gap, see `security-privacy.md` §3).
@@ -186,7 +186,7 @@ The remote repository is `https://github.com/hexminds/matum` with CI in `.github
 ## 7. Backup and Recovery
 
 - The repository is the sole source of truth; `build/`, `tests/_test_tmp/`, `tests/test_reports/`, and `docs/site/` are reproducible and **not backed up**.
-- Both `compiler/` and `src/` must remain buildable; breaking either breaks dual-frontend consistency (`I-05`) and fixed-point reproducibility (`plan/risks.md` RISK-04). Legacy L1 single-file bootstrap (`matumc.mtm`, `matumc_linux.mtm`) was retired under `ADR-0080`.
+- Both `compiler/` and `src/` must remain buildable; breaking either breaks dual-frontend consistency (`I-05`) and fixed-point reproducibility (`plan/risks.md` RISK-04).
 - `.ai/` is **committed**: task cards, session handoffs, and the bug log are audit records and must not be gitignored.
 
 ## 8. Runtime Numbers

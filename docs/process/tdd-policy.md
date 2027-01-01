@@ -1,7 +1,7 @@
 ---
 title: Matum Test-Driven Development Policy
 doc_id: TDD-POLICY
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -50,7 +50,7 @@ Rules: one semantic point per case; cover happy path, boundary, and error path; 
 | `python tools/verify.py` | Gates + build + full C11 suite (no HTML report) |
 | `python tools/verify.py --report` | Adds `results.json` + `report.html` + AST/IR/SSA dumps |
 | `python tools/verify.py --docs-only` | Docs-only gate |
-| `python tools/bootstrap.py --mode l2` | L2 12-module fixed-point check |
+| `python tools/bootstrap.py` | `matumc` binary fixed-point check |
 
 ## 5. Docs-Only Exemption
 
