@@ -1,7 +1,7 @@
 ---
 title: Matum 文档索引
 doc_id: INDEX
-version: 0.92
+version: 0.93
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -68,8 +68,8 @@ source_of_truth: true
 | [ADR-0016](./adr/0016-four-layer-package-architecture.md) | 四层代码组织模型（Package / Module / Namespace / Symbol）（Accepted，目标模型；实现待 T-16） |
 | [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，T-16 ③ 已实现） |
 | [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
-| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 固定格式（Accepted，L2；T-16 ①，实现已落地——spec/锁/摘要/一致性，TC-0030～0033） |
-| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取的编排边界与缓存布局（Accepted，L3；实现已落地——`path:` TC-0034 / `registry:` TC-0035 / `git:` TC-0036） |
+| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 格式（Accepted，TC-0030～0033） |
+| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取边界与缓存布局（Accepted，TC-0034～0036） |
 | [ADR-0021](./adr/0021-win64-crt-free-and-tatum-bootstrap.md) | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链（Accepted，阶段 1 实施中） |
 | [ADR-0022](./adr/0022-x64-freestanding-target.md) | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约（Accepted，T-18a 实施中） |
 | [ADR-0023](./adr/0023-os-interrupt-and-mmio-primitives.md) | x64 裸机中断帧保存与 MMIO / 端口原语契约（Accepted，T-18a/T-18b 实施中） |
@@ -83,8 +83,8 @@ source_of_truth: true
 | [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Accepted） |
 | [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
 | [ADR-0033](./adr/0033-reference-types.md) | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符（Proposed） |
-| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态单态化分派）（Accepted，v1 冻结契约；动态擦除延后待 ADR-0028 复审） |
-| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 声明、签名注册与静态单态化分派（Accepted，TC-0116） |
+| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态分派）（Accepted） |
+| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 与静态分派（Accepted，TC-0116） |
 | [ADR-0036](./adr/0036-result-t-e-promotion.md) | Result(T,E) 推广：带负载枚举、模式匹配与 `?` 错误传播（Accepted） |
 | [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（Accepted，TC-0126） |
 | [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（Accepted，TC-0127） |
@@ -94,9 +94,9 @@ source_of_truth: true
 | [ADR-0042](./adr/0042-version-solving-semver-range.md) | 依赖版本求解与 SemVer 范围语义（Accepted，TC-0136/0137/0235） |
 | [ADR-0043](./adr/0043-dependency-tree-recursion.md) | 依赖树递归与逐层贪心求解（Accepted） |
 | [ADR-0044](./adr/0044-atalanta-static-user-code.md) | Atalanta 静态用户程序代码生成（Accepted） |
-| [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（锁落盘与只读构建开关）（Accepted） |
-| [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 无清单叶子身份与版本校验口径修订（Accepted，保持 `version = 1`） |
-| [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | 外部数据符号声明（`extern let`）与未来链接模型演进（Accepted，L2；S1+S4 已由 TC-0162 双前端同卡落地） |
+| [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（Accepted） |
+| [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 无清单叶子校验口径（Accepted） |
+| [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | 外部数据符号（`extern let`）声明（Accepted，TC-0162） |
 | [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播（Accepted，L2，TC-0153） |
 | [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | `#[packed]`、`#[align(N)]` 与默认布局统一（Accepted，TC-0161） |
 | [ADR-0050](./adr/0050-i128-u128.md) | i128 / u128 整数类型支持（Accepted，L3；实施中，见 TC-0164） |
@@ -128,6 +128,7 @@ source_of_truth: true
 | [ADR-0076](./adr/0076-packed-struct-bitfields.md) | 硬件打包位域（`packed struct` bitfields，CM-14，Accepted） |
 | [ADR-0077](./adr/0077-zero-heap-dyn-trait.md) | 零堆动态 trait 对象（`dynamic(Trait)`，CM-15，Accepted） |
 | [ADR-0078](./adr/0078-apache2-license-and-spdx.md) | 许可迁移：MIT → Apache-2.0 与英文 SPDX 头治理（D-02，Accepted，`TC-0348`） |
+| [ADR-0079](./adr/0079-contextual-literal-typing-and-extern-str-interop.md) | 上下文字面量类型推导与名义 `CStr`/`c"..."`（CM-21，Accepted） |
 
 ### 3.2 计划与状态
 

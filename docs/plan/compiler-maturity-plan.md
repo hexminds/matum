@@ -1,7 +1,7 @@
 ---
 title: Matum 编译器成熟度补强开发计划（P0～P3）
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.42
+version: 0.43
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -40,9 +40,9 @@ source_of_truth: false
 | P2 | **CM-20** | L2-opt-d：评估 L2 是否引入独立轻量 IR / SSA 层（与 C11 `src/ir/ssa.c` 能力对齐决策） | CM-11, CM-12, ADR 批准 | **Done**（2026-12-31，`ADR-0073` Accepted：现行 Option A AST 直降 + `asm_peephole.mtm`，Option B 轻量 TAC/SSA 触发式延后；已同步 `05-high-level-design.md` §3） | [ADR-0073](../adr/0073-l2-ir-and-ssa-strategy.md) |
 | P3 | **CM-13** | 受限 `comptime` 与增强 `static_assert` | ADR 批准 | **Done**（`ADR-0075` Accepted；S1 `TC-0341` + S2 `TC-0343` + S3 `TC-0344` Done） | [ADR-0075](../adr/0075-restricted-comptime-and-static-assert.md)、[TC-0341](../../.ai/task-cards/TC-0341-cm13-s1-const-eval-and-static-assert.md)、[TC-0343](../../.ai/task-cards/TC-0343-cm13-s2-scalar-comptime.md)、[TC-0344](../../.ai/task-cards/TC-0344-cm13-s3-comptime-array-tables.md) |
 | P3 | **CM-14** | 硬件打包位域（`packed struct` bitfields） | ADR 批准 | **Done**（`ADR-0076` Accepted；S1 `TC-0345` + S2 `TC-0346` Done，`BUG-161`/`BUG-162` 已修复） | [ADR-0076](../adr/0076-packed-struct-bitfields.md)、[TC-0345](../../.ai/task-cards/TC-0345-cm14-s1-packed-bitfield-parse-validate.md)、[TC-0346](../../.ai/task-cards/TC-0346-cm14-s2-packed-bitfield-rw.md) |
-| P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | Approved（**Atalanta T1 提前**；[ADR-0077](../adr/0077-zero-heap-dyn-trait.md) `Accepted`，S1 待开卡） | [ADR-0077](../adr/0077-zero-heap-dyn-trait.md) |
+| P3 | **CM-15** | 零堆 `dyn Trait`（`{ data_ptr, vtable_ptr }`） | ADR-0028/0034 复审 | **Done**（`ADR-0077` Accepted；S1 `TC-0347` + S2 `TC-0349` Done） | [ADR-0077](../adr/0077-zero-heap-dyn-trait.md)、[TC-0347](../../.ai/task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md)、[TC-0349](../../.ai/task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) |
 | P3 | **CM-16** | CPU 特性门控（`-march` / target feature）、现代标量指令（`cmov*`/`popcnt`/`tzcnt`/`lzcnt`）与显式 SIMD/AVX2-FMA | CM-09b、ADR 批准 | Pending（**T3 远期**） | 待起草 ADR（后续再评估 SSA 自动向量化） |
-| P3 | **CM-21** | 上下文字面量类型推导（消除 `cast(u64, 8)` 等内核样板）+ `str`/`CStr` `extern` 互操作契约核查 | ADR 批准 | Pending（**Atalanta T1 提前**） | 待起草 ADR |
+| P3 | **CM-21** | 上下文字面量类型推导（无后缀+歧义报错）+ 名义 `CStr`/`c"..."` 字面量 | ADR 批准 | Approved（**Atalanta T1 提前**；[ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) `Accepted`，S1 待开卡） | [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) |
 | P3 | **CM-22** | 内核级裸函数/中断属性（`#[naked]`/`#[interrupt]`）与多核同步约束评估 + L2 `dereference(pointer(u8))` 写宽核查 | ADR 批准 | Pending（写宽核查 **T0**；属性评估 **T2**） | 待核查登记 / 待起草 ADR |
 
 ---

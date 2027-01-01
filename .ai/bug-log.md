@@ -2258,3 +2258,14 @@
 - **判定**：代码缺陷（双前端共有）。修法涉及词法 `Token`、AST、IR 字面量与 L2 `str` 表示全面改为 `{ptr, len}`，改动面大。
 - **建议修法**：另开 L2 任务卡：C11 为 `Token`/`ASTNode`/`IrLit` 增加字节长度 `len` 并在后端直接发射常量长度；L2 为 `str` 改存真实字节长或字面量静态长度表，消除运行期 NUL 扫描。
 - **关联**：`ADR-0065`、`docs/04-tech-selection.md` §4.10
+
+### BUG-164 L2 `parse_var_decl` 漏检变量名必须为 `"_"`，意外放行无类型 `let x = ...;`
+- **状态**：Open（2027-01-01T16:27:00+08:00；待单开修复提交）
+- **发现时间**：2027-01-01T16:21:00+08:00
+- **位置**：
+  - L2：`compiler/src/parser.mtm:1726-1736`（`if (name >= 0 && cur_kind(p) == tokens::TK_ASSIGN())`）
+  - 对照 C11：`src/parser.c:2537-2545`（明确要求 `strcmp(name->literal, "_") == 0`）
+- **现象**：Matum 语法设计禁止普通变量声明省略 `: Type`（仅允许 `let _ = expr;` 丢弃绑定与 `let (a, b) = expr;` 元组解构）。C11 对 `let x = 0x20000000;` 报 `expected ':'`，但 L2 未校验变量名是否为 `"_"`，意外放行了该写法。
+- **判定**：代码缺陷（双前端不一致，违背 I-05 与显式类型原则）。
+- **建议修法**：在 `compiler/src/parser.mtm:1727` 增加 `tokens::buf_eq_lit(p.src, dereference(p.tl.offs + name), dereference(p.tl.lens + name), "_")` 条件，并补 L2 `compile_error` 回归用例。
+- **关联**：`CM-21`、`ADR-0079`
