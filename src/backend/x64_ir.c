@@ -817,7 +817,7 @@ static int sysv_classify_at(SysvValue *value, VarType type, const char *name, in
         sysv_merge_class(value, base, 8, SYSV_INTEGER);
         return 1;
     }
-    if (is_string_type(type)) {
+    if (is_string_type(type) || type_is_dyn_trait(type)) {
         sysv_merge_class(value, base, 16, SYSV_INTEGER);
         return 1;
     }
@@ -878,7 +878,7 @@ static SysvValue sysv_describe_value(VarType type, const char *name, int force_a
     memset(&value, 0, sizeof(value));
     value.size = type_size_named(type, name);
     value.aggregate = force_aggregate || is_string_type(type) || type_is_struct(type) ||
-                      sysv_enum_has_payload(name);
+                      type_is_dyn_trait(type) || sysv_enum_has_payload(name);
     if (value.size < 1)
         value.size = 1;
     if (value.aggregate) {
@@ -1021,13 +1021,14 @@ static int sysv_return_is_direct(VarType type, const char *name, SysvValue *out)
 static void sysv_emit_value_address(EmitCtx *cx, IrOperand op, VarType value_type) {
     CodeBuf *cb = cx->cb;
     if ((op.kind == IRV_LOCAL || op.kind == IRV_TEMP) && !type_is_pointer(op.type) &&
-        (type_is_struct(op.type) || type_is_enum(op.type))) {
+        (type_is_struct(op.type) || type_is_enum(op.type) || type_is_dyn_trait(op.type))) {
         Slot *slot = slot_find(cx, op.name);
         if (slot)
             buf_appendf(cb, "    lea rax, [rbp %d]\n", slot->off);
         else
             buf_append(cb, "    xor eax, eax\n");
-    } else if (op.kind == IRV_GLOBAL && (type_is_struct(value_type) || type_is_enum(value_type))) {
+    } else if (op.kind == IRV_GLOBAL && (type_is_struct(value_type) || type_is_enum(value_type) ||
+                                         type_is_dyn_trait(value_type))) {
         char sym[128];
         mangle_global_name(cx, op.name, sym, sizeof(sym));
         g_be->emit_symbol_lea(cb, "rax", sym);
@@ -1086,7 +1087,9 @@ static void sysv_emit_call(EmitCtx *cx, const IrInstr *in, const BackendAbi *abi
         if (!arg_name)
             arg_name = type_agg_name_deep(arg->pass_type);
         int aggregate = arg->mode == IR_ARG_STRUCT ||
-                        (!pointer_value && type_is_struct(arg->pass_type) && !arg->op.is_array) ||
+                        (!pointer_value &&
+                         (type_is_struct(arg->pass_type) || type_is_dyn_trait(arg->pass_type)) &&
+                         !arg->op.is_array) ||
                         is_string_type(arg->pass_type) ||
                         (type_is_enum(arg->pass_type) && sysv_enum_has_payload(arg_name));
         VarType abi_type = pointer_value ? arg->op.type : arg->pass_type;

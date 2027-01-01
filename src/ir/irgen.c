@@ -3174,7 +3174,7 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             type_is_dyn_trait(type_strip_const(expected_type)) &&
             !(decl->is_array_param && decl->is_array_param[pidx])) {
             IrOperand addr = lower_struct_base(cx, arg);
-            arglist_add(out, addr, TYPE_STRUCT, IR_ARG_STRUCT);
+            arglist_add(out, addr, expected_type, IR_ARG_STRUCT);
             if (ssa_ok)
                 *ssa_ok = 0;
             continue;
@@ -4681,7 +4681,7 @@ static const char *ensure_dyn_thunk(const char *tname, VarType inner_type, const
         ld->type = tf->params[0].type;
     }
     if (type_is_struct(inner_type) || type_is_enum(inner_type)) {
-        arglist_add(&list, self_val_ptr, TYPE_STRUCT, IR_ARG_STRUCT);
+        arglist_add(&list, self_val_ptr, inner_type, IR_ARG_STRUCT);
     } else {
         IrOperand val = ir_new_temp(tf, inner_type);
         IrInstr *ld = ir_emit(tf, IR_LOAD_IND);
