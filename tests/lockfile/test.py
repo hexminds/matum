@@ -21,8 +21,8 @@ TEST_CASES = [
     {"Name": "lockfile/no_blank", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--lock", "tests/lockfile/no_blank.lock"], "ExpectErrors": "no_blank.lock:2: error: expected exactly one blank line before [[package]]"},
     {"Name": "lockfile/missing_file", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "CompilerArgs": ["--lock", "tests/lockfile/no_such.lock"], "ExpectErrors": "no_such.lock: error: cannot read lock file"},
     {"Name": "lockfile/with_source", "File": "tests/manifest/with_source.mtm", "Type": "run", "CompilerArgs": ["--lock", "tests/lockfile/good.lock"], "ExpectOutput": "42"},
-    {"Name": "lockfile/sl04_leading_zero", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "stage3", "CompilerArgs": ["--lock", "tests/lockfile/sl04_leading_zero.lock"], "ExpectErrors": "sl04_leading_zero.lock: error: invalid package version '01.2.3'"},
-    {"Name": "lockfile/sl04_bad_pre", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "stage3", "CompilerArgs": ["--lock", "tests/lockfile/sl04_bad_pre.lock"], "ExpectErrors": "sl04_bad_pre.lock: error: invalid package version '1.2.3-alpha_1'"},
+    {"Name": "lockfile/sl04_leading_zero", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "self-hosted", "CompilerArgs": ["--lock", "tests/lockfile/sl04_leading_zero.lock"], "ExpectErrors": "sl04_leading_zero.lock: error: invalid package version '01.2.3'"},
+    {"Name": "lockfile/sl04_bad_pre", "File": "tests/manifest/empty.mtm", "Type": "compile_error", "SkipCompiler": "self-hosted", "CompilerArgs": ["--lock", "tests/lockfile/sl04_bad_pre.lock"], "ExpectErrors": "sl04_bad_pre.lock: error: invalid package version '1.2.3-alpha_1'"},
 ]
 
 CLI_CASES = [

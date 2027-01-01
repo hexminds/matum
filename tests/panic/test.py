@@ -44,7 +44,7 @@ if __name__ == "__main__":
     )
 
     # 14. 静态用户程序（Atalanta）：--user-program 为 C11 驱动选项，L2 不参与。
-    if not re.search(r"stage3", comp, re.IGNORECASE):
+    if not tr.is_self_hosted_compiler(comp):
         up_asm = work_dir / "panic_user_program_handler.asm"
         up_cmd = [comp, "-S", "-c", str(up_asm), "--target=x64-freestanding", "--user-program", "tests/panic/user_program_handler_asm.mtm"]
         up_rc, up_out, _, _ = tr.run_cmd(up_cmd, cwd=ROOT)

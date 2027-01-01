@@ -288,16 +288,16 @@ def resolve_compiler(
             return p.resolve(), ".matum.local.json"
 
     rels = (
-        "build/matumc.exe",
-        "build/debug/matumc.exe",
-        "build/release/matumc.exe",
-        "build/Debug/matumc.exe",
-        "build/Release/matumc.exe",
-        "matumc.exe",
-        "build/matumc",
-        "build/debug/matumc",
-        "build/release/matumc",
-        "matumc",
+        "build/matumc-stage0.exe",
+        "build/debug/matumc-stage0.exe",
+        "build/release/matumc-stage0.exe",
+        "build/Debug/matumc-stage0.exe",
+        "build/Release/matumc-stage0.exe",
+        "bootstrap/matumc.exe",
+        "build/matumc-stage0",
+        "build/debug/matumc-stage0",
+        "build/release/matumc-stage0",
+        "bootstrap/matumc",
     )
     found = [repo_root / r for r in rels if (repo_root / r).is_file()]
     if not found:

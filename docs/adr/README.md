@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.81
+version: 0.82
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -127,6 +127,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0078 | Migrate License from MIT to Apache-2.0 and Enforce English SPDX Headers | Accepted（2027-01-01 owner 批准 D-02；`TC-0348`） | License / governance / tools / docs |
 | ADR-0079 | Contextual Integer Literal Typing and Nominal `CStr` with `c"..."` Literals（CM-21） | Accepted（2027-01-01 用户批准：无后缀推导+歧义报错、名义 `CStr`+`c"..."`） | Language / frontend / ABI / dual-frontend |
 | ADR-0080 | Retire Legacy L1 Single-File Bootstrap and Rename Multi-Module Bootstrap to `stage{1,2,3}` | Accepted（2027-01-01 已批准并实施；实施卡 `TC-0353`） | Bootstrap / tools / CI / tests |
+| ADR-0081 | Unified Compiler Stage Naming (`matumc-stage{0,1,2,3}` and `matumc`) | Accepted（2027-01-01 已批准并实施；实施卡 `TC-0354`） | Build / bootstrap / tools / tests / docs |
 
 ## 4. 编写规则
 

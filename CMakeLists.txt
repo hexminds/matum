@@ -64,6 +64,7 @@ else()
 endif()
 
 add_executable(matumc ${SOURCES})
+set_target_properties(matumc PROPERTIES OUTPUT_NAME matumc-stage0)
 target_compile_definitions(matumc PRIVATE MATUM_VERSION="${PROJECT_VERSION}")
 
 target_include_directories(matumc PRIVATE

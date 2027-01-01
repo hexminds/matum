@@ -6,9 +6,10 @@
 """Cross-platform native self-hosting bootstrap for Matum (Windows / Linux / macOS).
 
 Builds the multi-module self-hosted compiler (`compiler/matum.toml`):
-  - stage0: build host `matumc` via `tools/build.py` (skipped with `--no-build`)
-  - stage1..3: `matumc` -> `stage1` -> `stage2` -> `stage3`, verifying binary
-    SHA-256 fixed point (`stage2` == `stage3`, Windows PE64 / Linux ELF64 / macOS Mach-O).
+  - stage0: build host `matumc-stage0` via `tools/build.py` (skipped with `--no-build`)
+  - stage1..3: `matumc-stage0` -> `matumc-stage1` -> `matumc-stage2` -> `matumc-stage3`,
+    verifying binary SHA-256 fixed point (`matumc-stage2` == `matumc-stage3`,
+    Windows PE64 / Linux ELF64 / macOS Mach-O), then emitting `bootstrap/matumc[.exe]`.
     Internal .asm/.obj are isolated per process and cleaned up, so the fixed
     point is verified on the deterministic final binaries.
 
@@ -21,8 +22,8 @@ Examples:
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import hashlib
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -69,7 +70,7 @@ def _rm_if_exists(path: Path) -> None:
 
 
 def _resolve_host_compiler(cfg: str, local_cfg: dict, env: dict[str, str]) -> Path:
-    exe = "matumc.exe" if IS_WIN else "matumc"
+    exe = "matumc-stage0.exe" if IS_WIN else "matumc-stage0"
     preferred = REPO_ROOT / "build" / cfg / exe
     if preferred.is_file():
         return preferred
@@ -81,7 +82,7 @@ def _resolve_host_compiler(cfg: str, local_cfg: dict, env: dict[str, str]) -> Pa
 
 
 def _run_windows(
-    matumc: Path,
+    stage0: Path,
     boot_dir: Path,
     toolchain: str,
     env: dict[str, str],
@@ -90,34 +91,35 @@ def _run_windows(
     if not manifest.is_file():
         _fail("compiler/matum.toml not found")
 
-    s1 = boot_dir / "stage1.exe"
-    s2 = boot_dir / "stage2.exe"
-    s3 = boot_dir / "stage3.exe"
-    for p in (s1, s2, s3):
+    s1 = boot_dir / "matumc-stage1.exe"
+    s2 = boot_dir / "matumc-stage2.exe"
+    s3 = boot_dir / "matumc-stage3.exe"
+    final_bin = boot_dir / "matumc.exe"
+    for p in (s1, s2, s3, final_bin):
         _rm_if_exists(p)
-    for stale in boot_dir.glob("stage*.exe_*.asm"):
+    for stale in boot_dir.glob("matumc-stage*.exe_*.asm"):
         _rm_if_exists(stale)
-    for stale in boot_dir.glob("stage*.exe_*.obj"):
+    for stale in boot_dir.glob("matumc-stage*.exe_*.obj"):
         _rm_if_exists(stale)
 
     run_env = dict(env)
     run_env["MATUM_TOOLCHAIN"] = toolchain
 
-    print(f"\n[stage1] {matumc.name} --manifest compiler/matum.toml -> stage1.exe (toolchain={toolchain})", flush=True)
+    print(f"\n[stage1] {stage0.name} --manifest compiler/matum.toml -> matumc-stage1.exe (toolchain={toolchain})", flush=True)
     t0 = time.perf_counter()
-    if _run([str(matumc), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0 or not s1.is_file():
+    if _run([str(stage0), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0 or not s1.is_file():
         _fail("stage1 build failed")
     t_s1 = time.perf_counter() - t0
     print(f"  [TIME] stage1: {t_s1:.2f}s", flush=True)
 
-    print("[stage2] stage1.exe --manifest compiler/matum.toml -> stage2.exe", flush=True)
+    print("[stage2] matumc-stage1.exe --manifest compiler/matum.toml -> matumc-stage2.exe", flush=True)
     t0 = time.perf_counter()
     if _run([str(s1), "--manifest", str(manifest), "-o", str(s2)], run_env) != 0 or not s2.is_file():
         _fail("stage2 build failed")
     t_s2 = time.perf_counter() - t0
     print(f"  [TIME] stage2: {t_s2:.2f}s", flush=True)
 
-    print("[stage3] stage2.exe --manifest compiler/matum.toml -> stage3.exe", flush=True)
+    print("[stage3] matumc-stage2.exe --manifest compiler/matum.toml -> matumc-stage3.exe", flush=True)
     t0 = time.perf_counter()
     if _run([str(s2), "--manifest", str(manifest), "-o", str(s3)], run_env) != 0 or not s3.is_file():
         _fail("stage3 build failed")
@@ -125,24 +127,27 @@ def _run_windows(
     print(f"  [TIME] stage3: {t_s3:.2f}s", flush=True)
 
     b2, b3 = _sha256(s2), _sha256(s3)
-    print(f"  stage2.exe SHA256: {b2}")
-    print(f"  stage3.exe SHA256: {b3}")
+    print(f"  matumc-stage2.exe SHA256: {b2}")
+    print(f"  matumc-stage3.exe SHA256: {b3}")
     if b2 != b3:
         _fail(f"bootstrap binary fixed-point mismatch ({b2} != {b3})")
+
+    shutil.copy2(s3, final_bin)
 
     print("\n============================================================")
     mod_count = manifest.read_text(encoding="utf-8").count("[[module]]") + 1
     print(f" native bootstrap OK ({mod_count} modules, binary fixed point)")
     print("============================================================")
-    print("  stage2.exe == stage3.exe")
+    print("  matumc-stage2.exe == matumc-stage3.exe -> matumc.exe")
     print(f"  stage1: {s1} ({t_s1:.2f}s)")
     print(f"  stage2: {s2} ({t_s2:.2f}s)")
     print(f"  stage3: {s3} ({t_s3:.2f}s)")
+    print(f"  final : {final_bin}")
     print(f"  bootstrap total: {t_s1 + t_s2 + t_s3:.2f}s\n")
 
 
 def _run_linux(
-    matumc: Path,
+    stage0: Path,
     boot_dir: Path,
     asm_dialect: str,
     local_cfg: dict,
@@ -157,40 +162,43 @@ def _run_linux(
         _fail("tatum / tatum-link not found on Linux")
 
     manifest = REPO_ROOT / "compiler" / "matum.toml"
-    s1 = boot_dir / "stage1"
+    s1 = boot_dir / "matumc-stage1"
     s2_dir = boot_dir / "s2"
     s3_dir = boot_dir / "s3"
+    final_bin = boot_dir / "matumc"
     _rm_if_exists(s2_dir)
     _rm_if_exists(s3_dir)
+    _rm_if_exists(final_bin)
     s2_dir.mkdir(parents=True, exist_ok=True)
     s3_dir.mkdir(parents=True, exist_ok=True)
 
-    print("=== [stage1] matumc --manifest compiler/matum.toml -> bootstrap/stage1 ===", flush=True)
-    if _run([str(matumc), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
+    print("=== [stage1] matumc-stage0 --manifest compiler/matum.toml -> bootstrap/matumc-stage1 ===", flush=True)
+    if _run([str(stage0), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
         _fail("stage1 build failed")
 
-    s2 = s2_dir / "stage2"
-    s3 = s3_dir / "stage3"
+    s2 = s2_dir / "matumc-stage2"
+    s3 = s3_dir / "matumc-stage3"
     if _run([str(s1), "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(s2)], run_env) != 0:
         _fail("stage2 build failed")
     if _run([str(s2), "--target=linux-x64", f"--asm-dialect={asm_dialect}", "--manifest", str(manifest), "-o", str(s3)], run_env) != 0:
         _fail("stage3 build failed")
 
     b2, b3 = _sha256(s2), _sha256(s3)
-    print(f"stage2 ELF64 SHA256: {b2}")
-    print(f"stage3 ELF64 SHA256: {b3}")
+    print(f"matumc-stage2 ELF64 SHA256: {b2}")
+    print(f"matumc-stage3 ELF64 SHA256: {b3}")
     if b2 != b3:
         _fail("bootstrap binary fixed-point mismatch")
-    print("BOOTSTRAP FIXED-POINT OK")
+    shutil.copy2(s3, final_bin)
+    print(f"BOOTSTRAP FIXED-POINT OK -> {final_bin}")
 
 
 def _run_darwin(
-    matumc: Path,
+    stage0: Path,
     boot_dir: Path,
     local_cfg: dict,
     env: dict[str, str],
 ) -> None:
-    """macOS native multi-module bootstrap (`matumc` -> `stage1` -> `s2/stage2` -> `s3/stage3`)."""
+    """macOS native multi-module bootstrap (`matumc-stage0` -> `matumc-stage1` -> `s2/matumc-stage2` -> `s3/matumc-stage3` -> `matumc`)."""
     run_env = dict(env)
     tatum_exe, _ = ec.resolve_tatum(local_cfg=local_cfg, env=run_env, repo_root=REPO_ROOT)
     tatum_link, _ = ec.resolve_tatum_link(tatum_exe=tatum_exe, local_cfg=local_cfg, env=run_env, repo_root=REPO_ROOT)
@@ -200,31 +208,34 @@ def _run_darwin(
         _fail("tatum / tatum-link not found on macOS")
 
     manifest = REPO_ROOT / "compiler" / "matum.toml"
-    s1 = boot_dir / "stage1"
+    s1 = boot_dir / "matumc-stage1"
     s2_dir = boot_dir / "s2"
     s3_dir = boot_dir / "s3"
+    final_bin = boot_dir / "matumc"
     _rm_if_exists(s2_dir)
     _rm_if_exists(s3_dir)
+    _rm_if_exists(final_bin)
     s2_dir.mkdir(parents=True, exist_ok=True)
     s3_dir.mkdir(parents=True, exist_ok=True)
 
-    print("=== [stage1] matumc --manifest compiler/matum.toml -> bootstrap/stage1 ===", flush=True)
-    if _run([str(matumc), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
+    print("=== [stage1] matumc-stage0 --manifest compiler/matum.toml -> bootstrap/matumc-stage1 ===", flush=True)
+    if _run([str(stage0), "--manifest", str(manifest), "-o", str(s1)], run_env) != 0:
         _fail("stage1 build failed")
 
-    s2 = s2_dir / "stage2"
-    s3 = s3_dir / "stage3"
+    s2 = s2_dir / "matumc-stage2"
+    s3 = s3_dir / "matumc-stage3"
     if _run([str(s1), "--manifest", str(manifest), "-o", str(s2)], run_env) != 0:
         _fail("stage2 build failed")
     if _run([str(s2), "--manifest", str(manifest), "-o", str(s3)], run_env) != 0:
         _fail("stage3 build failed")
 
     b2, b3 = _sha256(s2), _sha256(s3)
-    print(f"stage2 Mach-O SHA256: {b2}")
-    print(f"stage3 Mach-O SHA256: {b3}")
+    print(f"matumc-stage2 Mach-O SHA256: {b2}")
+    print(f"matumc-stage3 Mach-O SHA256: {b3}")
     if b2 != b3:
         _fail("bootstrap binary fixed-point mismatch")
-    print("BOOTSTRAP FIXED-POINT OK")
+    shutil.copy2(s3, final_bin)
+    print(f"BOOTSTRAP FIXED-POINT OK -> {final_bin}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -234,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", default="bootstrap", help="Output directory relative to repo root.")
     parser.add_argument("--debug", action="store_true", help="Build stage0 with debug preset instead of release.")
     parser.add_argument("--clean", action="store_true", help="Clean stage0 build directory before building.")
-    parser.add_argument("--no-build", action="store_true", help="Skip stage0 build and reuse existing host matumc.")
+    parser.add_argument("--no-build", action="store_true", help="Skip stage0 build and reuse existing matumc-stage0.")
     args = parser.parse_args(argv)
 
     local_cfg, cfg_err = ec.load_local_config(REPO_ROOT)
@@ -244,30 +255,30 @@ def main(argv: list[str] | None = None) -> int:
     env = ec.sanitized_env()
     if IS_WIN:
         build_mod._setup_msvc_env(env)
-        # Ensure sibling tatum/tatum-link are visible when invoking matumc / stage*.exe
+        # Ensure sibling tatum/tatum-link are visible when invoking matumc-stage*.exe
         tatum_exe, _ = ec.resolve_tatum(local_cfg=local_cfg, env=env, repo_root=REPO_ROOT)
         if tatum_exe:
             ec.prepend_path(env, str(Path(tatum_exe).parent))
 
     cfg = "debug" if args.debug else "release"
     if not args.no_build:
-        print(f"\n[stage0] build host matumc ({cfg}) via tools/build.py", flush=True)
+        print(f"\n[stage0] build matumc-stage0 ({cfg}) via tools/build.py", flush=True)
         cmd = [sys.executable, str(TOOLS_DIR / "build.py"), "-c", cfg]
         if args.clean:
             cmd.append("--clean")
         if _run(cmd, env) != 0:
             _fail("stage0 build failed")
 
-    matumc = _resolve_host_compiler(cfg, local_cfg, env)
+    stage0 = _resolve_host_compiler(cfg, local_cfg, env)
     boot_dir = REPO_ROOT / args.out_dir
     boot_dir.mkdir(parents=True, exist_ok=True)
 
     if IS_WIN:
-        _run_windows(matumc, boot_dir, args.toolchain, env)
+        _run_windows(stage0, boot_dir, args.toolchain, env)
     elif IS_DARWIN:
-        _run_darwin(matumc, boot_dir, local_cfg, env)
+        _run_darwin(stage0, boot_dir, local_cfg, env)
     else:
-        _run_linux(matumc, boot_dir, args.asm_dialect, local_cfg, env)
+        _run_linux(stage0, boot_dir, args.asm_dialect, local_cfg, env)
 
     return 0
 

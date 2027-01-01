@@ -286,7 +286,7 @@ def _build_and_test(
     t0 = time.monotonic()
     _run(build_args, env)
     elapsed = int(time.monotonic() - t0)
-    exe_name = "matumc.exe" if sys.platform == "win32" else "matumc"
+    exe_name = "matumc-stage0.exe" if sys.platform == "win32" else "matumc-stage0"
     compiler_path = build_path / exe_name
     print(f"<== {cfg} build finished in {elapsed}s: {compiler_path}")
 

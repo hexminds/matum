@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 353 张：Confirmed 18、Done 306、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 354 张：Confirmed 18、Done 307、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（306）
+### Done（307）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -339,6 +339,7 @@
 | TC-0351 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) | L2 | 2027-01-01 | [TC-0351-shared-tools-config-and-drift-manifest.md](TC-0351-shared-tools-config-and-drift-manifest.md) |
 | TC-0352 | CM-21 S1: Contextual integer literal typing, range checks, and strict overload ambiguity rejection | L2 | 2027-01-01T18:40:00+08:00 | [TC-0352-cm21-s1-contextual-literal-typing.md](TC-0352-cm21-s1-contextual-literal-typing.md) |
 | TC-0353 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} | L2 | 2027-01-01T19:03:00+08:00 | [TC-0353-retire-l1-and-rename-bootstrap.md](TC-0353-retire-l1-and-rename-bootstrap.md) |
+| TC-0354 | Unify compiler stage naming to matumc-stage{0,1,2,3} and emit final bootstrap/matumc | L2 | 2027-01-01T19:22:00+08:00 | [TC-0354-unified-compiler-stage-naming.md](TC-0354-unified-compiler-stage-naming.md) |
 
 ### Completed（2）
 

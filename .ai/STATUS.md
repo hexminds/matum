@@ -5,9 +5,9 @@
 
 ## Overview
 
-- **Task cards**: 353 (Confirmed 18, Done 306, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 293 (latest: [SESSION-20270101-17](sessions/SESSION-20270101-17.md))
-- **ADRs**: 80
+- **Task cards**: 354 (Confirmed 18, Done 307, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 294 (latest: [SESSION-20270101-18](sessions/SESSION-20270101-18.md))
+- **ADRs**: 81
 - **Open bugs**: 1 (BUG-163)
 
 ## Active Task Cards
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0354](task-cards/TC-0354-unified-compiler-stage-naming.md) | Done | L2 | 2027-01-01T19:22:00+08:00 | Unify compiler stage naming to matumc-stage{0,1,2,3} and emit final bootstrap/matumc |
 | [TC-0353](task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Done | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
 | [TC-0352](task-cards/TC-0352-cm21-s1-contextual-literal-typing.md) | Done | L2 | 2027-01-01T18:40:00+08:00 | CM-21 S1: Contextual integer literal typing, range checks, and strict overload ambiguity rejection |
 | [TC-0351](task-cards/TC-0351-shared-tools-config-and-drift-manifest.md) | Done | L2 | 2027-01-01 | Decouple check_copyright.py via tools/governance.json and add local drift manifest (Scheme A) |
 | [TC-0350](task-cards/TC-0350-english-source-of-truth-docs-translation.md) | Done | L2 | 2027-01-01 | Translate key controlled documents to English source of truth with zh-Hans mirrors |
-| [TC-0349](task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) | Done | L2 | 2027-01-01T15:45:00+08:00 | CM-15 S2：零堆 dynamic(Trait) 确定性 vtable 发射、值接收者 thunk 与间接调用降级（ADR-0077） |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-18](sessions/SESSION-20270101-18.md) | Unified Compiler Stage Naming (TC-0354 / ADR-0081) |
 | 2027-01-01 | [SESSION-20270101-17](sessions/SESSION-20270101-17.md) | Retire L1 Single-File Bootstrap & Rename Bootstrap Artifacts (TC-0353 / ADR-0080) |
 | 2027-01-01 | [SESSION-20270101-16](sessions/SESSION-20270101-16.md) | Convert tracked non-test `.mtm` SPDX copyright headers to `/* ... */` (`ADR-0078`, committed as `e7… |
 | 2027-01-01 | [SESSION-20270101-15](sessions/SESSION-20270101-15.md) | Complete the remaining batches of `TC-0350`: translate `docs/traceability.md`, `docs/technology-sel… |
 | 2027-01-01 | [SESSION-20270101-14](sessions/SESSION-20270101-14.md) | Align `matum` public-repo documentation with international English-as-source-of-truth standards, re… |
-| 2027-01-01 | [SESSION-20270101-13](sessions/SESSION-20270101-13.md) | GitHub Actions macOS 迁移、ADR-0054 arm64 修订与 BUG-165/BUG-166 修复收口 |

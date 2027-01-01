@@ -75,7 +75,7 @@ def _check_direct_rel_imm(res: dict) -> None:
         text = asm_file.read_text(encoding="utf-8", errors="replace")
     tr.remove_path_safe(asm_file)
     body = tr.asm_func_body(text, "main").lower()
-    is_l2 = os.path.basename(comp).lower().startswith("stage")
+    is_l2 = tr.is_self_hosted_compiler(comp)
     if tr.get_host_caps()["asm_syntax"] == "masm":
         # C11 全局符号带 matum_g_ 前缀；L2 转换器直接输出原符号名（TC-0206 / BUG-086）。
         expects = ["add dword ptr [value], 1"] if is_l2 else ["add dword ptr [matum_g_value], 1"]

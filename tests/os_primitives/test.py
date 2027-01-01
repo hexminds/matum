@@ -10,11 +10,11 @@ COMPILER = os.environ.get("MATUM_COMPILER", "")
 if not COMPILER:
     COMPILER = os.path.join(root, "build", "matumc.exe")
 
-# 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端（bootstrap/stage3.exe）
+# 双前端约定差异（I-05 / ADR-0024 决策 4）：自举前端（bootstrap/matumc.exe）
 # 不实现 --ir 转储，且 -S 输出路径与符号命名约定和 C11 前端不同。IS_L2 用于在
 # 直跑 stage3.exe 时跳过 C11 专属用例或适配其 CLI。
-L2_COMPILER = os.path.join(root, "bootstrap", "stage3.exe") if sys.platform == "win32" \
-    else os.path.join(root, "bootstrap", "s3", "stage3")
+L2_COMPILER = os.path.join(root, "bootstrap", "matumc.exe") if sys.platform == "win32" \
+    else os.path.join(root, "bootstrap", "matumc")
 # Windows 盘符大小写不敏感：os.path.abspath 不会归一化盘符大小写，
 # 需用 os.path.normcase 后再比较，否则 env 的小写 c: 与 __file__ 的大写 C:
 # 会被误判为不同路径，导致 IS_L2 与 L2 段条件判定错误。
@@ -319,7 +319,7 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
            ok, dur, afs_src, " ".join(cmd), out)
 
 # 双前端一致性（I-05 / ADR-0024 决策 4）：同一批语义用例用自举前端
-# bootstrap/stage3.exe（由 bootstrap.ps1 -Mode l2 构建）再跑一遍。
+# bootstrap/matumc.exe（由 bootstrap.ps1 -Mode l2 构建）再跑一遍。
 # （L2_COMPILER 已在文件顶部定义，此处复用。）
 if (os.path.isfile(L2_COMPILER)
         and os.path.normcase(os.path.abspath(L2_COMPILER))
@@ -461,7 +461,7 @@ if (os.path.isfile(L2_COMPILER)
                f"has_lock_xadd={'lock xadd' in alow}, has_mfence={'mfence' in alow}",
                ok, dur, afs_src, " ".join(cmd), out)
 else:
-    print("[skip] os_primitives_l2 需要 bootstrap/stage3.exe（由 bootstrap.ps1 -Mode l2 生成）")
+    print("[skip] os_primitives_l2 需要 bootstrap/matumc.exe（由 bootstrap.ps1 -Mode l2 生成）")
 
 payload = {
     "Passed": passed,

@@ -238,7 +238,7 @@ if __name__ == "__main__":
     import tempfile
 
     comp = tr.resolve_compiler()
-    if "stage" in Path(comp).name.lower():
+    if tr.is_self_hosted_compiler(comp):
         print("[skip] ir_ssa 套件断言 C11 前端 --ssa 转储（自举前端不实现 --ssa，见 05-high-level-design.md §3）")
         tr.emit_suite_result({"Passed": 0, "Failed": 0, "Total": 0, "Results": []})
     res = tr.invoke_test_cases(TEST_CASES, compiler=comp, category='Block-Argument SSA IR')

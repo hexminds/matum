@@ -1,7 +1,7 @@
 ---
 title: Matum Build and Operations
 doc_id: OPERATIONS
-version: 0.34
+version: 0.35
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -66,7 +66,7 @@ Core principle: **explicit build–test pairing; never guess implicitly.**
 | `python tools/verify.py --bootstrap` (T4) | `release` (MSVC `/O2`) | Explicit `--compiler build/release/matumc[.exe]`, also used to build L2 `stage1` | **Sole performance baseline & dual-frontend comparison**; never mixes with `build/debug/matumc[.exe]` |
 | `python tools/verify.py` (T3) / `--fast` (T2) / `--category` (T1) | `debug` | Explicit `--compiler build/debug/matumc[.exe]` | Fastest incremental dev build with assertions & symbols; prevents accidentally testing stale `release` |
 | Standalone `python tools/test.py` | Does not build | Auto-detect (`--compiler` > `MATUM_COMPILER` > `.matum.local.json` > `build/` artifact) | Useful while debugging C11; pass `--compiler build/release/matumc[.exe]` explicitly for cross-frontend timing |
-| `python tools/bootstrap.py` | Default `release` (`--debug` switches) | `stage1/2/3` have no Debug/Release split | Prints per-stage `[TIME] stage1/2/3` and `bootstrap total` |
+| `python tools/bootstrap.py` | Default `release` (`--debug` switches) | `matumc-stage{1,2,3}` have no Debug/Release split | Prints per-stage `[TIME] stage1/2/3`, verifies fixed point, emits `bootstrap/matumc[.exe]` |
 
 - **Timing summary**: `tools/verify.py` prints `=== 耗时汇总 ===` / timing summary (`build matumc`, `C11 test`, `L2 bootstrap (s1+s2+s3)`, `L2 test`, `TOTAL`).
 - **Raw reports stay gitignored**: `tests/test_reports/{results.json,report.html}` are never committed; milestone-level aggregates are recorded in the uncontrolled board `.ai/perf-baseline.md`.
@@ -101,7 +101,7 @@ You can also enable hooks at clone time: `git clone -c core.hooksPath=.githooks 
 | `.\bootstrap.ps1` throws `Remove-Item: missing path operand` at `stage1` cleanup | Legacy comma-list positional args dropped in some wrappers (`BUG-005`) | Fixed using explicit `-LiteralPath`; verify you are running current scripts |
 | Garbled non-ASCII output | Console encoding | Set UTF-8 console output; `--tokens` escapes control characters |
 | On Windows, non-ASCII paths/argv/env depend on system ACP and may garble across locales | Legacy `*A` Win32 calls (ANSI code page, e.g. CP936) coexist with `SetConsoleOutputCP/SetConsoleCP(65001)` (ADR-0055) | ADR-0055 (Accepted): `std.sys` uses UTF-8 everywhere and `sys_win` converts strictly `UTF-8 ↔ UTF-16LE` at `*W` boundaries (returning `InvalidEncoding` on malformed input). Do not claim fixed until S4 completes and passes Windows `verify.py` |
-| `bootstrap/stage3.exe` is missing when running self-hosted tests | `bootstrap/` is gitignored | Run `python tools/bootstrap.py` (or `python tools/verify.py --bootstrap`) first |
+| `bootstrap/matumc.exe` is missing when running self-hosted tests | `bootstrap/` is gitignored | Run `python tools/bootstrap.py` (or `python tools/verify.py --bootstrap`) first |
 | `error: ml64/link exceeded 60000 ms and was terminated` | External toolchain step exceeded default 60 s timeout (`BUG-009`) | Raise via `$env:MATUM_MASM_TIMEOUT_MS = 180000`. If only a single case hits it while standalone rerun takes ~2 s, treat as transient (see next row) |
 | Single case hits 60 s timeout in full run, passes standalone | Blocked `reg.exe` during `vcvars64.bat` leaves incomplete `LIB`/`PATH`, forcing `matumc` to fall back to per-compile `call vcvars64.bat` | Re-run the suite first. Root fix: ensure `ml64`/`link` are on `PATH` and `LIB` is non-empty so `matumc` logs `skipping vcvars64.bat` |
 | `verify.ps1` printed `VERIFY OK` despite `FAILURE: N test(s) failed.` | Historical bug (`BUG-010`): `build.ps1` ignored `$LASTEXITCODE` | Fixed in `TC-0008` (now migrated to pure Python `tools/verify.py`) |

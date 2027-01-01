@@ -32,13 +32,13 @@ CLI_CASES = [
     {"Name": "registry/root_cli", "Args": ["--manifest", "tests/registry/root_cli.toml", "--fetch", "--registry", "tests/registry/altroot"], "ExpectOutput": f"fetched=r source=registry:acme.json version=1.0.0 checksum={SUM_ALT} cache={CACHE1} lock=none"},
     {"Name": "registry/root_env", "Args": ["--manifest", "tests/registry/root_env.toml", "--fetch"], "Env": {"MATUM_REGISTRY": "tests/registry/altroot"}, "ExpectOutput": f"fetched=r source=registry:acme.json version=1.0.0 checksum={SUM_ALT} cache={CACHE1} lock=none"},
     {"Name": "registry/root_config", "Args": ["--manifest", "tests/registry/root_config.toml", "--fetch", "--config", "tests/registry/root_config.json"], "ExpectOutput": f"fetched=r source=registry:acme.json version=1.0.0 checksum={SUM_ALT} cache={CACHE1} lock=none"},
-    {"Name": "registry/tc0147_cli_registry_fetch_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/registry/fetch.toml", "--fetch", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
-    {"Name": "registry/tc0147_env_registry_resolve_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/resolve/star_locked.toml", "--resolve"], "Env": {"MATUM_REGISTRY": TOO_LONG_REG}, "ExpectError": "MATUM_REGISTRY: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
-    {"Name": "registry/tc0147_locked_registry_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/registry/lock_ok.toml", "--fetch", "--locked", "--lock", "tests/registry/lock_ok.lock", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
-    {"Name": "registry/tc0147_verify_lock_registry_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/registry/lock_ok.toml", "--verify-lock", "tests/registry/lock_ok.lock", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
-    {"Name": "registry/tc0147_update_lock_registry_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/registry/fetch.toml", "--update-lock", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
-    {"Name": "registry/tc0147_config_registry_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/registry/fetch.toml", "--fetch", "--config", "tests/registry/tc0147_registry_root_too_long.json"], "ExpectError": "tests/registry/tc0147_registry_root_too_long.json: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
-    {"Name": "registry/tc0148_update_lock_target_too_long", "SkipCompiler": "stage3", "Args": ["--manifest", "tests/registry/fetch.toml", "--update-lock", TOO_LONG_LOCK], "ExpectError": "--update-lock: error: lock file path is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0147_cli_registry_fetch_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/registry/fetch.toml", "--fetch", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0147_env_registry_resolve_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/resolve/star_locked.toml", "--resolve"], "Env": {"MATUM_REGISTRY": TOO_LONG_REG}, "ExpectError": "MATUM_REGISTRY: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0147_locked_registry_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/registry/lock_ok.toml", "--fetch", "--locked", "--lock", "tests/registry/lock_ok.lock", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0147_verify_lock_registry_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/registry/lock_ok.toml", "--verify-lock", "tests/registry/lock_ok.lock", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0147_update_lock_registry_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/registry/fetch.toml", "--update-lock", "--registry", TOO_LONG_REG], "ExpectError": "--registry: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0147_config_registry_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/registry/fetch.toml", "--fetch", "--config", "tests/registry/tc0147_registry_root_too_long.json"], "ExpectError": "tests/registry/tc0147_registry_root_too_long.json: error: registry root is too long (2048 bytes, limit 2047 bytes)"},
+    {"Name": "registry/tc0148_update_lock_target_too_long", "SkipCompiler": "self-hosted", "Args": ["--manifest", "tests/registry/fetch.toml", "--update-lock", TOO_LONG_LOCK], "ExpectError": "--update-lock: error: lock file path is too long (2048 bytes, limit 2047 bytes)"},
     {"Name": "registry/registry_requires_arg", "Args": ["--registry"], "ExpectError": "error: --registry requires <dir>"},
     {"Name": "registry/fetch_requires_manifest", "Args": ["--fetch"], "ExpectError": "error: --fetch requires --manifest <file>"},
 ]
@@ -54,7 +54,7 @@ if __name__ == "__main__":
     res = tr.invoke_test_cases(TEST_CASES, compiler=comp, category="Registry")
     for c in CLI_CASES:
         skip_pat = c.get("SkipCompiler")
-        if skip_pat and re.search(skip_pat, comp, re.IGNORECASE):
+        if tr.should_skip_compiler(skip_pat, comp):
             print(f"  [SKIP] {c['Name']} (compiler skipped: {skip_pat})")
             continue
         clear_cache()

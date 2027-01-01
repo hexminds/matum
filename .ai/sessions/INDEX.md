@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 293 份：当前 37 份，归档 256 份。
+> 收录 294 份：当前 38 份，归档 256 份。
 
-### 2027-01（17 份）
+### 2027-01（18 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-18` | Unified Compiler Stage Naming (TC-0354 / ADR-0081) | [SESSION-20270101-18.md](SESSION-20270101-18.md) |
 | 2027-01-01 | `SESSION-20270101-17` | Retire L1 Single-File Bootstrap & Rename Bootstrap Artifacts (TC-0353 / ADR-0080) | [SESSION-20270101-17.md](SESSION-20270101-17.md) |
 | 2027-01-01 | `SESSION-20270101-16` | Convert tracked non-test `.mtm` SPDX copyright headers to `/* ... */` (`ADR-0078`, committed as `e7… | [SESSION-20270101-16.md](SESSION-20270101-16.md) |
 | 2027-01-01 | `SESSION-20270101-15` | Complete the remaining batches of `TC-0350`: translate `docs/traceability.md`, `docs/technology-sel… | [SESSION-20270101-15.md](SESSION-20270101-15.md) |

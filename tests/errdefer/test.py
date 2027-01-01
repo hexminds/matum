@@ -46,8 +46,7 @@ def _maybe_check_8086_reject():
     compiler = os.environ.get("MATUM_COMPILER", "")
     if not compiler:
         return []
-    is_l2 = (os.path.basename(compiler).startswith("stage")
-             and compiler.endswith(".exe") == (sys.platform == "win32"))
+    is_l2 = tr.is_self_hosted_compiler(compiler)
     if not is_l2:
         return []
     src = ROOT / "tests" / "errdefer" / "err_non_result.mtm"

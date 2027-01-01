@@ -23,8 +23,8 @@ import time
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 COMPILER = os.environ.get("MATUM_COMPILER", "") or os.path.join(root, "build", "matumc.exe")
-L2_COMPILER = os.path.join(root, "bootstrap", "stage3.exe") if sys.platform == "win32" \
-    else os.path.join(root, "bootstrap", "s3", "stage3")
+L2_COMPILER = os.path.join(root, "bootstrap", "matumc.exe") if sys.platform == "win32" \
+    else os.path.join(root, "bootstrap", "matumc")
 IS_L2 = (os.path.isfile(L2_COMPILER)
          and os.path.normcase(os.path.abspath(L2_COMPILER))
          == os.path.normcase(os.path.abspath(COMPILER)))

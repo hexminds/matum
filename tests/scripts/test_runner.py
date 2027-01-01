@@ -97,6 +97,20 @@ def apply_host_caps_override(base: dict, override: object) -> dict:
     return caps
 
 
+def is_self_hosted_compiler(comp: str) -> bool:
+    """Return True for the self-hosted Matum compiler (`matumc` or `matumc-stage[123]`)."""
+    stem = Path(comp).stem.lower()
+    return stem == "matumc" or stem in {"matumc-stage1", "matumc-stage2", "matumc-stage3"}
+
+
+def should_skip_compiler(skip_pat: str | None, comp: str) -> bool:
+    if not skip_pat:
+        return False
+    if skip_pat == "self-hosted":
+        return is_self_hosted_compiler(comp)
+    return bool(re.search(skip_pat, comp, re.IGNORECASE))
+
+
 def get_host_caps() -> dict:
     """Host capabilities as seen by a suite: detected host + meta.json override."""
     caps = detect_host_caps()
@@ -337,7 +351,7 @@ def invoke_test_cases(
             continue
 
         skip_pat = t.get("SkipCompiler")
-        if skip_pat and re.search(skip_pat, comp, re.IGNORECASE):
+        if should_skip_compiler(skip_pat, comp):
             print(f"  [SKIP] {name} (compiler skipped: {skip_pat})")
             continue
 
@@ -592,7 +606,7 @@ def run_cli_cases(res: dict, cli_cases: list[dict], comp: str, root_dir: Path | 
     root = Path(root_dir) if root_dir else REPO_ROOT
     for c in cli_cases:
         skip_pat = c.get("SkipCompiler")
-        if skip_pat and re.search(skip_pat, comp, re.IGNORECASE):
+        if should_skip_compiler(skip_pat, comp):
             print(f"  [SKIP] {c['Name']} (compiler skipped: {skip_pat})")
             continue
         t0 = time.perf_counter()

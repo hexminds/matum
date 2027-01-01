@@ -355,23 +355,23 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
 
     build_cfg = "release" if args.bootstrap else "debug"
-    _step(f"build ({build_cfg})")
+    _step("build (stage0)")
     build_cmd = [sys.executable, str(TOOLS_DIR / "build.py"), "-c", build_cfg]
     t0 = time.perf_counter()
     if _run(build_cmd, env) != 0:
         dt = time.perf_counter() - t0
-        records.append((f"build ({build_cfg})", "FAIL", dt))
+        records.append(("build (stage0)", "FAIL", dt))
         _print_summary(records)
         print("VERIFY FAILED: build (run `python tools/doctor.py` to diagnose)", file=sys.stderr)
         return 1
-    records.append((f"build ({build_cfg})", "PASS", time.perf_counter() - t0))
+    records.append(("build (stage0)", "PASS", time.perf_counter() - t0))
 
-    built_compiler = REPO_ROOT / "build" / build_cfg / ("matumc.exe" if sys.platform == "win32" else "matumc")
+    built_compiler = REPO_ROOT / "build" / build_cfg / ("matumc-stage0.exe" if sys.platform == "win32" else "matumc-stage0")
     test_env = env
-    l2_exe: Path | None = None
+    self_hosted_exe: Path | None = None
 
     if args.bootstrap:
-        _step("bootstrap (fixed-point)")
+        _step("bootstrap (stage1→2→3)")
         boot_cmd = [
             sys.executable,
             str(TOOLS_DIR / "bootstrap.py"),
@@ -381,27 +381,29 @@ def main(argv: list[str] | None = None) -> int:
         ]
         t0 = time.perf_counter()
         if _run(boot_cmd, env) != 0:
-            records.append(("bootstrap", "FAIL", time.perf_counter() - t0))
+            records.append(("bootstrap (stage1→2→3)", "FAIL", time.perf_counter() - t0))
             _print_summary(records)
             print("VERIFY FAILED: bootstrap (fixed-point mismatch)", file=sys.stderr)
             return 1
-        records.append(("bootstrap", "PASS", time.perf_counter() - t0))
+        records.append(("bootstrap (stage1→2→3)", "PASS", time.perf_counter() - t0))
 
         # TC-0281: reuse the freshly built stage1/2/3 inside compiler_pkg suites
         # to eliminate redundant multi-module compiles while keeping every assertion.
         if sys.platform == "win32":
-            l2_s1 = REPO_ROOT / "bootstrap" / "stage1.exe"
-            l2_s2 = REPO_ROOT / "bootstrap" / "stage2.exe"
-            l2_s3 = REPO_ROOT / "bootstrap" / "stage3.exe"
+            s1 = REPO_ROOT / "bootstrap" / "matumc-stage1.exe"
+            s2 = REPO_ROOT / "bootstrap" / "matumc-stage2.exe"
+            s3 = REPO_ROOT / "bootstrap" / "matumc-stage3.exe"
+            final_bin = REPO_ROOT / "bootstrap" / "matumc.exe"
         else:
-            l2_s1 = REPO_ROOT / "bootstrap" / "stage1"
-            l2_s2 = REPO_ROOT / "bootstrap" / "s2" / "stage2"
-            l2_s3 = REPO_ROOT / "bootstrap" / "s3" / "stage3"
-        l2_exe = l2_s3
+            s1 = REPO_ROOT / "bootstrap" / "matumc-stage1"
+            s2 = REPO_ROOT / "bootstrap" / "s2" / "matumc-stage2"
+            s3 = REPO_ROOT / "bootstrap" / "s3" / "matumc-stage3"
+            final_bin = REPO_ROOT / "bootstrap" / "matumc"
+        self_hosted_exe = final_bin
         test_env = env.copy()
-        test_env["MATUM_L2_STAGE1"] = str(l2_s1)
-        test_env["MATUM_L2_STAGE2"] = str(l2_s2)
-        test_env["MATUM_L2_STAGE3"] = str(l2_s3)
+        test_env["MATUM_L2_STAGE1"] = str(s1)
+        test_env["MATUM_L2_STAGE2"] = str(s2)
+        test_env["MATUM_L2_STAGE3"] = str(s3)
 
     if not args.no_tests:
         if args.category:
@@ -409,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.fast:
             label = "test (fast)"
         else:
-            label = f"test ({build_cfg})"
+            label = "test (stage0)"
         _step(label)
         test_cmd = [sys.executable, str(TOOLS_DIR / "test.py")]
         if built_compiler.is_file():
@@ -432,25 +434,25 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         records.append((label, "PASS", time.perf_counter() - t0))
 
-    if args.bootstrap and l2_exe is not None:
-        _step("test (L2)")
-        l2_jobs = args.jobs
-        l2_test_cmd = [
+    if args.bootstrap and self_hosted_exe is not None:
+        _step("test (self-hosted)")
+        self_jobs = args.jobs
+        self_test_cmd = [
             sys.executable,
             str(TOOLS_DIR / "test.py"),
             "--compiler",
-            str(l2_exe),
+            str(self_hosted_exe),
             "--include-bootstrap",
             "-j",
-            str(l2_jobs),
+            str(self_jobs),
         ]
         t0 = time.perf_counter()
-        if _run(l2_test_cmd, test_env) != 0:
-            records.append(("test (L2)", "FAIL", time.perf_counter() - t0))
+        if _run(self_test_cmd, test_env) != 0:
+            records.append(("test (self-hosted)", "FAIL", time.perf_counter() - t0))
             _print_summary(records)
-            print("VERIFY FAILED: test (L2)", file=sys.stderr)
+            print("VERIFY FAILED: test (self-hosted)", file=sys.stderr)
             return 1
-        records.append(("test (L2)", "PASS", time.perf_counter() - t0))
+        records.append(("test (self-hosted)", "PASS", time.perf_counter() - t0))
 
     _print_summary(records)
 

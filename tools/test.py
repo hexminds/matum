@@ -8,7 +8,7 @@
 Runs independent test suites concurrently in isolated child processes:
 - All test suites live in tests/<cat>/test.py and are invoked directly via
   sys.executable in isolated child processes (distinct PID -> isolated _test_tmp).
-- Auto-discovers matumc (build/, build/debug/, build/release/), sibling tatum,
+- Auto-discovers matumc-stage0 (build/, build/debug/, build/release/), sibling tatum,
   and src/lib MATUM_LIB_PATH so any AI/shell can run directly without manual env setup.
 
 Examples:
@@ -16,7 +16,7 @@ Examples:
     python tools/test.py --fast                 # skip slow suites (rom8086/x64_os/limits)
     python tools/test.py -c basics,arrays       # run selected suites
     python tools/test.py --report               # collect IR/AST/SSA dumps + HTML report
-    python tools/test.py --compiler bootstrap/stage3.exe
+    python tools/test.py --compiler bootstrap/matumc.exe
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def find_compiler(explicit: str, local_cfg: dict) -> Path:
     comp, _ = ec.resolve_compiler(explicit=explicit, local_cfg=local_cfg, repo_root=REPO_ROOT)
     if not comp:
         print(
-            "matumc not found. Build first: python tools/build.py "
+            "matumc-stage0 not found. Build first: python tools/build.py "
             "(run `python tools/doctor.py` to diagnose)",
             file=sys.stderr,
         )
@@ -346,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--compiler",
         default="",
-        help="Path to compiler executable (default: newest build/matumc.exe).",
+        help="Path to compiler executable (default: newest build/matumc-stage0.exe).",
     )
     parser.add_argument(
         "-j",

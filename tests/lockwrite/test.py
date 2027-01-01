@@ -12,7 +12,7 @@ import test_runner as tr  # noqa: E402
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()
-    if re.search(r"stage3", comp, re.IGNORECASE):
+    if tr.is_self_hosted_compiler(comp):
         print("  [SKIP] lockwrite (C11 driver-only: stage3 skipped)")
         tr.emit_suite_result({"Passed": 0, "Failed": 0, "Total": 0, "Results": []})
 

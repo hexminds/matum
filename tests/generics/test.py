@@ -225,7 +225,7 @@ TEST_CASES = [{'ExpectOutput': '1',
 
 if __name__ == "__main__":
     comp = tr.resolve_compiler()
-    if "stage3" in Path(comp).name.lower():
+    if tr.is_self_hosted_compiler(comp):
         for case in TEST_CASES:
             if case["Name"] == "generics/err_old_fn_type_param_paren":
                 case["ExpectErrors"] = "error: expected ':'"
