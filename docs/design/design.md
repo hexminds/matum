@@ -1,192 +1,167 @@
 ---
-title: Matum 数据类型设计（当前实现与目标设计）
+title: Matum Data Type Design (Current Implementation and Target Design)
 doc_id: DESIGN-LANG
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-30
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
-# Matum 数据类型设计（当前实现与目标设计）
+# Matum Data Type Design (Current Implementation and Target Design)
 
-**版本：** 2.0
-**日期：** 2026-10-29
-**源文件后缀：** `.mtm`
+**Version:** 2.0
+**Date:** 2026-10-29
+**Source extension:** `.mtm`
 
-> 本文由原 `design.md`（目标设计）与 `design/数据类型`（实现计划）合并而成。
-> §1 描述**当前编译器实际支持**的语法与语义，是实现与测试的依据；§2 描述**长期目标设计**，其中未实现的部分不要求初始编译器支持。
-
----
-
-## 目录
-
-- [Matum 数据类型设计（当前实现与目标设计）](#matum-数据类型设计当前实现与目标设计)
-  - [目录](#目录)
-  - [1. 当前实现](#1-当前实现)
-    - [1.1 类型清单](#11-类型清单)
-    - [1.2 字面量](#12-字面量)
-    - [1.3 整数语义](#13-整数语义)
-    - [1.4 显式转换](#14-显式转换)
-    - [1.4.1 浮点语义与隐式转换](#141-浮点语义与隐式转换)
-    - [1.5 指针、数组与复合类型](#15-指针数组与复合类型)
-    - [1.6 字符串与容器](#16-字符串与容器)
-    - [1.7 当前约束与未实现项](#17-当前约束与未实现项)
-  - [2. 目标设计](#2-目标设计)
-    - [2.1 设计原则](#21-设计原则)
-    - [2.2 基本标量类型](#22-基本标量类型)
-    - [2.3 内存与复合类型](#23-内存与复合类型)
-    - [2.4 函数类型](#24-函数类型)
-    - [2.5 类型转换规则](#25-类型转换规则)
-    - [2.6 标准库类型与原生类型的边界](#26-标准库类型与原生类型的边界)
-    - [2.7 应由语言规范明确规定的事项](#27-应由语言规范明确规定的事项)
-    - [2.8 自举与实现计划](#28-自举与实现计划)
-    - [2.9 跨平台与 ABI 规则](#29-跨平台与-abi-规则)
-  - [3. 最终建议](#3-最终建议)
+> This document merges the original target design and the data-type implementation plan.
+> §1 describes what the **current compiler actually supports** (authoritative for implementation and tests); §2 describes the **long-term target design**, whose unimplemented parts are not required in the initial compiler.
 
 ---
 
-## 1. 当前实现
+## Contents
 
-### 1.1 类型清单
+- [1. Current Implementation](#1-current-implementation)
+  - [1.1 Type Inventory](#11-type-inventory)
+  - [1.2 Literals](#12-literals)
+  - [1.3 Integer Semantics](#13-integer-semantics)
+  - [1.4 Explicit Conversions](#14-explicit-conversions)
+  - [1.4.1 Floating-Point Semantics and Implicit Conversions](#141-floating-point-semantics-and-implicit-conversions)
+  - [1.5 Pointers, Arrays, and Aggregate Types](#15-pointers-arrays-and-aggregate-types)
+  - [1.6 Strings and Containers](#16-strings-and-containers)
+  - [1.7 Current Constraints and Unimplemented Items](#17-current-constraints-and-unimplemented-items)
+- [2. Target Design](#2-target-design)
+- [3. Final Recommendations](#3-final-recommendations)
 
-| 类型 | 大小（x86-64） | 语义 |
+---
+
+## 1. Current Implementation
+
+### 1.1 Type Inventory
+
+| Type | Size (x86-64) | Semantics |
 |---|---:|---|
-| `bool` | 1 | 布尔值；实际以 `1` / `0` 表示，无 `true` / `false` 字面量 |
-| `i8` / `i16` / `i32` / `i64` | 1 / 2 / 4 / 8 | 定宽有符号整数（二进制补码） |
-| `u8` / `u16` / `u32` / `u64` | 1 / 2 / 4 / 8 | 定宽无符号整数 |
+| `bool` | 1 | Boolean; represented as `1` / `0`, no `true` / `false` literals |
+| `i8` / `i16` / `i32` / `i64` | 1 / 2 / 4 / 8 | Fixed-width signed integers (two's complement) |
+| `u8` / `u16` / `u32` / `u64` | 1 / 2 / 4 / 8 | Fixed-width unsigned integers |
 | `f32` / `f64` | 4 / 8 | IEEE 754 binary32 / binary64 |
-| `byte` | 1 | `u8` 的别名，映射到 `TYPE_U8`，表示原始字节 |
-| `usize` | 8 | 目标平台指针大小的无符号整数；x86-64 上为 64 位 |
-| `isize` | 8 | 与 `usize` 对应的有符号整数 |
-| `char` | 1 | 1 字节有符号整数，兼容旧代码；**不表示 Unicode 标量值** |
-| `String` / `string` | — | 编译器内置字符串类型，带字符串字面量 |
-| `void` | — | 仅用作函数返回类型 |
+| `byte` | 1 | Alias of `u8` (`TYPE_U8`), representing raw bytes |
+| `usize` | 8 | Target pointer-sized unsigned integer (64-bit on x86-64) |
+| `isize` | 8 | Signed counterpart to `usize` |
+| `char` | 1 | 1-byte signed integer for legacy code; **not a Unicode scalar value** |
+| `String` / `string` | — | Built-in string type with string literals |
+| `void` | — | Function return type only |
 
-兼容别名与定宽类型具有相同的类型身份：`int` → `i32`、`short` → `i16`、`long` → `i64`、`word` → `u16`、`dword` → `u32`、`qword` → `u64`、`byte` → `u8`。
+Compatibility aliases share identical type identity: `int` → `i32`, `short` → `i16`, `long` → `i64`, `word` → `u16`, `dword` → `u32`, `qword` → `u64`, `byte` → `u8`.
 
-`i128` / `u128` / `f128` 尚未实现（见 §1.7）。
+(`i128` / `u128` have since landed in `TC-0164` / `ADR-0050`; see `low-level-design.md` §4.)
 
-### 1.2 字面量
+### 1.2 Literals
 
 ```matum
-42                     // 十进制
-1_000_000              // 数字之间可用 _ 分隔
-0o17                   // 八进制（0o / 0O）
-0xFF                   // 十六进制（0x / 0X）
-0b1010                 // 二进制（0b / 0B）
-0x7FFF_FFFF_FFFF_FFFF  // 十六进制 64 位最大值，允许 _ 分隔
+42                     // decimal
+1_000_000              // optional _ digit separators
+0o17                   // octal (0o / 0O)
+0xFF                   // hexadecimal (0x / 0X)
+0b1010                 // binary (0b / 0B)
+0x7FFF_FFFF_FFFF_FFFF  // 64-bit hex max with _ separators
 ```
 
-- 前缀后至少需要一位有效数字；`1__0`、`1_`、`0b102`、`0o8`、`0x1G` 均为编译错误。
-- 十六进制 / 八进制 / 二进制字面量前**不能直接加负号**（`-0xFF` 为编译错误），需写成 `0 - 0xFF`。
-- 超出 32 位有符号范围（`-2147483648` ~ `2147483647`）的整数字面量按 `i64` 处理；字面量上限为 `i64` 可表示范围。
-- 字符串字面量用双引号，支持 `\n`、`\t`、`\r`、`\"`、`\\`、`\uXXXX`、`\UXXXXXXXX` 与直接 UTF-8 文本。
-- 布尔值没有专用字面量，以整数 `1` / `0` 或比较表达式产生。
+- At least one valid digit must follow any base prefix; `1__0`, `1_`, `0b102`, `0o8`, and `0x1G` are compile errors.
+- Hex / octal / binary literals **cannot take a leading unary minus** (`-0xFF` is a compile error); write `0 - 0xFF`.
+- Integer literals outside signed 32-bit range (`-2147483648` to `2147483647`) are typed as `i64`; max literal range is `i64`.
+- String literals use double quotes and support `\n`, `\t`, `\r`, `\"`, `\\`, `\uXXXX`, `\UXXXXXXXX`, and raw UTF-8 text.
+- Booleans have no dedicated literals; use `1` / `0` or comparison expressions.
 
-### 1.3 整数语义
+### 1.3 Integer Semantics
 
-- **64 位优先**：`i64`、`u64`、`usize`、`isize` 的算术、比较与移位按 64 位执行；只要有一个操作数是 64 位，结果提升为 64 位。
-- **无符号优先**：参与运算的 64 位类型中包含 `u64` / `usize` 时，除法、取模、比较和右移使用无符号语义；`u32` 参与 32 位运算时保持 `u32`，与 `i32` 混合时按无符号处理。
-- **窄类型提升**：小于 32 位的整数在运算中提升为 `i32`（无符号窄类型按零扩展，有符号窄类型按符号扩展）。
-- **移位**：移位结果的类型由左操作数决定；移位数 ≥ 32 时按 64 位执行，32 位移位会把计数按 31 掩码。
-- **比较结果不是 bool**：数值比较产生 `i32`（32 位运算）或 `i64`（64 位运算）；浮点比较产生 `i32`；只有指针比较产生 `bool`。条件判断按非零为真处理。
-- **溢出**：整数运算按结果宽度做二进制补码回绕，不做运行期溢出检查；需要检测时使用 `usize_add_overflow` / `usize_mul_overflow` 等库函数。
-- **除零**：当前不作为语言语义保证，行为取决于目标平台。
-- 整数字面量超出 32 位有符号范围时按 `i64`；常量折叠遵循同一套提升规则。
+- **64-bit wins**: `i64`, `u64`, `usize`, `isize` compute at 64 bits; if either operand is 64-bit, the result promotes to 64-bit.
+- **Unsigned wins**: when a 64-bit op involves `u64`/`usize`, division, modulo, comparison, and right shift are unsigned; `u32` stays `u32` in 32-bit ops and wins over `i32`.
+- **Narrow promotion**: integers narrower than 32 bits promote to `i32` (zero-extended for unsigned, sign-extended for signed).
+- **Shifts**: result type follows LHS; shift count ≥ 32 runs at 64 bits, and 32-bit shifts mask the count by 31.
+- **Comparisons**: numeric comparisons produce `i32` (32-bit) or `i64` (64-bit); float comparisons produce `i32`; only pointer comparisons produce `bool`. Conditions treat nonzero as true.
+- **Overflow**: two's-complement wrap at result width with no runtime overflow trap; use library helpers such as `usize_add_overflow` / `usize_mul_overflow` when checking is needed.
+- **Division by zero**: not guaranteed by language semantics; target-dependent.
+- Constant folding follows the same promotion rules.
 
-### 1.4 显式转换
+### 1.4 Explicit Conversions
 
-不存在隐式数值转换：不同位宽、不同符号属性的整数之间必须显式转换。
-
-**整数转换函数**（枚举值也按 4 字节有符号整数参与）：
+There are no implicit integer conversions across widths or signedness.
 
 ```matum
 to_i8(x)   to_i16(x)  to_i32(x)  to_i64(x)
 to_u8(x)   to_u16(x)  to_u32(x)  to_u64(x)
 to_usize(x)  to_isize(x)  to_int(x)  to_byte(x)  to_char(x)
-to_number(x)              // enum → int，等价于 to_int(x)
+to_number(x)              // enum → int, equivalent to to_int(x)
 ```
 
-- `to_i8(300) == 44`、`to_u8(-1) == 255`：按目标宽度截断。
-- 整数（含枚举）之间可互相转换。
-- 浮点实参可用上述函数转换为整数：按目标宽度截断，浮点值**向零取整**（`to_i64(3.99) == 3`、`to_i32(-2.7) == -2`）。
-- 整数或浮点到浮点的显式转换函数（`to_f32` / `to_f64`）尚未实现，浮点宽度切换只能经过隐式转换位置。
+- `to_i8(300) == 44`, `to_u8(-1) == 255`: truncates to target width.
+- Float arguments passed to `to_*` **truncate toward zero** (`to_i64(3.99) == 3`, `to_i32(-2.7) == -2`).
+- Explicit `to_f32` / `to_f64` conversion functions are not yet implemented.
 
-**指针转换**使用 `cast`：
+**Pointer casts** use `cast`:
 
 ```matum
 let p: pointer(usize) =
     cast(pointer(usize), realloc(cast(pointer(byte), self.data), bytes));
 ```
 
-### 1.4.1 浮点语义与隐式转换
+### 1.4.1 Floating-Point Semantics and Implicit Conversions
 
-整数之间不做隐式转换，但**浮点与整数、浮点与浮点之间在以下位置按目标类型隐式转换**：
+Unlike integer-to-integer conversions, **float↔int and float↔float convert implicitly** at:
 
-- `let` 初始化的声明类型；
-- 赋值语句与数组元素赋值的左值类型；
-- `return` 表达式的函数返回类型；
-- 函数实参的形参类型；
-- 混合宽度二元算术 / 比较：操作数先统一到较宽的一侧（`f64` 优先于 `f32`；整数操作数转为该浮点宽度）。
+- `let` initializers (target is declared type);
+- assignments and array element assignments (target is LHS type);
+- `return` expressions (target is function return type);
+- function call arguments (target is parameter type);
+- mixed-width binary arithmetic/comparisons (operands promote to wider type; `f64` beats `f32`, integers convert to float).
 
-浮点表达式转换到整数目标时按目标宽度**向零截断**（`let n: i32 = 2.75;` 得到 `2`，
-`let m: i32 = -3.75;` 得到 `-3`），与显式 `to_i*` 转换语义一致；赋值、字段赋值、
-数组元素赋值、指针解引用赋值与 `return` 均适用。
+Float-to-integer conversions **truncate toward zero**. Float literals infer `f64` when using an exponent or >7 fractional digits, otherwise `f32`. Float comparisons and logical ops return `i32` (`1`/`0`) following IEEE 754 NaN semantics (`==` is `0`, `!=` is `1`, `< <= > >=` are `0` for NaN).
 
-浮点字面量按文本形式推断宽度：带指数或小数位超过 7 位时为 `f64`，否则取可精确表示的最窄宽度（优先 `f32`）；推断宽度与使用位置的目标宽度不同时按上述规则隐式转换。无 `to_f32` / `to_f64` 显式转换函数，浮点宽度切换只能经过上述隐式转换位置。
+Known limit: `u64` values above 2⁶³ convert to float as signed without unsigned runtime correction.
 
-浮点比较（`==` `!=` `<` `<=` `>` `>=`）与逻辑运算（`&&` `||`）的结果是 `i32` 的 `1` / `0`，不是浮点。
-浮点比较遵循 IEEE 754 的 NaN 语义：NaN 与任何值（包括自身）比较时 `==` 为 `0`、
-`!=` 为 `1`、四个序比较（`<` `<=` `>` `>=`）均为 `0`。
+### 1.5 Pointers, Arrays, and Aggregate Types
 
-已知限制：`u64` 值超过 2⁶³ 时转换为浮点按有符号解释，不执行 C 的无符号运行时修正。
-
-### 1.5 指针、数组与复合类型
-
-**指针**
+**Pointers**
 
 ```matum
 let value: i32 = 42;
-let p: pointer(i32) = address(value);   // 取地址
-let x: i32 = dereference(p);            // 解引用
+let p: pointer(i32) = address(value);   // take address
+let x: i32 = dereference(p);            // dereference
 ```
 
-- 语法为 `pointer(T)`；空指针写作 `null`，可与指针比较。
-- 指针支持 `p + i` / `p - i` 形式的偏移；对 `pointer(struct)` 的 `.field` 与 `.method()` 自动解引用。
-- 指针不带长度，也不保证有效、非空或对齐；生命周期由调用方保证。
-- 指针类型之间用 `cast(T, value)` 显式转换。
+- Syntax `pointer(T)`; null pointer is `null`.
+- Supports `p + i` / `p - i` scaled pointer arithmetic; auto-deref for `.field` and `.method()` on `pointer(struct)` / `pointer(class)`.
+- Pointers carry no length, validity, non-null, or alignment guarantee.
 
-**引用与只读指针（ADR-0033）**
+**References and Read-Only Pointers (ADR-0033)**
 
 ```matum
 let x: i32 = 10;
-let r: ref(i32) = borrow(x);          // 只读引用，不可写透
-let m: mut ref(i32) = borrow_mut(x);  // 可变引用，可写透
-let pc: pointer(immut i32) = address(x);  // 只读原始指针，不可写透
-dereference(m) = 20;                  // mut ref 可写透
-// dereference(r) = 20;               // 报错：cannot write through read-only reference
-// dereference(pc) = 20;              // 报错：cannot write through read-only pointer
+let r: ref(i32) = borrow(x);               // read-only ref, cannot write through
+let m: mut ref(i32) = borrow_mut(x);       // mutable ref, can write through
+let pc: pointer(immut i32) = address(x);   // read-only raw pointer, cannot write through
+dereference(m) = 20;                       // OK
+// dereference(r) = 20;                    // error: cannot write through read-only reference
+// dereference(pc) = 20;                   // error: cannot write through read-only pointer
 ```
 
-- `ref(T)`（只读引用）与 `mut ref(T)`（可变引用）与 `pointer(T)` 并存；只读原始指针写作 `pointer(immut T)`（可空、可算术、不可写透），与可变原始指针 `pointer(T)` 并列，构成四类：`ref(T)` / `mut ref(T)` / `pointer(T)` / `pointer(immut T)`。
-- 引用运行时表示与指针相同（8 字节地址），复用指针降级链路，后端零改动。
-- 写透禁止是纯类型检查（等价 C `const T*`），在 irgen 一次性完成，无需借用检查器。
-- `const` 是正交的「不可重赋值」限定符：`const i32`、`const pointer(T)`（不可重绑定）、`const pointer(immut T)`（不可重绑定 + 只读 pointee）均允许；`const` 关「绑定」、`immut` 关「pointee」。
-- cast 纪律：`pointer(T)` → `pointer(immut T)` 隐式宽化；反向需显式 `cast(pointer(T), p)`。
-- 暂不强制 `mut ref(T)` 独占性（留给后续借用检查器）。引用创建经 `borrow(x)`/`borrow_mut(x)`（安全操作，要求左值，`borrow_mut` 要求非 `const` 绑定）；解引用显式 `dereference(r)`，作用于 `ref(T)`/`mut ref(T)` 为安全操作、作用于 `pointer(...)` 仍须 `unsafe`；重绑定默认可重赋值、`const` 禁止（ADR-0033 决策 8/9/10）。
+- Four categories: `ref(T)` / `mut ref(T)` / `pointer(T)` / `pointer(immut T)`.
+- Runtime representation matches raw pointers (8-byte address); write-through prohibition is a static type check in lowering.
+- `const` is orthogonal (binding immutability) to `immut` (pointee immutability).
+- Cast discipline: `pointer(T)` → `pointer(immut T)` widens implicitly; reverse requires explicit `cast(pointer(T), p)`.
+- Created via safe `borrow(x)` / `borrow_mut(x)` on lvalues (`borrow_mut` requires non-`const`); `dereference(r)` is safe on refs and `unsafe` on raw pointers.
 
-**数组**
+**Arrays**
 
 ```matum
 let arr: i32 [5];
 let raw: i8 [4];
 ```
 
-- 固定长度连续存储，下标从 0 开始；元素数量必须是编译期整数字面量。
-- 形参可用 `T[]` 形式接收数组（如标准库的 `data: byte[]`），调用方同时传入长度。
+- Fixed-length contiguous storage, 0-based indexing, compile-time integer literal length. Parameters use `T[]` paired with an explicit length.
 
-**struct / class / enum**
+**`struct` / `class` / `enum`**
 
 ```matum
 struct Point {
@@ -207,187 +182,76 @@ enum Color {
 }
 ```
 
-- `struct`：值类型，只有字段，不能有方法、不能继承；已支持按值传参与按值返回（sret 隐藏指针）。
-- `class`：值类型，可有方法、`init` 和单继承；`new ClassName(...)` 在堆上创建 `pointer(ClassName)`，`delete` 释放。类没有析构函数。
-- `enum`：变体按 4 字节有符号整数表示，可显式赋值，未赋值时取前一个变体值 +1；通过 `Color.RED` 访问；不支持尾随逗号。
-- 带负载 enum（ADR-0037）与 `match` 模式匹配（ADR-0038）：`enum Option(T) { Some(T), None }` 判别位位于偏移 0，负载按布局存放；`match x { Some(v) => v, None => 0 }` 按变体分支并绑定标量负载，`_` 通配必须最后，无 `_` 时必须穷尽全部变体（S2 限定 scrutinee 为枚举变量、绑定与臂结果为标量，不支持闭包/高阶/动态分派）。
+- `struct`: value type, fields only, no methods/inheritance; pass-by-value and return-by-value (`sret`) supported.
+- `class`: value type with methods, `init`, and single inheritance; `new ClassName(...)` allocates `pointer(ClassName)` on the heap, freed by `delete`. No destructors.
+- `enum`: tagless variants are 4-byte signed ints accessed via `Color.RED`; payload enums (ADR-0037) store an `i32` tag at offset 0 followed by the payload union, destructured exhaustively with `match` (ADR-0038).
 
-### 1.6 字符串与容器
+### 1.6 Strings and Containers
 
-- `String` / `string` 是编译器内置类型，字符串字面量直接产生该类型。
-- 预置库（prelude）提供以下标准库类型，均无需显式 `import`：
+- `String` / `string` is built-in.
+- Prelude types (no explicit `import` needed):
 
-| 类型 | 形态 | 位置 | 语义 |
+| Type | Kind | Location | Semantics |
 |---|---|---|---|
-| `Slice` | struct | `src/lib/memory.mtm` | 非拥有字节视图 `{ data: pointer(byte); length: usize; }` |
-| `Str` | struct | `src/lib/memory.mtm` | 非拥有 UTF-8 文本视图 `{ ptr: pointer(byte); length: usize; }` |
-| `CStr` | struct | `src/lib/memory.mtm` | 非拥有 NUL 结尾字节串 `{ ptr: pointer(byte); }` |
-| `ByteBuffer` | class | `src/lib/buffer.mtm` | 拥有型可增长字节缓冲区 |
-| `StrBuf` | class | `src/lib/buffer.mtm` | 拥有型可增长 UTF-8 文本；append 前校验 UTF-8 |
-| `Vec` | class | `src/lib/buffer.mtm` | `usize` 元素数组（泛型缺位前的过渡方案） |
+| `Slice` | struct | `src/lib/memory.mtm` | Non-owning byte view `{ data: pointer(byte); length: usize; }` |
+| `Str` | struct | `src/lib/memory.mtm` | Non-owning UTF-8 view `{ ptr: pointer(byte); length: usize; }` |
+| `CStr` | struct | `src/lib/memory.mtm` | Non-owning NUL-terminated byte string `{ ptr: pointer(byte); }` |
+| `ByteBuffer` | class | `src/lib/buffer.mtm` | Owning growable byte buffer |
+| `StrBuf` | class | `src/lib/buffer.mtm` | Owning growable UTF-8 buffer (validates UTF-8 on append) |
+| `Vec` | class | `src/lib/buffer.mtm` | Dynamic `usize` array (pre-generics bridge) |
 
-- `Slice` / `Str` / `CStr` 不拥有内存，不得长于其后备存储（无语言级生命周期检查）。
-- 拥有型容器必须显式 `init` / `deinit` 配对；禁止按值拷贝（会共享堆块导致双重释放），需要副本时用 `clone()`。
-- `Memory` 原语（`alloc` / `dealloc` / `realloc`、`memory_copy` 等）与错误码见 [memory.md](memory.md)。
+- Owned containers pair `init`/`deinit` and must not be copied by value (use `clone()`).
+- Memory primitives (`alloc`/`dealloc`/`realloc`, `memory_copy`, etc.) live in [memory.md](memory.md).
 
-### 1.7 当前约束与未实现项
+### 1.7 Current Constraints and Unimplemented Items
 
-- 未实现 `i128` / `u128`；`f128` 暂缓。
-- 没有 `union`、函数指针、函数类型、泛型、`unsafe`。
-- 没有 `true` / `false` 字面量，布尔值以 `1` / `0` 表达。
-- 没有整数到浮点的显式转换函数；浮点到整数可经 `to_i8`~`to_i64`、`to_u8`~`to_u64` 等转换。
-- `char` 是 1 字节整数，不是 Unicode 标量值；文本编码语义由字符串与文本接口负责。
-- 数组下标不做运行期边界检查（由库与调用方约定）。
-- 无 GC；堆内存由 `new` / `delete` 手动管理。
+- Historical baseline items tracked here (many now landed — see `low-level-design.md` §4 and `requirements.md` for live status): `f128` remains deferred; no `true`/`false` literals; no explicit int-to-float `to_f32`/`to_f64`; legacy `char` is a 1-byte integer (use `rune` per ADR-0065 for Unicode scalar values); no runtime array bounds checks; no GC.
 
 ---
 
-## 2. 目标设计
+## 2. Target Design
 
-以下为长期目标。标记为暂缓或计划中的功能不要求初始编译器实现。
+### 2.1 Design Principles
 
-### 2.1 设计原则
+1. **Explicit widths**: integer types specify bit width explicitly.
+2. **Predictable layout**: size, alignment, array, and struct layouts follow explicit rules.
+3. **No implicit lossy numeric conversions**.
+4. **Clear ownership**: pointers, slices, arrays, and dynamic containers carry distinct semantics.
+5. **Zero-cost abstractions**: basic types never force heap allocation or runtime overhead.
+6. **C interoperability**: target C ABI types and calling conventions.
+7. **Safe vs. unsafe separation**: normal code stays safe; raw memory ops live inside explicit `unsafe`.
 
-1. **显式宽度：** 整数类型明确指定位宽，避免不同平台上的隐式差异。
-2. **可预测布局：** 类型大小、对齐、数组布局和结构体布局具有明确规则。
-3. **无隐式数值转换：** 不允许可能丢失信息的隐式类型转换。
-4. **控制权明确：** 指针、切片、数组和动态容器具有不同的语义。
-5. **零成本抽象：** 不因使用基础类型而强制引入堆分配或运行时开销。
-6. **C 互操作：** 提供与目标平台 C ABI 交互的类型和调用约定。
-7. **安全与不安全操作分离：** 普通代码可以进行边界检查；底层代码可在显式 `unsafe` 上下文中执行受控的原始内存操作。
+### 2.2–2.9 Target Type System Summary
 
-### 2.2 基本标量类型
+- **Scalars**: `bool` (true/false planned), fixed-width `i8`–`i64` / `u8`–`u64` (implemented), `i128`/`u128` (implemented via ADR-0050), `usize`/`isize` (target-sized), `f32`/`f64` (implemented), `f128` (deferred).
+- **Memory & aggregates**: `pointer(T)` / `pointer(immut T)` / `ref(T)` / `mut ref(T)` (ADR-0033), fixed arrays `T [N]`, views `Slice`/`Str`/`CStr`, `struct` with layout attributes, `enum` (tagless and payload), `union` (ADR-0068).
+- **Function types**: restricted non-capturing `function(T1,...): R` and `extern "<abi>"` (ADR-0026 / ADR-0053).
+- **Conversions**: distinguish lossless, lossy explicit (`to_*`), checked, and bit reinterpretation (`unsafe`).
+- **Stdlib vs. primitives**: `Vec`/`ByteBuffer`/`StrBuf`/`Slice`/`Str`/`CStr` build atop native primitives and explicit allocators.
+- **Bootstrap stages**: `C₀` (C11 host), `C₁` (L1 bootstrap), `C₂` (L2 self-hosting fixed point), followed by stdlib expansion.
+- **Cross-platform ABI**: separate language semantics, target ABI, and target instruction lowering.
 
-**布尔**：`bool` 只有 `true` 和 `false`；不自动转换为整数；内存布局由语言 ABI 规范明确规定，不应默认假设与 C 的 `_Bool` 在所有 ABI 中完全一致。目标设计将补充布尔字面量。
+### 2.10 Definite Initialization and `errdefer` (ADR-0058 / `TC-0260`)
 
-**整数**：固定宽度有符号 / 无符号整数，以及指针大小的 `usize` / `isize`。
+Both frontends run a forward CFG definite-initialization pass (`check_definite_init`, `Uninit`/`Init`) at function entry:
 
-| 类型组 | 位宽 | 状态 |
-|---|---|---|
-| `i8` / `i16` / `i32` / `i64` | 8 / 16 / 32 / 64 | 已实现 |
-| `i128` | 128 | 计划中 |
-| `u8` / `u16` / `u32` / `u64` | 8 / 16 / 32 / 64 | 已实现 |
-| `u128` | 128 | 计划中 |
-| `usize` / `isize` | 目标平台指针宽度 | 已实现（x86-64 为 64 位） |
+- Scalar locals (including `String`, pointers, refs, function pointers, enums) must be assigned before read or borrow (`use of uninitialized local variable '<name>'`). `if/else` and `match` take branch intersections; `while` loops conservatively avoid promoting outer scalar state.
+- `errdefer` is allowed only in `Result`-returning functions, shares the LIFO stack with `defer`, skips at zero cost on `Ok`, and executes LIFO on `?` `Err` early return, explicit `return Err(...)`, and dynamic `Result` returning `Err`.
 
-`usize` 的位宽由**编译目标**决定，而不是由运行编译器的宿主平台决定。整数溢出、移位、除零与有符号除法行为必须写入语言规范；当前实现采用按结果宽度回绕，目标设计需要决定是否提供 checked / saturating 运算接口。
+### 2.11 `linear` Linear Resources and 3-State Consumption (ADR-0059 / `TC-0261`)
 
-**浮点**：`f32`（IEEE 754 binary32）与 `f64`（binary64）已实现；`f128` 暂缓，将来引入时需明确其数值格式（建议 binary128，但不能仅凭名称假定）。
+Both frontends support `linear` on `struct`, `enum`, and parameterized `type Name[T] = struct`, extending `check_definite_init` to 3 states (`Uninit` / `Init` / `Consumed`) with zero runtime drop flags:
 
-**字节与字符**：`u8` 表示 8 位无符号整数；`byte` 是其别名。目标设计建议提供真正的 `char`（Unicode 标量值），与当前 1 字节 `char` 兼容别名不同。
-
-### 2.3 内存与复合类型
-
-**指针**：目标设计需要明确区分只读 / 可写、是否允许算术、空指针表示与有效性规则。当前语法 `pointer(T)` 已落地，只读/可写细分已由 ADR-0033 落地为 `pointer(immut T)`（只读原始指针，对应 `*const T`）与 `ref(T)` / `mut ref(T)`（引用，对应 `&T` / `&mut T`）；`pointer(T)` 仍为可变原始指针（对应 `*mut T`）。
-
-**固定长度数组**：当前语法为 `T [N]`。目标设计需明确布局、对齐，以及 `size(T [N]) = N × size(T)` 在乘法不可表示时判定类型无效。
-
-**切片**：目标设计中的 `[]T` / `[]const T` / `[]mut T`（起始指针 + 元素数量）尚不存在；当前以 `Slice` / `Str` 覆盖字节与文本场景，且无泛型。
-
-**结构体**：当前 `struct` 为值类型、无方法、无继承。目标设计建议提供默认布局与显式 C ABI 布局两种模式，并允许通过属性精确控制字段偏移、对齐与填充。
-
-**枚举与联合体**：`enum` 已实现（4 字节有符号整数表示，`to_number` / `to_int` 转整数）；`union` 未实现。目标设计需明确枚举底层表示、有效取值与 C 枚举互操作；联合体需要明确“读取未激活字段”的规则。
-
-### 2.4 函数类型
-
-目标设计建议支持函数类型与函数指针，例如：
-
-```text
-type CompareFn = function(pointer(u8), pointer(u8)): i32;   // 目标语法
-type CCallback = extern "C" function(i32): void;            // 目标语法
-```
-
-这可用于系统调用封装、设备驱动回调、C 库互操作和动态链接接口。当前语言没有函数指针，方法为静态解析，因此无法表达运行期多态分配器（见 [memory.md](memory.md) §5.6）。
-
-### 2.5 类型转换规则
-
-目标设计要求区分四类转换：
-
-- **无损转换**：可以在满足类型规则时安全进行。
-- **可能丢失信息的转换**：必须显式进行（当前 `to_i8` / `to_u8` 等即属此类）。
-- **检查型转换**：失败时返回错误或可选值。
-- **位级重解释**：仅在布局和大小满足要求时允许，必要时要求 `unsafe`。
-
-当前实现只提供整数（含枚举）之间的 `to_*` 转换与指针之间的 `cast`；不应把整数转换、指针转换和位级重解释全部塞进一个语义模糊的操作符。
-
-### 2.6 标准库类型与原生类型的边界
-
-以下类型由标准库提供，而非全部内建：
-
-| 类型 | 状态 | 语义 |
-|---|---|---|
-| `Buffer<T>` / `Vec` | `Vec` 已实现（`usize` 元素过渡版） | 拥有内存的动态数组 |
-| `ByteBuffer` | 已实现 | 字节缓冲区 |
-| `WordBuffer` | 未实现 | 机器字或指定宽度整数的缓冲区 |
-| `String` | 内建类型 | 拥有内存的文本字符串 |
-| `Str` | 已实现 | 借用的文本视图 |
-| `Slice` | 已实现 | 借用的任意字节序列视图 |
-| `CStr` | 已实现 | 以 NUL 终止的字符串视图 |
-
-这些类型建立在原生数组、指针、结构体和分配器接口之上。
-
-### 2.7 应由语言规范明确规定的事项
-
-正式发布语言规范之前，至少需要定义：
-
-1. 每个基础类型的位宽、对齐和合法取值。
-2. 整数溢出、移位、除零及有符号除法行为。
-3. 指针的空值、对齐、别名与算术规则。
-4. 数组、切片和结构体的布局规则。
-5. 枚举与联合体的表示和有效性规则。
-6. 隐式转换、显式转换和位级重解释规则。
-7. 未初始化内存的读取规则。
-8. `unsafe` 操作的范围和约束。
-9. C ABI、调用约定及目标平台相关类型。
-10. 编译期常量、类型大小和对齐查询的语义。
-
-### 2.8 自举与实现计划
-
-**阶段一：初始编译器 `C₀`** —— 已基本完成：`bool`、`i8`~`i64`、`u8`~`u64`、`f32` / `f64`、`byte`、`usize` / `isize`、`pointer(T)`、数组、`struct` / `class` / `enum`，以及基础表达式、类型检查、函数调用、控制流和目标代码生成。
-
-**阶段二：使用新语言实现编译器 `C₁`** —— 完善整数类型检查和转换规则；确保 `usize` / `isize` 按目标平台确定宽度；为常量折叠和类型推断建立一致规则；在需要时加入 `i128` / `u128`；通过测试验证整数边界、溢出和转换行为。
-
-**阶段三：自举编译器 `C₂`** —— 使用 `C₁` 编译编译器自身；验证 `C₂` 能否继续编译相同源码；验证不同编译器版本对类型语义的实现是否一致；测试各目标平台的整数运算、ABI 和代码生成；评估是否需要 `f128`。
-
-**阶段四：扩展标准库** —— 字符串与文本处理、字节切片和动态缓冲区、文件 I/O、路径处理、数值格式化与解析、高精度数值计算（如有明确需求）。
-
-### 2.9 跨平台与 ABI 规则
-
-本语言计划支持 Windows、Linux 和 macOS。类型系统必须区分：
-
-1. **语言规定的类型语义**：例如 `i32` 始终是 32 位有符号整数。
-2. **目标平台的 ABI**：规定函数参数、返回值、结构体布局、对齐及调用约定。
-3. **目标平台的实际执行能力**：决定运算使用原生指令，还是由编译器生成多条指令或调用运行时函数。
-
-语言类型的语义不能仅由宿主 C 编译器的默认类型规则决定。`i128` / `u128` 即使没有原生指令，也可通过软件序列实现，但必须规定参数传递、返回值和结构体布局等 ABI 行为。`usize`、`isize` 和指针类型必须依据目标平台处理，不能沿用宿主平台宽度。
-
-### 2.10 确定性初始化与 `errdefer` 约束（ADR-0058 / TC-0260）
-
-自 `ADR-0058` 起，双前端在函数入口执行两态前向控制流确定性初始化检查（`check_definite_init`，`Uninit` / `Init`）：
-
-- 标量局部变量（含 `String`、指针、引用、函数指针、枚举）必须先赋值后读取或借用（`borrow`/`borrow_mut`），否则报 `use of uninitialized local variable '<name>'`；`if/else` 与 `match` 汇合取可达分支交集，`while` 循环保守不提升外部标量状态。
-- M1 过渡兼容边界（待 M4 `MaybeUninit(T)` 落地后收紧）：对 `Uninit` 变量取 `address(x)` 或局部数组作实参退化指针视作可能经出参初始化；聚合局部变量（`struct`/`class`/固定数组）允许经字段赋值、下标赋值、`b.init()` 方法调用或 `dereference(arr + off) = v` 转为 `Init`，但在任何写入前整体按值读取仍报错。
-- `errdefer` 仅限返回 `Result` 形状的函数，与 `defer` 共享同一条 LIFO 注册栈，在 `Ok` / 正常退出路径零指令跳过，在 `?` `Err` 早退、显式 `return Err(...)` 及动态 `Result` 变量返回 `Err` 分支时按 LIFO 执行。
-
-### 2.11 `linear` 线性资源与三态消费约束（ADR-0059 / TC-0261）
-
-自 `ADR-0059` 起，双前端支持 `linear` 关键字修饰 `struct` / `enum` / 参数化 `type Name[T] = struct`，在 M1 `check_definite_init` 基础上扩展为三态前向数据流检查（`Uninit` / `Init` / `Consumed`），零运行期 Drop Flag、无隐式析构调用：
-
-- **传染性与禁令**：包含线性字段的 `struct` 或包含线性负载的 `enum` 必须显式标 `linear`；固定数组自动继承线性性；禁隐式 Copy、禁直接声明线性全局变量。
-- **消费与汇合规则**：按值传参/赋值移交/返回/`linear_into_raw` 将状态推进为 `Consumed`；禁止 use-after-move、覆盖未消费变量、作用域退出未消费、分支汇合消费状态不一致及循环内消费外层线性变量。
-- **`defer`/`errdefer` 与跨边界原语**：`defer` 覆盖正常与错误双路径消费终点，`errdefer` 仅覆盖错误早退路径（不阻止 `return Ok(res);`），注册后禁重复消费；`unsafe` 块内提供零指令原语 `linear_into_raw` 与 `linear_from_raw`。
+- **Contagion & bans**: structs with linear fields and enums with linear payloads must be declared `linear`; fixed arrays inherit linearity; implicit copy and linear globals are forbidden.
+- **Consumption & joins**: passing by value, move assignment, `return`, and `linear_into_raw` advance state to `Consumed`. Forbids use-after-move, overwriting unconsumed values, scope-exit leaks, inconsistent branch states, and consuming outer linear vars inside loops.
+- **`defer`/`errdefer` & raw primitives**: `defer` covers both normal and error consumption endpoints; `errdefer` covers only error early returns. `unsafe` provides zero-instruction `linear_into_raw` and `linear_from_raw`.
 
 ---
 
-## 3. 最终建议
+## 3. Final Recommendations
 
-- 固定宽度整数的位宽和取值范围由语言规范明确规定。
-- 优先实现并保持 `i8` 至 `i64`、`u8` 至 `u64`、`f32` 和 `f64` 的语义稳定。
-- 规划 `i128` 和 `u128`，允许在初始编译器稳定后再实现。
-- 暂缓 `f128`，除非有明确的高精度计算需求。
-- 将 `usize` 和 `isize` 的宽度绑定到编译目标，而不是宿主平台。
-- 明确区分文本字符串、字节序列、动态缓冲区和文件路径。
-- 不依赖宿主 C 编译器的偶然行为定义本语言的数值语义。
-- 在自举过程中优先保证类型语义的一致性，再逐步扩展类型体系和标准库功能。
-
-最终目标是建立一套语义明确、跨平台稳定、能够逐步自举，并且适合长期维护的原生数据类型体系。
+- Fix integer widths and ranges explicitly in the spec; keep `i8`–`i64`, `u8`–`u64`, `f32`, and `f64` stable.
+- Tie `usize`/`isize` width strictly to the compilation target, never the host.
+- Keep text strings, byte sequences, dynamic buffers, and file paths distinct.
+- Never rely on accidental host C compiler behavior to define Matum numeric semantics.
+- Preserve dual-frontend semantic consistency throughout bootstrapping before expanding the type system and stdlib.

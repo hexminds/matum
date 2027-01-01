@@ -1,54 +1,54 @@
 ---
-title: Matum 高层设计
+title: Matum High-Level Design
 doc_id: HLD
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
-# 高层设计
+# High-Level Design
 
-本文件描述**分层、数据流、进程模型与可替换点**。单个模块内部的算法与数据结构见 `low-level-design.md` 与其指向的详细文档。
+This document describes **layering, data flow, the process model, and replacement points**. Algorithms and data structures inside individual modules are documented in `low-level-design.md` and the detailed documents it references.
 
-## 1. 系统上下文
+## 1. System Context
 
 ```
-┌──────────────┐    .mtm 源码    ┌────────────────┐    .asm/.s    ┌────────────────────┐
-│  使用者/脚本  │ ─────────────▶ │  matumc        │ ───────────▶ │ 平台汇编器与链接器 │
-│              │                │ （宿主前端）    │              │                    │
-└──────────────┘                └────────────────┘              └─────────┬──────────┘
-                                        ▲                             │
-                                        │ 源码（stdin）                ▼
-                                 ┌──────┴───────┐              ┌────────────┐
-                                 │  stage1/2    │              │  可执行文件 │
-                                 │（自举前端）  │              └────────────┘
-                                 └──────────────┘
+┌──────────────┐   .mtm source   ┌────────────────┐   .asm/.s    ┌──────────────────────────┐
+│  User/Script │ ──────────────▶ │  matumc        │ ───────────▶ │ Platform Assembler/Linker│
+│              │                 │ (Host Frontend)│              │                          │
+└──────────────┘                 └────────────────┘              └─────────────┬────────────┘
+                                         ▲                                     │
+                                         │ source (stdin)                      ▼
+                                  ┌──────┴────────┐                     ┌────────────┐
+                                  │  stage1/2     │                     │ Executable │
+                                  │(Bootstrap FE) │                     └────────────┘
+                                  └───────────────┘
 ```
 
-- **平台外部依赖**：Windows 使用 `ml64`/`link`；Linux x86_64 使用 `tatum`/`tatum-link`。Linux stage0 由 GCC/CMake 构建。
-- **Linux C11 ABI**：Linux x86-64 后端遵守 SysV AMD64；普通目标由 Tatum 汇编并链接，`x64-freestanding` 只生成 ELF64 relocatable object，不注入 Linux syscall 或运行时胶水。聚合值与返回值分类契约见 `low-level-design.md` §3；该支持不代表 macOS/Mach-O 已实现。
-- **无网络、无服务、无运行时守护进程**：一次调用完成一次编译。
-- **两种前端**：C 前端（`src/`，功能完整）与自举前端（`matumc.mtm`，能力子集），二者共享语言规范但不共享代码。
+- **External platform dependencies**: Windows uses `ml64`/`link`; Linux x86_64 uses `tatum`/`tatum-link`. Linux stage0 is built with GCC/CMake.
+- **Linux C11 ABI**: The Linux x86-64 backend follows SysV AMD64; regular targets are assembled and linked by Tatum, while `x64-freestanding` emits only an ELF64 relocatable object without injecting Linux syscalls or runtime glue. Aggregate argument and return classification contracts are specified in `low-level-design.md` §3; this support does not imply macOS/Mach-O is complete.
+- **No network, no server, no runtime daemon**: one invocation performs one compilation.
+- **Dual frontends**: the C frontend (`src/`, full-featured) and the bootstrap frontends (`matumc.mtm` / `compiler/`), which share the language specification but do not share code.
 
-## 2. 分层
+## 2. Layering
 
-| 层 | 目录 | 职责 | 禁止 |
+| Layer | Directory | Responsibility | Forbidden |
 | --- | --- | --- | --- |
-| 入口与编排 | `src/main.c`、`src/codegen.c` | 解析命令行、读源、拼接预置库、串联各阶段 | 出现类型推断或方言文本 |
-| 词法 | `src/lexer.c`、`src/tokens.c` | 源文本 → Token 序列（含 `asm` 块捕获） | 依赖 AST |
-| 语法 | `src/parser.c`、`src/ast.c` | Token → AST | 做类型检查 |
-| 模块 | `src/module.c` | `import` 递归加载、可见性校验、命名空间重命名、AST 合并 | 生成代码 |
-| 降级 | `src/ir/irgen.c` | AST → IR：符号收集、类型推断、重载/方法解析、字段偏移 | 出现寄存器、段名或方言 |
-| IR 数据 | `src/ir/ir.c`、`src/ir/ir.h` | 三地址码的构造、销毁与打印 | 依赖后端 |
-| 发射 | `src/backend/x64_ir.c` | IR → x86-64 汇编文本：栈槽分配、调用落位、指令选择 | 二次类型推断 |
-| 内联汇编 | `src/backend/inline_asm.c` | `asm { ... }` 文本 → 按 tatum 语法子集解析，按方言渲染（ADR-0013） | 出现方言以外的后端细节 |
-| 方言与 ABI | `src/backend/backend.h`、`backend_masm.c`、`backend_gas.c`、`x64_common.c` | 方言文本钩子与调用约定数据 | 依赖 `ir` 之外的前端结构 |
-| 平台 | `src/platform/**` | 汇编+链接、默认产物名、路径分隔符、预置库选择 | 依赖 AST 或 IR |
-| 输出缓冲 | `src/codebuf.c` | 汇编文本缓冲 | 业务逻辑 |
+| Entry & orchestration | `src/main.c`, `src/codegen.c` | Parse CLI, read source, concatenate prelude libraries, chain stages | Type inference or dialect text |
+| Lexing | `src/lexer.c`, `src/tokens.c` | Source text → Token stream (including `asm` block capture) | Depending on AST |
+| Parsing | `src/parser.c`, `src/ast.c` | Tokens → AST | Type checking |
+| Modules | `src/module.c` | Recursive `import` loading, visibility checks, namespace renaming, AST merging | Code generation |
+| Lowering | `src/ir/irgen.c` | AST → IR: symbol collection, type inference, overload/method resolution, field offsets | Register names, section names, or dialect text |
+| IR data | `src/ir/ir.c`, `src/ir/ir.h` | Creation, destruction, and printing of three-address code | Depending on backend |
+| Emission | `src/backend/x64_ir.c` | IR → x86-64 assembly text: stack slot allocation, call lowering, instruction selection | Secondary type inference |
+| Inline assembly | `src/backend/inline_asm.c` | `asm { ... }` text → parsed as a Tatum syntax subset, rendered per dialect (ADR-0013) | Backend details beyond dialect rendering |
+| Dialect & ABI | `src/backend/backend.h`, `backend_masm.c`, `backend_gas.c`, `x64_common.c` | Dialect text hooks and calling-convention data | Depending on frontend structures outside `ir` |
+| Platform | `src/platform/**` | Assemble+link, default output names, path separators, prelude library selection | Depending on AST or IR |
+| Output buffer | `src/codebuf.c` | Assembly text buffer | Business logic |
 
-依赖方向（I-01）：
+Dependency direction (I-01):
 
 ```
 main → module → parser → lexer → tokens
@@ -58,87 +58,87 @@ codegen → x64_ir → backend → codebuf
 main → platform
 ```
 
-任何反向箭头（例如 `ir/` 包含 `backend/`、`platform/` 包含 `parser.h`）都是违规。
+Any reverse arrow (e.g., `ir/` including `backend/`, or `platform/` including `parser.h`) is a violation.
 
-**目标态（ADR-0016 Accepted，未实现）**：正式目标是四层组织模型——Package（分发）/ Module（编译）/ Namespace（名称）/ Symbol（实体），四者职责正交。Package 解析将插在 `main → module` 之前（具体插入点另开 L2 ADR），Module 由一文件一模块扩为「一模块多源文件 + DAG」，Namespace 为独立逻辑层。上述改动**均未落地**，当前分层表与依赖方向描述的是现状（ADR-0005 模型）；按 P-04/I-07，未落地前不得在本文件或输出中把四层写成既有能力。落地切片见 `plan/roadmap.md` T-16。
+**Target state (ADR-0016 Accepted, in progress)**: The target organization is a four-layer orthogonal model — Package (distribution) / Module (compilation) / Namespace (naming) / Symbol (entity). Package resolution sits before `main → module` (exact insertion governed by L2 ADRs), Module expands from one-file-per-module to multi-file modules with DAG ordering, and Namespace forms a distinct logical layer. The layering table and dependency arrows above describe the baseline model (ADR-0005); per P-04/I-07, unimplemented layers must not be documented as existing capabilities. Implementation slices are tracked in `plan/roadmap.md` T-16.
 
-**OS 原语抽象层（ADR-0055，已接受，切片实施中）**：平台无关 OS 原语归口 `src/lib/sys.mtm`（`module std.sys`），按目标选择实现文件 `sys_win.mtm` / `sys_linux.mtm` / `sys_darwin.mtm`（沿用 `stdio` 的「平台无关模块 + 平台实现 + 平台层 `platform_*` 选择」模式，选择不进入 IR 与驱动公共路径）；平台实现内可用目标系统调用号、结构体布局、libSystem 符号与平台错误码，但以 Matum 枚举/结构体/统一错误枚举对外，不暴露 Win32 常量或 `HANDLE` 语义。文本统一 UTF-8，`sys_win` 是唯一出现 UTF-16LE 的模块（`*W` 接口 + 严格 `UTF-8 ↔ UTF-16LE` 边界转换）；POSIX 目标字节透传。后端 trailer 仅保留入口/内存/syscall 最小封装，旧 Win32 命名垫片在 S3 从 POSIX trailer 移除。**现状**：S1（上）已落地（TC-0211：`std.sys` 原语面 + 三平台实现 + `platform_sys_file()` 选择 + `tests/std_sys` 探针）；`src/lib/sys.mtm` 仍保留旧 `sys_*` Win32 面服务 `compiler/src/`，新原语面尚未成为唯一入口（P-04），S1 剩余域与 S2–S4 待后续切片。
+**OS primitive abstraction layer (ADR-0055, Accepted, implemented in slices)**: Platform-independent OS primitives live in `src/lib/sys.mtm` (`module std.sys`), with target-selected implementations `sys_win.mtm` / `sys_linux.mtm` / `sys_darwin.mtm` (following `stdio`'s pattern of platform-neutral module + platform implementation + `platform_*` selection, keeping selection out of IR and shared driver paths). Platform implementations may use target syscall numbers, struct layouts, libSystem symbols, and platform error codes, exposing Matum enums/structs and a unified error enum without leaking Win32 constants or `HANDLE` semantics. Text is uniformly UTF-8; `sys_win` is the only module that contains UTF-16LE (`*W` APIs + strict `UTF-8 ↔ UTF-16LE` boundary conversion); POSIX targets pass bytes through. Backend trailers retain only minimal entry/memory/syscall stubs; legacy Win32-named shims are scheduled for removal from POSIX trailers in S3. **Current status**: S1 (part 1) landed (`TC-0211`: `std.sys` primitive surface + three platform implementations + `platform_sys_file()` selection + `tests/std_sys` probes); `src/lib/sys.mtm` still retains legacy `sys_*` Win32 APIs for `compiler/src/`, so the new surface is not yet the sole entry point (P-04). Remaining S1 domains and S2–S4 are pending future slices.
 
-## 3. 双前端能力对照（必须与实现同步）
+## 3. Dual-Frontend Capability Matrix (Must Stay Synced with Implementation)
 
-C 前端与自举前端的差异是本项目最容易被文档掩盖的地方。下表是**唯一**的差异登记处，任一侧能力变化必须先改这张表。
+Divergence between the C frontend and the bootstrap frontends is the easiest place for docs to drift. This table is the **sole** registry of differences; any capability change on either side must update this table first.
 
-| 能力 | C 前端 `src/` | L1 自举前端 `matumc.mtm` | L2 自举编译器 `compiler/` |
+| Capability | C Frontend `src/` | L1 Bootstrap `matumc.mtm` | L2 Bootstrap `compiler/` |
 | --- | --- | --- | --- |
-| 语言 | C11 | Matum | Matum（12 模块） |
-| 输入 | 文件路径 | stdin / 单文件 | 文件路径 / `--manifest` 多模块 |
-| 输出 | `.asm` / `.exe`（调用平台层） | 汇编文本 | `.asm` / `.mtmi` / `.exe`（`tatum` + `tatum-link`） |
-| 命令行参数 | 完整（`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` 及包管理） | 不支持 | 完整支持 x64/8086 编译及包管理（`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--target=8086-rom`/`--tokens`/`--ast`/`--help`） |
-| 预置库注入 | 自动查找并拼接 | 用户手动包含 | 自动解析 `import` 及默认附加 `memory`/`buffer`（内置 `stdio`） |
-| 模块与四层模型（ADR-0016） | 支持（`[[module]]` + `namespace`/`use` + 只读/获取包管理） | 未支持 | 支持（与 C 前端在 x64 套件全对齐） |
-| 输出方言与目标 | Windows MASM、Linux x64 Tatum 原生语法、8086-rom | Windows MASM x64；Linux L1 使用 Tatum 原生语法（默认），保留 NASM 兼容模式 | Windows MASM x64；Linux x64 Tatum 原生语法（默认），保留 NASM 兼容模式；8086-rom（`nasm -f bin`） |
-| 整数与浮点 | `i64` 全域 + `f32`/`f64` 完整 | 补码截断 `i32` + 部分浮点 | 完整（`basics` 11/11、`datatypes` 35/35 全绿） |
-| 符号表容量 | 动态扩容 | 固定数组（`tok_*` 65536、`loc_*` 512 等） | 动态扩容（结构体字段注册临时表、`sr.fld_*` 与名字池按需倍增 `realloc`，无固定字段条目上限；FR-27 / BUG-065） |
-| 中间表示 | 独立三地址码 IR + Block-Argument SSA（`ir/`，`ADR-0029`；默认 `-O1`） | AST 直接降级 | AST 直接降级 + `asm_peephole.mtm` 局部优化（`ADR-0073` Accepted：现阶段延后轻量 TAC/SSA，待复审触发条件满足后再立项） |
-| 受限函数指针（ADR-0026） | 支持（`TYPE_FN` + 签名注册表 + `IRF_INDIRECT`） | **未实现** | 支持（`function(...): R`、`address(fn)`、字段回调、结构式签名诊断；8086-rom 显式拒绝） |
-| 单态化泛型（ADR-0028） | **未实现**（T-19 泛型切片待做） | **未实现** | **未实现**（T-19 泛型切片待做） |
-| 显式分配器契约（ADR-0034 / ADR-0035，v1 静态单态化） | **部分实现**（trait 声明、`A: Trait` 约束、签名族注册/校验与静态单态化分派；`Allocator` 完整签名族/容器迁移/Arena 待后续切片） | **未实现** | **部分实现**（与 C11 同步：trait 声明/约束/校验/静态分派；无独立 `--ir` 输出，静态分派由 `-S` 汇编与运行结果验证；动态擦除不在 v1，须先复审 ADR-0028） |
-| 诊断格式 | `<文件>:<行>[:<列>]: error: <原因>`（stderr） | `<文件>:<行>: error: <原因>`（stdout） | `<文件>:<行>[:<列>]: error: <原因>`（stderr） |
-| 结构体布局属性与默认布局（ADR-0049） | 已支持 `#[layout(auto/C/packed)]`、`#[packed]`、`#[align(N)]`（N ∈ {1,2,4,8,16}）、裸默认自然字段对齐（min size 8）与 x86-64 局部/全局/数组元素真实地址对齐（TC-0161） | 未支持 | 已支持 `#[layout(auto/C/packed)]`、`#[packed]`、`#[align(N)]`（N ∈ {1,2,4,8,16}）、裸默认自然字段对齐（min size 8）与 x86-64 局部/全局/数组元素真实地址对齐（TC-0161，与 C11 同契约） |
-| 外部数据符号 `extern let`（ADR-0047） | 支持（S1：原名链接、按需 `EXTERN`、幂等去重与冲突诊断、`unsafe` 访问边界；S2：`extern let immut` 只读与 `#[linker_symbol]` 纯地址符号；8086-rom 显式拒绝；TC-0162 / TC-0168） | 未支持 | 支持（S4 与 C11 同卡对齐 S1，S2 与 C11 同步；TC-0162 / TC-0168） |
-| 条件编译属性 `#[cfg]`（ADR-0056） | 支持（v1 顶层声明与 `import`/`use` 静态剔除、封闭谓词集合、未激活项在 `parse_*` 前 token 区间跳过；TC-0214） | 未支持 | 支持（v1 与 C11 同契约，目标快照由驱动注入；TC-0214） |
+| Language | C11 | Matum | Matum (12 modules) |
+| Input | File path | stdin / single file | File path / `--manifest` multi-module |
+| Output | `.asm` / `.exe` (via platform layer) | Assembly text | `.asm` / `.mtmi` / `.exe` (`tatum` + `tatum-link`) |
+| CLI options | Full (`-o`/`-c`/`-S`/`-L`/`--config`/`--tokens`/`--ast`/`--ir` and package management) | Not supported | Full x64/8086 compilation and package management (`--manifest`/`--check-specs`/`--lock`/`--checksum`/`--verify-lock`/`--fetch`/`--registry`/`--target=8086-rom`/`--tokens`/`--ast`/`--help`) |
+| Prelude injection | Auto-located and concatenated | Manually included by user | Auto-resolves `import` and attaches `memory`/`buffer` by default (built-in `stdio`) |
+| Modules & 4-layer model (ADR-0016) | Supported (`[[module]]` + `namespace`/`use` + read-only/fetch package management) | Not supported | Supported (aligned with C frontend on x64 suites) |
+| Output dialect & targets | Windows MASM, Linux x64 Tatum native syntax, 8086-rom | Windows MASM x64; Linux L1 uses Tatum native syntax (default) with NASM compatibility mode | Windows MASM x64; Linux x64 Tatum native syntax (default) with NASM compatibility mode; 8086-rom (`nasm -f bin`) |
+| Integers & floats | Full `i64` range + full `f32`/`f64` | Two's-complement truncated `i32` + partial float | Full (`basics` 11/11, `datatypes` 35/35 green) |
+| Symbol table capacity | Dynamically grown | Fixed arrays (`tok_*` 65536, `loc_*` 512, etc.) | Dynamically grown (struct field registration temp tables, `sr.fld_*`, and name pools double via `realloc` with no fixed field cap; FR-27 / BUG-065) |
+| Intermediate representation | Standalone three-address code IR + Block-Argument SSA (`ir/`, `ADR-0029`; default `-O1`) | Direct AST lowering | Direct AST lowering + `asm_peephole.mtm` local optimization (`ADR-0073` Accepted: lightweight TAC/SSA deferred until revisit triggers are met) |
+| Restricted function pointers (ADR-0026) | Supported (`TYPE_FN` + signature registry + `IRF_INDIRECT`) | **Not implemented** | Supported (`function(...): R`, `address(fn)`, callback fields, structured signature diagnostics; explicitly rejected on 8086-rom) |
+| Monomorphized generics (ADR-0028) | **Not implemented** (T-19 generic slices pending) | **Not implemented** | **Not implemented** (T-19 generic slices pending) |
+| Explicit allocator contract (ADR-0034 / ADR-0035, v1 static monomorphization) | **Partially implemented** (`trait` declarations, `A: Trait` bounds, signature-family registration/checking, and static monomorphized dispatch; full `Allocator` family/container migration/Arena pending later slices) | **Not implemented** | **Partially implemented** (synced with C11: trait declarations/bounds/checking/static dispatch; no standalone `--ir` output, verified via `-S` assembly and runtime output; dynamic erasure is out of scope for v1 until ADR-0028 is revisited) |
+| Diagnostic format | `<file>:<line>[:<col>]: error: <reason>` (stderr) | `<file>:<line>: error: <reason>` (stdout) | `<file>:<line>[:<col>]: error: <reason>` (stderr) |
+| Struct layout attributes & default layout (ADR-0049) | Supports `#[layout(auto/C/packed)]`, `#[packed]`, `#[align(N)]` (N ∈ {1,2,4,8,16}), bare default natural field alignment (min size 8), and true x86-64 address alignment for locals/globals/array elements (TC-0161) | Not supported | Supports `#[layout(auto/C/packed)]`, `#[packed]`, `#[align(N)]` (N ∈ {1,2,4,8,16}), bare default natural field alignment (min size 8), and true x86-64 address alignment for locals/globals/array elements (TC-0161, matches C11 contract) |
+| External data symbols `extern let` (ADR-0047) | Supported (S1: unmangled linkage, on-demand `EXTERN`, idempotent dedup & conflict diagnostics, `unsafe` access boundary; S2: `extern let immut` read-only and `#[linker_symbol]` address-only symbols; rejected on 8086-rom; TC-0162 / TC-0168) | Not supported | Supported (S4 aligned S1 with C11, S2 synced with C11; TC-0162 / TC-0168) |
+| Conditional compilation `#[cfg]` (ADR-0056) | Supported (v1 static elimination of top-level declarations and `import`/`use`, closed predicate set, token-range skipping before `parse_*`; TC-0214) | Not supported | Supported (v1 matches C11 contract; target snapshot injected by driver; TC-0214) |
 
-**规则**：新增语言特性时，若只在一侧实现，必须在本表登记"未实现"，并在 `plan/risks.md` 评估是否需要同步（RISK-01）。
+**Rule**: When adding a language feature implemented on only one side, it must be marked "Not implemented" in this table and evaluated in `plan/risks.md` for synchronization (RISK-01).
 
-## 4. 数据流与状态
+## 4. Data Flow and State
 
-一次编译的完整状态都在**单进程内存**中，无持久化：
+All state for a single compilation lives in **in-process memory** with no persistence:
 
-1. `main` 读取输入文件 → 源文本缓冲区；
-2. `lexer` 产出 Token 数组（含 `asm` 块原文）；
-3. `parser` 产出根 AST；
-4. `module` 递归解析 `import`，把依赖模块 AST 合并进根程序，并对非根模块的顶层符号重命名；
-5. `irgen` 遍历合并后的 AST，产出 `IrProgram`（函数、全局、字符串/浮点字面量池）；受限函数地址（ADR-0026）在此阶段降为带函数符号操作数的 `IR_LEA`，间接调用降为带 `IRF_INDIRECT` 的 `IR_CALL`；泛型（ADR-0028）在此阶段单态化展开——`type` 参数化别名与泛型函数按类型实参组合生成具体实例，实例符号追加 `__T<hash>`，发射阶段只见完全实例化的具体类型；泛型函数类型参数带 `A: TraitName` 约束时（ADR-0035），先在 trait 签名注册表校验具体类型提供签名匹配的实现（缺失或不匹配报 `compile_error`），再生成实例并把 trait 方法调用解析为具体实现的直接 `call`；
-6. `x64_ir` 为每个函数分配栈槽并发射汇编文本到 `CodeBuf`（`IR_ASM` 交给 `inline_asm` 渲染）；
-7. `codegen` 把四个段（`.code`/`.data`/`.data?`/`.const`）拼成完整汇编文本；
-8. `platform` 调用汇编器与链接器生成可执行文件（`-S` 时跳过）。
+1. `main` reads the input file → source text buffer;
+2. `lexer` produces the Token array (including raw `asm` block text);
+3. `parser` produces the root AST;
+4. `module` recursively resolves `import`, merges dependency module ASTs into the root program, and renames top-level symbols in non-root modules;
+5. `irgen` walks the merged AST and produces `IrProgram` (functions, globals, string/float literal pools); restricted function addresses (ADR-0026) lower here to `IR_LEA` with a function symbol operand, and indirect calls lower to `IR_CALL` with `IRF_INDIRECT`; generics (ADR-0028) are monomorphized here — parameterized `type` aliases and generic functions instantiate per concrete type-argument tuple with `__T<hash>` suffixes, so emission sees only concrete types; when a generic type parameter carries an `A: TraitName` bound (ADR-0035), the trait signature registry validates that the concrete type provides matching implementations (reporting `compile_error` if missing or mismatched) before instantiating and resolving trait method calls to direct `call` instructions;
+6. `x64_ir` allocates stack slots per function and emits assembly text into `CodeBuf` (`IR_ASM` delegates to `inline_asm`);
+7. `codegen` concatenates the four sections (`.code`/`.data`/`.data?`/`.const`) into the final assembly text;
+8. `platform` invokes the assembler and linker to produce the executable (skipped under `-S`).
 
-**唯一跨阶段契约**是 AST 与 `IrProgram`；其余状态（符号表、字面量池、标签计数器）都在阶段内部，不跨阶段复用。
+The **only cross-stage contracts** are the AST and `IrProgram`; all other state (symbol tables, literal pools, label counters) stays private to its stage and is not reused across stages.
 
-## 5. 进程与并发模型
+## 5. Process and Concurrency Model
 
-- **单进程、单线程、同步**：编译器没有线程、没有异步 IO、没有后台任务。
-- **子进程**：平台层派生汇编器与链接器：Windows `ml64`/`link`，Linux `tatum`/`tatum-link`；Linux 自举另由脚本调用 CMake/GCC。
-- **测试并发**：测试套件按"每个套件一个独立工作目录 `tests/_test_tmp/<suite>-<pid>/`"隔离，可并行运行（`tests/scripts/test_runner.py`）。
-- **确定性要求**：禁止引入依赖时间、随机数、目录遍历顺序、绝对路径的状态（I-05）。
+- **Single-process, single-threaded, synchronous**: the compiler has no threads, no async I/O, and no background tasks.
+- **Subprocesses**: the platform layer spawns the assembler and linker: Windows `ml64`/`link`, Linux `tatum`/`tatum-link`; Linux bootstrap additionally invokes CMake/GCC from scripts.
+- **Test concurrency**: test suites are isolated in per-suite working directories `tests/_test_tmp/<suite>-<pid>/` and may run in parallel (`tests/scripts/test_runner.py`).
+- **Determinism requirement**: state depending on wall-clock time, randomness, directory traversal order, or absolute paths is forbidden (I-05).
 
-## 6. 可替换点
+## 6. Replacement Points
 
-| 可替换点 | 当前实现 | 替换影响面 | 需要 |
+| Replacement Point | Current Implementation | Blast Radius | Requirement |
 | --- | --- | --- | --- |
-| 目标后端 | Windows MASM + Linux Tatum 原生语法 | 新增后端只加 `backend/` 文件 + 在 `backend_select()` 登记 | ADR（L2） |
-| 目标架构 | x86-64 | 需重写 `x64_ir.c` 的指令选择与 ABI 数据 | ADR（L3） |
-| IR 形态 | 三地址码 | 影响 `irgen` 与 `x64_ir` 两侧；可加优化遍而不改后端接口 | ADR（L2） |
-| 预置库注入方式 | 源码拼接 | 影响 `main.c` 与自举前端 | ADR（L2） |
-| OS 原语平台实现 | 旧 Win32 垫片（POSIX 目标由后端 trailer 发射同名符号） | 新增目标只需实现 `std.sys` 原语面与 `platform_sys_file()` 选择（ADR-0055） | ADR-0055（已 Accepted），S1（上）已落地（TC-0211），按切片 S1–S4 实施 |
-| 模块加载策略 | 合并 AST + 重命名 | 改为独立目标文件属 L3（涉及 ABI，ADR-0016 未解禁） | ADR（L3） |
-| 代码组织模型（目标态） | 文件级模块 + 库搜索路径 | ADR-0016 四层模型：Package 解析插入点、Namespace 名称解析、三层可见性，均会改前端与双前端契约 | ADR-0016（已 Accepted）+ 每层切片 ADR；T-16 |
-| 测试编排 | Python 3 套件（`tests/<suite>/test.py`） | 换 runner 需重写全部 `test.py` | ADR（L2） |
+| Target backend | Windows MASM + Linux Tatum native syntax | Add a file under `backend/` + register in `backend_select()` | ADR (L2) |
+| Target architecture | x86-64 | Rewrite instruction selection and ABI data in `x64_ir.c` | ADR (L3) |
+| IR form | Three-address code | Affects both `irgen` and `x64_ir`; optimization passes may be added without changing backend interface | ADR (L2) |
+| Prelude injection | Source concatenation | Affects `main.c` and bootstrap frontends | ADR (L2) |
+| OS primitive platform impl | Legacy Win32 shims (POSIX targets emit identically named symbols from backend trailer) | New targets only implement the `std.sys` primitive surface and `platform_sys_file()` selection (ADR-0055) | ADR-0055 (Accepted), S1 part 1 landed (`TC-0211`), proceeding by slices S1–S4 |
+| Module loading strategy | AST merge + renaming | Switching to separate object files is L3 (affects ABI; ADR-0016 does not unlock this yet) | ADR (L3) |
+| Code organization model (target) | File-level modules + library search path | ADR-0016 four-layer model: Package resolution insertion point, Namespace lookup, three-layer visibility | ADR-0016 (Accepted) + per-slice ADRs; T-16 |
+| Test orchestration | Python 3 suites (`tests/<suite>/test.py`) | Replacing the runner requires rewriting every `test.py` | ADR (L2) |
 
-## 7. 部署与产物
+## 7. Deployment and Artifacts
 
-- **产物形态**：单个 `matumc.exe`（Release 约 400KB Debug 量级），无安装器、无注册表项、无服务。
-- **安装方式**：把 `matumc.exe` 与 `src/lib/` 放在同一相对布局下即可；库搜索路径可用 `MATUM_LIB_PATH` 覆盖（`low-level-design.md` §7）。
-- **发布门禁**：`plan/roadmap.md` 的 Gate 通过；`python tools/test.py` 全绿；`python tools/bootstrap.py --mode l2` 固定点一致。
-- **回滚**：旧版可执行文件保留即可，无数据迁移；仓库层面用 `git revert`（`process/change-control.md` §6）。
+- **Artifact shape**: a single `matumc.exe` (roughly 400 KB in Debug/Release scale), with no installer, no registry entries, and no service.
+- **Installation**: place `matumc.exe` and `src/lib/` in the same relative layout; the library search path can be overridden with `MATUM_LIB_PATH` (`low-level-design.md` §7).
+- **Release gate**: `plan/roadmap.md` Gate passes; `python tools/test.py` is all green; `python tools/bootstrap.py --mode l2` produces matching fixed-point outputs.
+- **Rollback**: keep the previous executable (no data migration); at the repository level use `git revert` (`process/change-control.md` §6).
 
-## 8. 与详细设计的关系
+## 8. Relationship to Detailed Design
 
-本文件只给分层与契约边界；具体类型定义、指令集、算法伪代码、诊断格式见：
+This document provides only layering and contract boundaries. Concrete type definitions, instruction sets, algorithm pseudocode, and diagnostic formats live in:
 
-- `low-level-design.md`（契约索引）
-- `design/architecture.md`（结构与算法）
-- `design/design.md`（类型系统语义）
-- `design/keywords.md`（语言关键字与语法）
-- `design/memory.md`、`implementation/memory-implementation.md`（内存库）
-- `implementation/tac-ir-codegen.md`（IR 落地记录）
+- `low-level-design.md` (contract index)
+- `design/architecture.md` (structure and algorithms)
+- `design/design.md` (type-system semantics)
+- `design/keywords.md` (language keywords and syntax)
+- `design/memory.md`, `implementation/memory-implementation.md` (memory library)
+- `implementation/tac-ir-codegen.md` (IR implementation notes)
