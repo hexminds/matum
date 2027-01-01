@@ -2,7 +2,7 @@
 card_id: TC-0350
 title: Translate key controlled documents to English source of truth with zh-Hans mirrors
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2027-01-01
 related_fr: [NFR-08]
@@ -73,7 +73,8 @@ Translate Matum's active controlled documents (including active `docs/process/*.
 
 ## Acceptance Criteria
 
-- [ ] Batch 1 core English sources exist with matching `docs/zh-Hans/` mirrors (`doc_id` identical, `source_of_truth: false` on mirrors).
-- [ ] All IDs, code blocks, CLI commands, and relative links remain valid and unchanged in meaning.
-- [ ] Every modified controlled doc is bumped exactly `+0.1` per batch.
-- [ ] `python tools/verify.py --gates-only` exits `0` with all 7 gates passing.
+- [x] Batch 1 core English sources exist with matching `docs/zh-Hans/` mirrors (`doc_id` identical, `source_of_truth: false` on mirrors).
+- [x] Batch 2, Batch 3a, Batch 3b (`traceability.md`, `technology-selection.md`, `docs/plan/*.md`), and Batch 4 (`docs/process/*.md`) translated to English with matching `docs/zh-Hans/` mirrors.
+- [x] All IDs, code blocks, CLI commands, and relative links remain valid and unchanged in meaning.
+- [x] Every modified controlled doc is bumped exactly `+0.1` per batch.
+- [x] `python tools/verify.py --gates-only` exits `0` with all 7 gates passing.

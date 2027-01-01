@@ -1,37 +1,41 @@
 ---
-title: Matum 任务卡规则与模板
+title: Matum Task Card Rules and Template
 doc_id: TASK-CARD
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
 source_of_truth: false
 ---
 
-# 任务卡（Task Card）
+# Task Card Rules and Template
 
-任务卡是一次实现任务的**授权边界**。它不是待办清单，而是"允许改什么、依据什么、怎么算做完"的契约。
+A task card defines the **authorization boundary** for an implementation task: what may change, on what basis, and what "done" means.
 
-命名 `TC-<四位序号>-<slug>.md`，归档 `.ai/task-cards/`，永久保留。
-> **Language policy**: New task cards default to **English**. Historical Chinese task cards remain untouched.
+- Naming: `TC-<4-digit-id>-<slug>.md` under `.ai/task-cards/` (permanently retained).
+- **Language policy**: new task cards default to **English**; historical Chinese cards remain untouched.
 
-## 1. 规则
+## 1. Rules
 
-- 绿区（格式、注释、补测试）可免卡；**黄区及以上无卡、或无五要素设计方案不得写实现代码**。
-- **设计方案五要素（缺一项即视为没有方案）**：① 改动点与文件（一句话一个文件）、② 技术取向（数据结构/接口/复用层）、③ 兼容性与影响面、④ 至少一条被否决方案及理由、⑤ 验证方式与期望值来源。实现偏离方案时先更新方案并在卡末「偏离项」记录，不得事后按实现回填。
-- 一张卡只做一件事：一个模块或一类契约；跨模块拆卡。
-- "允许改动的文件"是白名单，越界改动必须回滚或在交接记录显式说明。
-- "验收标准"必须**原文引用** `requirements.md` 的对应条款，不得改写口径。
-- L2/L3 任务必须填 `Accepted` 的 ADR 编号，否则人工确认不得通过。
-- **TDD 证据是验收项**：卡内必须留"红阶段命令 + 失败数 / 绿阶段命令 + 通过数"。
-- 涉及受控文档时，卡内列出 `doc_version.py --bump` 的目标文件；一张卡只做一轮 `+0.1`，对应一次提交。
+- Green-zone edits (formatting, comments, adding tests) may skip cards; **Yellow zone and above require a card with the five-element design plan before writing implementation code**:
+  1. Changes & files (one line per file)
+  2. Technical approach (data structures / interfaces / reuse)
+  3. Compatibility & impact
+  4. At least one rejected alternative with rationale
+  5. Verification method & expected-value source
+- One card = one logical module or contract.
+- "Allowed Files" is a strict whitelist.
+- Quote FR acceptance criteria verbatim from `requirements.md`.
+- L2/L3 cards require an `Accepted` ADR.
+- Record real TDD red/green evidence (command + fail/pass counts).
+- Bump controlled docs once per card (`+0.1`) via `doc_version.py --bump`.
 
-## 2. 模板
+## 2. Template
 
 ```markdown
 ---
 card_id: TC-0001
-title: <一句话目标>
+title: <one-line goal>
 level: L0 | L1 | L2 | L3
 status: Draft | Confirmed | Done | Abandoned
 owner: funnyddq
@@ -41,65 +45,45 @@ related_adr: [ADR-NNNN]
 related_task: [T-xx]
 ---
 
-# TC-0001 <一句话目标>
+# TC-0001 <one-line goal>
 
-## 目标
-<不了解上下文的人也要能看懂。>
+## Goal
+<clear to a reader with no prior context>
 
-## 依据（原文引用）
-- FR-xx 验收标准：「<从需求文档逐字复制>」
-- 设计章节：<LLD §x / HLD §x / design/xxx.md §x>
-- ADR：<ADR-NNNN，L2/L3 必须为 Accepted>
+## Basis
+- FR-xx acceptance: "<verbatim from requirements.md>"
+- Design / ADR: <LLD §x, ADR-NNNN (Accepted for L2/L3)>
 
-## 变更级别与理由
-<按 ai-workflow.md §2 定级；判断依据写清楚。>
+## Design Plan (Five Elements)
+1. **Changes & files**: ...
+2. **Technical approach**: ...
+3. **Compatibility & impact**: ...
+4. **Rejected alternative**: ...
+5. **Verification & expected results**: ...
 
-## 加载的上下文
-- [ ] AGENTS.md
-- [ ] <按上下文加载矩阵列出的其他文档，逐项列出实际读过的>
-
-## 允许改动的文件（白名单）
+## Allowed Files (Whitelist)
 - <path>
 
-## 明确禁止
-- <例如：不得修改 IR 指令集；不得改调用约定；不得更新期望输出>
-- <通用禁止项引用 AGENTS.md 红区>
+## Prohibitions
+- <task-specific prohibitions + AGENTS.md Red Lines>
 
-## 设计方案（五要素，编码前必填）
-1. **改动点与文件**：<每个文件改什么，一句话一个文件>
-2. **技术取向**：<数据结构 / 接口 / 复用模块 / 所属层级>
-3. **兼容性与影响面**：<既有行为、ABI、CLI、生成物或 Golden 影响>
-4. **被否决方案与理由**：<至少一条备选及否决原因>
-5. **验证方式与期望值来源**：<用例名 + 期望值依据>
+## Acceptance Criteria
+- [ ] Red stage recorded (command + failures)
+- [ ] Green stage recorded (command + passes)
+- [ ] `python tools/verify.py` (`--bootstrap` / `--docs-only`) exited `0`
+- [ ] `python tools/gen_ai_index.py` refreshed
+- [ ] Controlled docs bumped `+0.1` once
+- [ ] Task-level DoD checked
 
-## 测试计划（先于实现填写）
-- 新增 / 修改的用例：<套件与用例名>
-- 红阶段命令与预期失败：<命令 + 失败表现>
-
-## 验收
-- [ ] 红阶段：先写用例并看到失败（记录命令 + 失败数）
-- [ ] 绿阶段：实现后 `python tools/test.py` 全绿（记录命令 + 通过数）
-- [ ] `python tools/verify.py`（改动 L2 时加 `--bootstrap`，纯文档加 `--docs-only`）通过
-- [ ] `python tools/gen_ai_index.py` 已更新索引
-- [ ] 受控文档已 `--bump` 且本卡只升一轮
-- [ ] DoD 任务级清单全部勾选
-
-## 需要同步的文档
-- [ ] <traceability.md 对应行状态>
-- [ ] <设计章节 / status / CHANGELOG>
-- [ ] <本轮 bump 的全部受控文档>
-
-## 实际改动 / 偏离项（完成后填写）
-<改动文件清单；红/绿证据；版本升级清单；与文档的任何不符；未解决问题；无则写「无」。>
+## Actual Changes / Deviations
+<list files, evidence, bumps, deviations, or "None">
 ```
 
-## 3. 与会话交接的关系
+## 3. Relationship to Other Records
 
-| 文档 | 记录 | 时点 |
+| Record | Captures | Timing |
 | --- | --- | --- |
-| 任务卡 | **授权**：允许改什么、依据什么 | 实现前 |
-| 交接记录 | **事实**：实际改了什么、有什么偏离 | 实现后 |
-| 提交信息 | **索引**：把代码关联到 FR / ADR / T | 提交时 |
-| ADR | **理由**：为什么这样设计 | 决策时 |
-
-四者不一致时，以交接记录的"偏离项"为审计起点。
+| Task card | Authorization | Before coding |
+| Session handoff | Facts & deviations | After coding |
+| Commit message | Traceable index | At commit |
+| ADR | Rationale | At decision |
