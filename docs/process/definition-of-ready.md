@@ -1,7 +1,7 @@
 ---
 title: Matum Definition of Ready (DoR)
 doc_id: DOR
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -24,7 +24,7 @@ source_of_truth: false
 
 | # | Check | Criterion | Evidence |
 | --- | --- | --- | --- |
-| 1 | Card confirmed & whitelist explicit | `status: Confirmed`; whitelist & prohibitions filled | `.ai/task-cards/` |
+| 1 | Card confirmed & whitelist explicit | `status: Confirmed`; whitelist & prohibitions filled | `tracking/task-cards/` |
 | 2 | FR criteria quoted verbatim | Copied from `requirements.md` | Card "Basis" |
 | 3 | Level & ADR need classified | L0–L3 stated; round up if unsure | `AGENTS.md` §6 |
 | 4 | ADR is `Accepted` | Required for L2/L3 | `ai-workflow.md` §3 |

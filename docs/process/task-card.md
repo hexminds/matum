@@ -1,7 +1,7 @@
 ---
 title: Matum Task Card Rules and Template
 doc_id: TASK-CARD
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -12,7 +12,7 @@ source_of_truth: false
 
 A task card defines the **authorization boundary** for an implementation task: what may change, on what basis, and what "done" means.
 
-- Naming: `TC-<4-digit-id>-<slug>.md` under `.ai/task-cards/` (permanently retained).
+- Naming: `TC-<4-digit-id>-<slug>.md` under `tracking/task-cards/` (permanently retained).
 - **Language policy**: new task cards default to **English**; historical Chinese cards remain untouched.
 
 ## 1. Rules

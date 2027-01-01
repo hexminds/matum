@@ -1,7 +1,7 @@
 ---
 title: Matum Build and Operations
 doc_id: OPERATIONS
-version: 0.35
+version: 0.36
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -69,7 +69,7 @@ Core principle: **explicit build–test pairing; never guess implicitly.**
 | `python tools/bootstrap.py` | Default `release` (`--debug` switches) | `matumc-stage{1,2,3}` have no Debug/Release split | Prints per-stage `[TIME] stage1/2/3`, verifies fixed point, emits `bootstrap/matumc[.exe]` |
 
 - **Timing summary**: `tools/verify.py` prints `=== 耗时汇总 ===` / timing summary (`build matumc`, `C11 test`, `L2 bootstrap (s1+s2+s3)`, `L2 test`, `TOTAL`).
-- **Raw reports stay gitignored**: `tests/test_reports/{results.json,report.html}` are never committed; milestone-level aggregates are recorded in the uncontrolled board `.ai/perf-baseline.md`.
+- **Raw reports stay gitignored**: `tests/test_reports/{results.json,report.html}` are never committed; milestone-level aggregates are recorded in the uncontrolled board `tracking/perf-baseline.md`.
 
 ## 3. First-Time Setup
 

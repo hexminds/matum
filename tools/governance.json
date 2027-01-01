@@ -5,6 +5,7 @@
     "skip_dirs": [
       "tests/",
       ".ai/",
+      "tracking/",
       ".git/",
       "build/",
       "bootstrap/",

@@ -12,7 +12,7 @@ source_of_truth: false
 
 任务卡是一次实现任务的**授权边界**。它不是待办清单，而是"允许改什么、依据什么、怎么算做完"的契约。
 
-命名 `TC-<四位序号>-<slug>.md`，归档 `.ai/task-cards/`，永久保留。
+命名 `TC-<四位序号>-<slug>.md`，归档 `tracking/task-cards/`，永久保留。
 > **Language policy**: New task cards default to **English**. Historical Chinese task cards remain untouched.
 
 ## 1. 规则

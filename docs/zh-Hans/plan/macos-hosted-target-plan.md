@@ -12,7 +12,7 @@ source_of_truth: false
 
 本文件把 2026-12-27 对 macOS 宿主实测失败的归因与「路线 A：macOS 成为一等 hosted 目标（Tatum Mach-O + Darwin 运行时）」落成可执行计划，供后续逐切片开卡（任务卡编号自 `TC-0183` 起顺延，前置决策为 `ADR-0054`）。
 
-> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁权威出处为 [plan/roadmap.md](./roadmap.md)，平台支持矩阵以 [operations.md](../../operations.md) 与 [charter.md](../../charter.md) 为准，实测数字以 [development-status.md](../../development-status.md) 为准，缺陷以 [.ai/bug-log.md](../../../.ai/bug-log.md) 为准。本文不写会过期的用例通过数。
+> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁权威出处为 [plan/roadmap.md](./roadmap.md)，平台支持矩阵以 [operations.md](../../operations.md) 与 [charter.md](../../charter.md) 为准，实测数字以 [development-status.md](../../development-status.md) 为准，缺陷以 [tracking/bug-log.md](../../../tracking/bug-log.md) 为准。本文不写会过期的用例通过数。
 >
 > 本文获批为路线 A 的执行计划；但「macOS 纳入正式支持平台」「新增 Darwin 后端目标/目标文件格式」属于 L2/L3 范围与公开契约变更，**必须先有 `Accepted` 状态的 `ADR-0054` 才能改实现代码**（`I-10`）。
 

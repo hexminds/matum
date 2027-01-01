@@ -1,7 +1,7 @@
 ---
 title: macOS First-Class Hosted Target Plan (Route A)
 doc_id: MACOS_HOSTED_PLAN
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -12,7 +12,7 @@ source_of_truth: false
 
 This plan turns the 2026-12-27 macOS host failure analysis into an executable plan for **Route A: macOS as a first-class hosted target (Tatum Mach-O + Darwin runtime)**, gated by `ADR-0054` and sliced as `MAC-01`–`MAC-14`.
 
-> Role: `source_of_truth: false` (derived execution plan). Authoritative phases & gates: [plan/roadmap.md](./roadmap.md); platform matrix: [operations.md](../operations.md) and [charter.md](../charter.md); measured numbers: [development-status.md](../development-status.md); defects: [.ai/bug-log.md](../../.ai/bug-log.md).
+> Role: `source_of_truth: false` (derived execution plan). Authoritative phases & gates: [plan/roadmap.md](./roadmap.md); platform matrix: [operations.md](../operations.md) and [charter.md](../charter.md); measured numbers: [development-status.md](../development-status.md); defects: [tracking/bug-log.md](../../tracking/bug-log.md).
 
 ---
 

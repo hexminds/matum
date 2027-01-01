@@ -28,7 +28,7 @@ source_of_truth: false
 - [ ] 追踪矩阵对应行状态更新（`Implemented` / `Verified`）
 - [ ] 受影响文档已按 `change-control.md` §5 顺序同步
 - [ ] 提交信息符合 `<type>(<scope>): <简述> [FR-xx / ADR-NNNN / T-xx]`
-- [ ] 开发中发现的缺陷已记入 `.ai/bug-log.md`（现象/根因/修复/验证/教训/ID）
+- [ ] 开发中发现的缺陷已记入 `tracking/bug-log.md`（现象/根因/修复/验证/教训/ID）
 - [ ] 会话交接记录已写（含偏离项、未决问题、测试证据）
 - [ ] 未引入 `technology-selection.md` §5 的暂不引入项
 - [ ] 未触碰 `AGENTS.md` 红区（不变量、Non-goals、门禁口径）

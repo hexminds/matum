@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 356 (Confirmed 18, Done 309, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 296 (latest: [SESSION-20270101-20](sessions/SESSION-20270101-20.md))
+- **Task cards**: 357 (Confirmed 18, Done 310, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 297 (latest: [SESSION-20270101-21](sessions/SESSION-20270101-21.md))
 - **ADRs**: 81
 - **Open bugs**: 1 (BUG-163)
 
@@ -14,33 +14,33 @@
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
-| [TC-0234](task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
-| [TC-0233](task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
-| [TC-0181](task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
-| [TC-0128](task-cards/TC-0128-result-s3-question-mark.md) | Confirmed | L3 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） |
-| [TC-0125](task-cards/TC-0125-allocator-trait-v1-slice3-alloc-layer.md) | Confirmed | L2 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） |
-| [TC-0122](task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
-| [TC-0121](task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
-| [TC-0120](task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
-| [TC-0119](task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
-| [TC-0118](task-cards/TC-0118-l2-int-plus-ptr-order.md) | Confirmed | L2 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） |
+| [TC-0234](../tracking/task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
+| [TC-0233](../tracking/task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
+| [TC-0181](../tracking/task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
+| [TC-0128](../tracking/task-cards/TC-0128-result-s3-question-mark.md) | Confirmed | L3 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） |
+| [TC-0125](../tracking/task-cards/TC-0125-allocator-trait-v1-slice3-alloc-layer.md) | Confirmed | L2 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） |
+| [TC-0122](../tracking/task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
+| [TC-0121](../tracking/task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
+| [TC-0120](../tracking/task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
+| [TC-0119](../tracking/task-cards/TC-0119-git-fixture-idempotent.md) | Confirmed | L1 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） |
+| [TC-0118](../tracking/task-cards/TC-0118-l2-int-plus-ptr-order.md) | Confirmed | L2 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） |
 
 ## Recent 5 Task Cards
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
-| [TC-0356](task-cards/TC-0356-bug167-l2-ext-tables-dynamic-growth.md) | Done | L2 | 2027-01-01T20:05:00+08:00 | Fix BUG-167: dynamic realloc growth for L2 ext_* symbol tables |
-| [TC-0355](task-cards/TC-0355-cm21-s2-cstr-literals.md) | Done | L2 | 2027-01-01T19:38:00+08:00 | CM-21 S2: Built-in cstr type and c"..." literals (dual frontend) |
-| [TC-0354](task-cards/TC-0354-unified-compiler-stage-naming.md) | Done | L2 | 2027-01-01T19:22:00+08:00 | Unify compiler stage naming to matumc-stage{0,1,2,3} and emit final bootstrap/matumc |
-| [TC-0353](task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Done | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
-| [TC-0352](task-cards/TC-0352-cm21-s1-contextual-literal-typing.md) | Done | L2 | 2027-01-01T18:40:00+08:00 | CM-21 S1: Contextual integer literal typing, range checks, and strict overload ambiguity rejection |
+| [TC-0357](../tracking/task-cards/TC-0357-move-tracking-records-out-of-ai.md) | Done | L2 | 2027-01-01 | Move project tracking records out of .ai/ and docs/ into tracking/ |
+| [TC-0356](../tracking/task-cards/TC-0356-bug167-l2-ext-tables-dynamic-growth.md) | Done | L2 | 2027-01-01T20:05:00+08:00 | Fix BUG-167: dynamic realloc growth for L2 ext_* symbol tables |
+| [TC-0355](../tracking/task-cards/TC-0355-cm21-s2-cstr-literals.md) | Done | L2 | 2027-01-01T19:38:00+08:00 | CM-21 S2: Built-in cstr type and c"..." literals (dual frontend) |
+| [TC-0354](../tracking/task-cards/TC-0354-unified-compiler-stage-naming.md) | Done | L2 | 2027-01-01T19:22:00+08:00 | Unify compiler stage naming to matumc-stage{0,1,2,3} and emit final bootstrap/matumc |
+| [TC-0353](../tracking/task-cards/TC-0353-retire-l1-and-rename-bootstrap.md) | Done | L2 | 2027-01-01T19:03:00+08:00 | Retire legacy L1 single-file bootstrap (matumc*.mtm) and rename L2 bootstrap artifacts to stage{1,2,3} |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-01 | [SESSION-20270101-21](sessions/SESSION-20270101-21.md) | Relocate task-cards, bug-log, perf-baseline, and development-log into tracking/ |
 | 2027-01-01 | [SESSION-20270101-20](sessions/SESSION-20270101-20.md) | Fix BUG-167: Dynamic `realloc` Growth for L2 `ext_*` Symbol Tables (TC-0356) |
 | 2027-01-01 | [SESSION-20270101-19](sessions/SESSION-20270101-19.md) | Built-in `cstr` and `c"..."` Literals (CM-21 S2 / TC-0355) |
 | 2027-01-01 | [SESSION-20270101-18](sessions/SESSION-20270101-18.md) | Unified Compiler Stage Naming (TC-0354 / ADR-0081) |
 | 2027-01-01 | [SESSION-20270101-17](sessions/SESSION-20270101-17.md) | Retire L1 Single-File Bootstrap & Rename Bootstrap Artifacts (TC-0353 / ADR-0080) |
-| 2027-01-01 | [SESSION-20270101-16](sessions/SESSION-20270101-16.md) | Convert tracked non-test `.mtm` SPDX copyright headers to `/* ... */` (`ADR-0078`, committed as `e7… |

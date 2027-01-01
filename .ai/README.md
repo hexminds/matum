@@ -1,27 +1,26 @@
-# `.ai/` — 协作运行时记录
+# `.ai/` — AI Collaboration Runtime State
 
-本目录存放**每轮协作的事实记录**，入库、不忽略。它们是审计依据，不是草稿区。
+This directory holds **AI collaboration runtime files** (committed, not gitignored). Project-level tracking records (`task-cards/`, `bug-log.md`, `perf-baseline.md`, `development-log.md`) live under `tracking/`.
 
-| 路径 | 内容 | 写入时机 | 规则 |
+| Path | Content | When Written | Rules |
 | --- | --- | --- | --- |
-| `task-cards/` | 任务卡 `TC-NNNN-<slug>.md`：授权边界（允许改什么、依据什么、怎么算做完） | 实现**前** | 黄区及以上无卡不写实现代码；完成后不回删，只补"实际改动/偏离项" |
-| `sessions/` | 会话交接 `SESSION-YYYYMMDD-NN.md`：实际改了什么、红/绿证据、偏离项、下轮必读 | 每轮结束 | 每轮一份；含偏离项的记录不删除 |
-| `bug-log.md` | 缺陷台账：现象/根因/修复/验证/教训/ID | 根因确认后**立即** | append-only，编号永不复用 |
+| `sessions/` | Session handoffs `SESSION-YYYYMMDD-NN.md`: actual changes, red/green evidence, deviations, next-turn reads | End of each session | One per session; records with deviations are never deleted |
+| `inbox/` | Cross-repo / parallel workstream handoff dropbox (`AGENTS.md` §0 Red Line #11) | When notifying another repo/workstream | Append-only; receiver deletes after handling |
+| `handoff-practices.md` | Reusable cross-AI troubleshooting notes and workflow practices | When a reusable lesson is found | Keep concise and actionable |
+| `STATUS.md` | Generated session-start status board (`python tools/gen_ai_index.py`) | Generated | Do not edit by hand |
 
-## 与其他文档的边界
+## Boundaries
 
-- 这里记录**过程事实**；需求、设计、决策在 `docs/`（受控文档，有版本锁）。
-- 交接记录只写缺陷 ID，细节在 `bug-log.md`，避免两处各写一半。
-- 任务卡记录**授权**，交接记录记录**事实**；两者不一致时以交接记录的"偏离项"为审计起点。
+- **`.ai/`**: AI collaboration runtime (`sessions/`, `inbox/`, `handoff-practices.md`, `STATUS.md`).
+- **`tracking/`**: Project-level uncontrolled tracking & audit records (`task-cards/`, `bug-log.md`, `perf-baseline.md`, `development-log.md`).
+- **`docs/`**: Controlled specification documents with version locks (`charter.md`, `requirements.md`, `high-level-design.md`, `low-level-design.md`, ADRs, etc.).
 
-## 命名
+## Naming
 
-- 任务卡：`TC-0001-governance-framework.md`（四位序号 + kebab slug）
-- 交接记录：`SESSION-20261115-01.md`（日期 + 两位序号）
-- 缺陷：`BUG-001`（三位序号，永不复用）
+- Session handoff: `SESSION-20261115-01.md` (date + two-digit sequence)
 
-## 禁止
+## Prohibitions
 
-- 不把 `.ai/` 加入 `.gitignore`。
-- 不用交接记录替代任务卡，也不用任务卡替代设计文档。
-- 不在交接记录里写"下次再说"——未解决项必须写明"等谁决定什么"。
+- Do not add `.ai/` to `.gitignore`.
+- Do not use session handoffs to replace task cards or design docs.
+- Do not leave "handle next time" in handoffs — open items must state who decides what.

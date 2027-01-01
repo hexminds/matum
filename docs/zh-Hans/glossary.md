@@ -98,9 +98,9 @@ source_of_truth: false
 
 | 术语 | 定义 | 禁止用法 |
 | --- | --- | --- |
-| 任务卡 | task card：一次实现任务的授权边界，`.ai/task-cards/TC-NNNN-*.md` | 工单、待办 |
+| 任务卡 | task card：一次实现任务的授权边界，`tracking/task-cards/TC-NNNN-*.md` | 工单、待办 |
 | 交接记录 | session handoff：一轮协作的事实记录，`.ai/sessions/SESSION-YYYYMMDD-NN.md` | 日志、notes |
-| 缺陷台账 | bug log：`.ai/bug-log.md`，append-only，六字段（现象/根因/修复/验证/教训/ID） | 问题列表 |
+| 缺陷台账 | bug log：`tracking/bug-log.md`，append-only，六字段（现象/根因/修复/验证/教训/ID） | 问题列表 |
 | 变更级别 | L0–L3：见 `process/change-control.md` §2 | 优先级 |
 | 门禁 | gate：提交前必须通过的检查（文档一致性、版本锁、构建与测试） | 钩子（hook 是门禁的实现方式之一） |
 | 受控文档 | controlled doc：带 frontmatter 且受版本锁约束的 `docs/**/*.md` 与 `AGENTS.md` | 正式文档（口语可） |

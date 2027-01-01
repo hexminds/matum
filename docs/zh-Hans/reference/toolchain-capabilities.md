@@ -43,7 +43,7 @@ Matum 的自举路径经历四次演进，均与「换汇编器 / 换平台」�
 
 ### 3.2 Windows Tatum（masm）
 
-`python tools/bootstrap.py` 默认 `--toolchain tatum`：`tatum --syntax=masm -f win64` + `tatum-link`。这是 [ADR-0021](../../adr/0021-win64-crt-free-and-tatum-bootstrap.md) 的落地结果（Windows x64 剥离 CRT 静态库依赖并接入 Tatum）。此路径依赖 Tatum 对 COFF64 长符号名编码的修复（见 [BUG-064](../../../.ai/bug-log.md)）。
+`python tools/bootstrap.py` 默认 `--toolchain tatum`：`tatum --syntax=masm -f win64` + `tatum-link`。这是 [ADR-0021](../../adr/0021-win64-crt-free-and-tatum-bootstrap.md) 的落地结果（Windows x64 剥离 CRT 静态库依赖并接入 Tatum）。此路径依赖 Tatum 对 COFF64 长符号名编码的修复（见 [BUG-064](../../../tracking/bug-log.md)）。
 
 ### 3.3 Linux GCC stage0
 

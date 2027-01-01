@@ -1,7 +1,7 @@
 ---
 title: Matum Design, Review, Development & Testing Playbook
 doc_id: DEV-TEST-PLAYBOOK
-version: 0.9
+version: 0.10
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -38,7 +38,7 @@ Core principles: contract before code; **never** run full `test.py` and then ful
 1. Restate requirement & assign L0–L3 (`AGENTS.md` §3 / §6).
 2. Load minimal context (≤ 6 docs: `AGENTS.md`, `.ai/STATUS.md`, latest session, relevant ADR/design).
 3. Draft `Proposed` ADR for L2/L3 (never self-approve).
-4. Create `.ai/task-cards/TC-XXXX-<slug>.md` with the five-element design plan and file whitelist.
+4. Create `tracking/task-cards/TC-XXXX-<slug>.md` with the five-element design plan and file whitelist.
 5. Cross-repo requests go only into the target repo's `.ai/inbox/` as five-section handoffs.
 
 ---

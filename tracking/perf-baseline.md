@@ -1,6 +1,6 @@
 # Matum 构建与测试性能基线（非受控记录）
 
-> 本文件位于 `.ai/` 下，不参与受控文档版本锁，也不替代 `results.json` / `verify.py`。
+> 本文件位于 `tracking/` 下，不参与受控文档版本锁，也不替代 `results.json` / `verify.py`。
 > **用途**：仅在大里程碑、关键优化前后（如 M4c / M4d / SSA 寄存器分配）追加一行精简快照，用于观察 C11 与 L2 编译/测试耗时趋势。
 > **口径**：默认均基于 Windows x64 `release`（MSVC `/O2`）与 `python tools/verify.py --bootstrap`（6 路并发）；`tools/verify.py` 已按 **Build–Test Pairing** 原则显式传入 `--compiler build/release/matumc[.exe]`（见 `docs/09-operations.md` §2.1），避免本地 `build/debug/matumc[.exe]` 污染 Release 基线。未单独测量的子阶段填 `—`，**禁止推测填数**。
 

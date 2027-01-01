@@ -103,14 +103,14 @@ def validate_message(text: str, known_bugs: set[str] | None = None) -> tuple[boo
         if not refs:
             return (
                 False,
-                "fix(...) commit must reference a registered BUG-xxx in .ai/bug-log.md",
+                "fix(...) commit must reference a registered BUG-xxx in tracking/bug-log.md",
             )
         if known_bugs is not None:
             missing = [b for b in refs if b not in known_bugs]
             if missing:
                 return (
                     False,
-                    f"referenced {', '.join(missing)} not found in .ai/bug-log.md",
+                    f"referenced {', '.join(missing)} not found in tracking/bug-log.md",
                 )
     return True, "ok"
 
@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"commit-msg: failed to read {path}: {exc}", file=sys.stderr)
         return 1
 
-    bug_log = Path(__file__).resolve().parent.parent / ".ai" / "bug-log.md"
+    bug_log = Path(__file__).resolve().parent.parent / "tracking" / "bug-log.md"
     known_bugs = load_known_bugs(bug_log) if bug_log.is_file() else None
     first = first_non_comment_line(text)
     ok, reason = validate_message(text, known_bugs)

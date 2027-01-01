@@ -1,7 +1,7 @@
 ---
 title: Matum + Tatum x64 OS Kernel & Shell Plan (AI Handoff Guide)
 doc_id: OS_KERNEL_PLAN
-version: 0.11
+version: 0.12
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -68,7 +68,7 @@ Executable breakdown of **M6 (`T-18`–`T-22`)** from [plan/roadmap.md](./roadma
 ## 5. Single-Slice Handoff SOP
 
 1. Read `AGENTS.md` → `development-status.md` → latest session handoff → target slice.
-2. Create `.ai/task-cards/TC-XXXX-<slug>.md` with whitelist & decidable acceptance; accept ADR first if needed.
+2. Create `tracking/task-cards/TC-XXXX-<slug>.md` with whitelist & decidable acceptance; accept ADR first if needed.
 3. Confirm green baseline.
 4. TDD red → green on both frontends (if compiler) and verify `python tools/bootstrap.py --mode l2`.
 5. Bump modified controlled docs (`+0.1`), regenerate docs site, run `python tools/verify.py`.

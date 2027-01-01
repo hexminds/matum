@@ -1,7 +1,7 @@
 ---
 title: Matum Project Charter
 doc_id: CHARTER
-version: 0.15
+version: 0.16
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -108,8 +108,8 @@ Drift starts when the same fact lives in two places and diverges. Each category 
 | Phases, tasks, gates | `plan/roadmap.md` | Task card references | Roadmap wins |
 | Current status & runtime numbers | `development-status.md` | None | Status page wins |
 | Collaboration workflow & permissions | `process/*` | `AGENTS.md` summary | Process docs win |
-| Task authorization scope | `.ai/task-cards/*` | None | Task card wins |
-| Bug records | `.ai/bug-log.md` | Session notes cite IDs only | Bug log wins |
+| Task authorization scope | `tracking/task-cards/*` | None | Task card wins |
+| Bug records | `tracking/bug-log.md` | Session notes cite IDs only | Bug log wins |
 
 ## 7. Success Metrics
 
@@ -134,7 +134,7 @@ Drift starts when the same fact lives in two places and diverges. Each category 
 
 - Every `docs/**/*.md` and `AGENTS.md` requires frontmatter (`title/doc_id/version/status/owner/last_reviewed/source_of_truth`); format in `index.md` §4.
 - Substantive edits to `Accepted` docs follow `process/change-control.md`, bump `+0.1`, and update `last_reviewed` (I-08).
-- New controlled docs start at `version: 0.1`. `.ai/sessions/*`, `.ai/task-cards/*`, and READMEs are uncontrolled.
+- New controlled docs start at `version: 0.1`. `.ai/*`, `tracking/*`, and READMEs are uncontrolled.
 - **Derived docs** (root `README.md`, `docs/index.html`) hold no contracts and must separate "Currently implemented" from "Target design."
 - Deprecated docs are never deleted: mark `status: Deprecated` and link to the replacement.
 - Run a documentation audit at the end of each phase (`process/ai-workflow.md` §9) and log the result in the session handoff.

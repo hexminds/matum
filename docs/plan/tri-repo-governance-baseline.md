@@ -1,7 +1,7 @@
 ---
 title: Tri-Repo Architecture, Workflow & Governance Baseline (tatum / matum / atalanta)
 doc_id: TRI_REPO_GOV
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -57,7 +57,7 @@ tatum (assembler / linker / archiver / disassembler)
 Path resolution order: `CLI flag > env var > .<repo>.local.json > sibling repo auto-detect > PATH`.
 
 ### 3.2 `.ai/` Layout & Gates
-- `.ai/task-cards/` + `INDEX.md`, `.ai/sessions/` + `INDEX.md`, `.ai/bug-log.md`, `.ai/handoff-practices.md`, `.ai/inbox/`.
+- `tracking/task-cards/` + `INDEX.md`, `.ai/sessions/` + `INDEX.md`, `tracking/bug-log.md`, `.ai/handoff-practices.md`, `.ai/inbox/`.
 - `.githooks/pre-commit` invokes `check_docs.py`, `doc_version.py --check`, `gen_ai_index.py --check`, `check_context_budget.py`, and `format.py --check` (C11).
 
 ### 3.3 Docs Layout

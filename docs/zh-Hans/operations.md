@@ -70,7 +70,7 @@ Atalanta 用户对象可用 `matumc --target=x64-freestanding --user-program -c 
 | `python tools/bootstrap.py --mode l2` | 默认 `release`（`--debug` 切换） | L2 产物 `l2_stage1/2/3` 无 Debug/Release 区分 | 打印每轮 `[TIME] L2 stage1/2/3` 与 `bootstrap total` |
 
 - **耗时基线采集**：`tools/verify.py` 末尾统一打印 `=== 耗时汇总 ===`（含 `build matumc`、`C11 test`、`L2 bootstrap (s1+s2+s3)`、`L2 test`、`TOTAL`）。
-- **原始报告不入库**：`tests/test_reports/{results.json,report.html}` 维持 gitignore；里程碑级的汇总数字记录于非受控看板 `.ai/perf-baseline.md`。
+- **原始报告不入库**：`tests/test_reports/{results.json,report.html}` 维持 gitignore；里程碑级的汇总数字记录于非受控看板 `tracking/perf-baseline.md`。
 
 ## 3. 首次配置
 

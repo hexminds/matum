@@ -1,7 +1,7 @@
 ---
 title: matum Development Protocol (AI and Human Collaborator Entry Point)
 doc_id: AGENTS
-version: 0.27
+version: 0.28
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -24,7 +24,7 @@ Violating any one of these marks the task as failed, regardless of whether the f
 1. **Never fabricate results.** Do not claim unexecuted tests "passed." Do not write numbers you did not observe into docs. Report failed commands and errors verbatim.
 2. **Never weaken tests.** Do not delete cases, relax assertions, skip suites, or comment out checks to turn red into green. Tests are contracts, not obstacles.
 3. **Never alter invariants.** I-01–I-12 in `docs/charter.md` are the architectural constitution. Changing any of them requires an `Accepted` ADR first; otherwise stop and ask.
-4. **Never expand scope.** Only make changes authorized by the task card (`.ai/task-cards/`). Log incidental issues in `.ai/bug-log.md`; do not fix them inline.
+4. **Never expand scope.** Only make changes authorized by the task card (`tracking/task-cards/`). Log incidental issues in `tracking/bug-log.md`; do not fix them inline.
 5. **Never skip version steps.** Every body edit to a controlled document must bump `version` by `+0.1` in the same commit. Never bump two steps at once. Editing body without bumping fails the gate.
 6. **Never leak dialect into IR.** `src/ir/` emits platform-independent three-address code only. Any `rax` / `xmm0` / `dword ptr` / `.intel_syntax` breaks the architecture. `tools/check_docs.py` scans for this.
 7. **Never bypass gates.** Do not use `--no-verify`, hand-edit `results.json`, or circumvent `tools/verify.py`. Fix the root cause when a gate fails.
@@ -57,7 +57,7 @@ Corresponds to `docs/process/definition-of-ready.md`. L0/L1 may be trimmed; L2/L
 
 1. **Read context**: `docs/index.md` → relevant core docs → relevant ADRs → relevant source files and tests.
 2. **Classify level**: Assign L0/L1/L2/L3 per §6. When uncertain, round up.
-3. **Task card & design upfront**: Yellow zone and above (including L2/L3) require `.ai/task-cards/TC-XXXX-*.md` with a **five-element design plan before writing implementation code**: changes & files, technical approach, compatibility & impact, at least one rejected alternative with rationale, and verification method & expected value source. Missing any element means no plan and no implementation code (template: `docs/process/task-card.md`).
+3. **Task card & design upfront**: Yellow zone and above (including L2/L3) require `tracking/task-cards/TC-XXXX-*.md` with a **five-element design plan before writing implementation code**: changes & files, technical approach, compatibility & impact, at least one rejected alternative with rationale, and verification method & expected value source. Missing any element means no plan and no implementation code (template: `docs/process/task-card.md`).
 4. **List impact**: Source files, test files, doc files to modify; IDs to add or retire.
 5. **Define acceptance**: Every criterion must be decidable—mapped to a concrete test case, command output, or doc entry. If you cannot write a decidable criterion, requirements are unclear; ask.
 6. **Resolve ambiguities**: Ask before guessing on anything affecting architecture, invariants, or public contracts.
@@ -117,7 +117,7 @@ Corresponds to `docs/process/tdd-policy.md`. Default is TDD: write a failing tes
 | Tier | Autonomous | Requires Prior Approval |
 | --- | --- | --- |
 | 🟢 **Green** | Read files, run health checks and tests, add tests, polish doc wording/formatting | — |
-| 🟡 **Yellow** | Edit `src/` `compiler/` `tests/` `docs/` `.ai/` `tools/` and build/test within an approved task card whitelist | **Prior approval of the task card and five-element design plan**; scope or acceptance changes |
+| 🟡 **Yellow** | Edit `src/` `compiler/` `tests/` `docs/` `tracking/` `.ai/` `tools/` and build/test within an approved task card whitelist | **Prior approval of the task card and five-element design plan**; scope or acceptance changes |
 | 🔴 **Red** | Draft proposals only | Changing invariants or red lines in this file, public contracts/CLI/IR, deleting controlled docs, `git add/commit/branch/push` |
 
 When uncertain, round up to the higher tier. Red-zone actions always require explicit user permission even if listed in a plan. Workspace write permission does not include deleting directories or editing license files under `platform/`.
@@ -155,8 +155,8 @@ To look up a fact, go only to its authoritative source:
 | Roadmap and current status | `docs/plan/roadmap.md`, `docs/development-status.md` |
 | Risks and mitigations | `docs/plan/risks.md` |
 | Workflows, gates, tiered testing, handoffs | `docs/process/dev-test-playbook.md`, `docs/process/*.md` |
-| Current task whitelist & five-element plan | `.ai/task-cards/TC-XXXX-*.md` (index: `.ai/task-cards/INDEX.md`) |
-| Historical bugs and resolutions | `.ai/bug-log.md` |
+| Current task whitelist & five-element plan | `tracking/task-cards/TC-XXXX-*.md` (index: `tracking/task-cards/INDEX.md`) |
+| Historical bugs and resolutions | `tracking/bug-log.md` |
 | Reusable cross-AI troubleshooting notes | `.ai/handoff-practices.md` |
 | Latest session progress and next step | Latest `.ai/sessions/` note (index: `.ai/sessions/INDEX.md`) |
 | External references | `docs/reference/sources.md` |
@@ -228,7 +228,7 @@ check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_c
 | `python tools/check_docs.py` | Doc rule validation; `--selftest` verifies rule effectiveness |
 | `python tools/doc_version.py --check` | Version lock: body edits must bump `+0.1`, no double bumps, new docs start at `0.1` |
 | `python tools/doc_version.py --bump <files>` | Batch bump (`+0.1`) |
-| `python tools/gen_ai_index.py [--check]` | Generate/verify `.ai/sessions/INDEX.md`, `.ai/task-cards/INDEX.md`, and `.ai/STATUS.md` |
+| `python tools/gen_ai_index.py [--check]` | Generate/verify `.ai/sessions/INDEX.md`, `tracking/task-cards/INDEX.md`, and `.ai/STATUS.md` |
 | `python tools/check_context_budget.py` | AI startup and record size budget gate |
 | `python tools/gen_docs_site.py [--check]` | Render Markdown → `docs/site/` (gitignored) |
 | `python tools/format.py [--check] [files]` | C11 `.clang-format` formatter/checker (required before closeout if `src/**/*.{c,h}` changed) |
@@ -240,7 +240,7 @@ check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_c
 
 ### 9.1 Controlled Documents
 
-Scope: `docs/*.md` (excluding `development-log.md`), `docs/adr/*.md`, `docs/plan/*.md`, `docs/process/*.md`, `docs/reference/*.md`, `docs/design/*.md`, `docs/implementation/*.md`.
+Scope: `docs/*.md`, `docs/adr/*.md`, `docs/plan/*.md`, `docs/process/*.md`, `docs/reference/*.md`, `docs/design/*.md`, `docs/implementation/*.md`.
 
 Required six frontmatter keys:
 
@@ -270,7 +270,7 @@ Rules:
 ### 9.2 Uncontrolled Documents
 
 - This file (`AGENTS.md`) is special: it carries frontmatter and **participates in the version lock**, but is not listed in `docs/index.md`.
-- `README.md`, `.ai/**` (task cards, sessions, bug log), and `docs/index.html` are outside the version lock.
+- `README.md`, `tracking/**` (task cards, bug log, perf baseline, development log), `.ai/**` (sessions, inbox, handoff practices, status board), and `docs/index.html` are outside the version lock.
 - Markdown is the single source of truth; HTML is derived (`docs/design/*.html` and `docs/implementation/*.html` are legacy `Deprecated` copies per ADR-0011).
 
 ---
@@ -288,7 +288,7 @@ Format (enforced by `.githooks/commit-msg`; English with leading anchor across a
 
 - `type`: `feat` `fix` `perf` `refactor` `test` `docs` `build` `ci` `chore` `style` `revert`
 - `scope`: `ir` `backend` `parser` `lexer` `cli` `platform` `tests` `docs` `tools` `build` `plan`
-- **Anchor**: First token after colon, no brackets (`TC-xxxx`/`ADR-xxxx`/`FR-xx`/`NFR-xx`/`RISK-xx`/`BUG-xxx`/`ENV-REPRO`/`TRI-REPO`). `fix(...)` must be a separate commit referencing a `BUG-xxx` registered in `.ai/bug-log.md` (enforced by `check_commit_msg.py`).
+- **Anchor**: First token after colon, no brackets (`TC-xxxx`/`ADR-xxxx`/`FR-xx`/`NFR-xx`/`RISK-xx`/`BUG-xxx`/`ENV-REPRO`/`TRI-REPO`). `fix(...)` must be a separate commit referencing a `BUG-xxx` registered in `tracking/bug-log.md` (enforced by `check_commit_msg.py`).
 - Write commit messages in English by default.
 - One commit per logical change. Version bumps travel with their doc edits; never mix unrelated edits.
 - Before committing, pass 1 run of `python tools/verify.py` (with `--bootstrap` if L2 changed) and paste actual output into the delivery note. **Authorized commit fast-path**: When the user replies "提交" / "commit" and code/tests are unchanged since the green run (including docs-only handoffs), run `git add` + `git commit` directly (relying on `.githooks/pre-commit`)—**do not** re-run `verify.py` / `test.py` / `bootstrap.py`.
@@ -315,7 +315,7 @@ Format (enforced by `.githooks/commit-msg`; English with leading anchor across a
 Code/doc drift happens. Follow this fixed procedure:
 
 1. **Stop**—do not fix it inline. Decide what is right: `charter.md` invariants → ADR rationale → existing test assertions.
-2. **Log it** in `.ai/bug-log.md` (`BUG-xxx`) with symptom, location, verdict, and suggested fix.
+2. **Log it** in `tracking/bug-log.md` (`BUG-xxx`) with symptom, location, verdict, and suggested fix.
 3. **Classify**: doc wrong → L0/L1 (fix + bump if in whitelist); code breaks invariant → L2 (ADR or fix card); invariant itself wrong → L3 (user approval).
 4. **Report** under a dedicated "Discovered Inconsistencies" section in the delivery note—fixed or pending, never silently swallowed.
 5. **Do not expand scope** unless the inconsistency directly blocks the current task.
@@ -328,12 +328,12 @@ Code/doc drift happens. Follow this fixed procedure:
 - [ ] After code freeze, ran 1× `python tools/verify.py` (with `--bootstrap` for L2) green (pasted actual output); after docs-only handoff, ran `python tools/verify.py --gates-only`
 - [ ] Added/updated tests map 1:1 to requirement IDs
 - [ ] Controlled docs bumped per §9.1; `doc_version.py --check` passed
-- [ ] `.ai/sessions/INDEX.md`, `.ai/task-cards/INDEX.md`, and `.ai/STATUS.md` refreshed via `python tools/gen_ai_index.py`
+- [ ] `.ai/sessions/INDEX.md`, `tracking/task-cards/INDEX.md`, and `.ai/STATUS.md` refreshed via `python tools/gen_ai_index.py`
 - [ ] Reusable troubleshooting tips added to `.ai/handoff-practices.md` (or noted none)
 - [ ] New docs registered in `docs/index.md`
 - [ ] Architectural decisions backed by ADRs with correct status
 - [ ] `docs/traceability.md` synced (if requirements/tests changed)
-- [ ] Real pre-existing bugs found in committed code logged in `.ai/bug-log.md` (`Open` or `Fixed` with card/commit)
+- [ ] Real pre-existing bugs found in committed code logged in `tracking/bug-log.md` (`Open` or `Fixed` with card/commit)
 - [ ] Session handoff written under `.ai/sessions/`
 - [ ] `git diff` contains no unrelated edits
 - [ ] Delivery note covers: changes, verification evidence, remaining risks, incomplete items, discovered inconsistencies

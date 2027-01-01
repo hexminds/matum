@@ -15,7 +15,7 @@ source_of_truth: false
 > **定位分工（不重复事实源）**：
 > - 工程边界、原则与不可违背的架构不变量见 [charter.md](../../charter.md)；
 > - 现行语法与语言行为事实见 [keywords.md](./keywords.md)、[design.md](./design.md)；
-> - 阶段里程碑与实测运行数字流水账见 [development-log.md](../../development-log.md)；
+> - 阶段里程碑与实测运行数字流水账见 [development-log.md](../../../tracking/development-log.md)；
 > - 本文只承载**语言价值观、取舍原则与关键架构转折的思想脉络**；尚未落地的规划项均显式标明「规划中，未实现」（P-04 / I-07）。
 
 ---

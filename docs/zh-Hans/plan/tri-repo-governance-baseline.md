@@ -83,9 +83,9 @@ tatum（底层汇编/链接/目标文件工具链）
 1. **硬性设计前置（五要素）**：黄区及以上任务卡写实现代码前，必须齐备：① 改动点与文件、② 技术取向、③ 兼容性与影响面、④ 至少一条被否决方案及理由、⑤ 验证方式与期望值来源。
 2. **统一权限与变更分级**：🟢 绿区 / 🟡 黄区 / 🔴 红区 + L0 / L1 / L2 / L3，以及 12 篇同名 `docs/process/*.md` 流程规范。
 3. **统一 `.ai/` 布局**：
-   - `.ai/task-cards/` + 生成物 `INDEX.md`
+   - `tracking/task-cards/` + 生成物 `INDEX.md`
    - `.ai/sessions/` + 生成物 `INDEX.md`
-   - `.ai/bug-log.md`
+   - `tracking/bug-log.md`
    - `.ai/handoff-practices.md`（跨 AI 排障速查索引）
    - `.ai/inbox/`（跨仓五段式交接单：事实 → 依据 → 请求事项 → 验收建议 → 回执方式）
 4. **统一跨仓红线**：本仓外一切仓只读，唯一写例外是在对方 `.ai/inbox/` 下新建交接单（只增不删、不改对方已有文件）；处理方闭环后删除来单。
@@ -98,7 +98,7 @@ tatum（底层汇编/链接/目标文件工具链）
 | --- | --- | --- |
 | `tools/check_docs.py` | 文档索引、frontmatter、交叉引用与架构规则校验 | 三仓 |
 | `tools/doc_version.py --check` | 受控文档版本锁（实质改动恰好 `+0.1`，禁连升两级；豁免 `docs/zh-Hans/`） | 三仓 |
-| `tools/gen_ai_index.py --check` | `.ai/task-cards/INDEX.md` 与 `.ai/sessions/INDEX.md` 同步校验 | 三仓 |
+| `tools/gen_ai_index.py --check` | `tracking/task-cards/INDEX.md` 与 `.ai/sessions/INDEX.md` 同步校验 | 三仓 |
 | `tools/check_context_budget.py` | AI 启动上下文预算门禁（防入口文档无限膨胀） | 三仓（`atalanta` 附加 `--boot`） |
 | `tools/gen_test_docs.py --check` | 测试清单文档与套件注册一致性校验 | `tatum`、`atalanta`（`matum` 可按需接入） |
 | `tools/format.py --check` | 暂存 C11 源码 `.clang-format` 增量校验 | `tatum`、`matum`（C11 `src/`） |
@@ -181,13 +181,13 @@ T0（`--docs-only`）、T2（`--fast`）、T3（默认全量）三仓命名与�
 按 **`matum`（批次 1）→ `tatum`（批次 2）→ `atalanta`（批次 3）** 串行闭环，每仓完成并全绿提交后再进入下一仓：
 
 1. **批次 1（`matum`）**：
-   - 新建任务卡 `.ai/task-cards/TC-0166-tri-repo-wave-e-alignment.md`（含五要素设计方案）。
+   - 新建任务卡 `tracking/task-cards/TC-0166-tri-repo-wave-e-alignment.md`（含五要素设计方案）。
    - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`matumc --version` 输出含 `0.1.0`；`docs/development-status.md` ≤ `24 KB` 且 `python tools/check_context_budget.py --boot` 退出码 `0`；`python tools/verify.py` 全绿（`VERIFY OK`）；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
 2. **批次 2（`tatum`）**：
-   - 新建任务卡 `.ai/task-cards/TC-431-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
+   - 新建任务卡 `tracking/task-cards/TC-431-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
    - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`python tools/verify.py --docs-only` 与 `python tools/verify.py --fast` 全绿；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
 3. **批次 3（`atalanta`）**：
-   - 新建任务卡 `.ai/task-cards/TC-051-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
+   - 新建任务卡 `tracking/task-cards/TC-051-tri-repo-wave-e-alignment.md`（英文，含五要素设计方案）。
    - 验收：`python tools/check_commit_msg.py --selftest` 退出码 `0`；`python tools/doctor.py --strict` 0 WARN / 0 FAIL；`python tools/verify.py --docs-only` 与 `python tools/verify.py --fast` 全绿；`.githooks/pre-commit` 与 `.githooks/commit-msg` 均在提交时通过。
 
 ---

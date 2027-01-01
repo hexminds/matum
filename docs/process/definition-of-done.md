@@ -1,7 +1,7 @@
 ---
 title: Matum Definition of Done (DoD)
 doc_id: DOD
-version: 0.6
+version: 0.7
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -26,7 +26,7 @@ source_of_truth: false
 - [ ] Traceability matrix updated (`Covered` / `Partial` / etc.)
 - [ ] Affected docs synced per `change-control.md` §5
 - [ ] Commit message follows `<type>(<scope>): <ANCHOR> <subject>`
-- [ ] Discovered defects logged in `.ai/bug-log.md`
+- [ ] Discovered defects logged in `tracking/bug-log.md`
 - [ ] Session handoff note written under `.ai/sessions/`
 - [ ] No excluded dependency from `technology-selection.md` §5 introduced
 - [ ] No Red-zone items touched without approval

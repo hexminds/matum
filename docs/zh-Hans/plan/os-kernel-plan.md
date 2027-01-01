@@ -135,7 +135,7 @@ python tools/verify.py
 每次只认领 **1 个切片**（例如 `T-19c` 或 `T-20a`），严格按以下步骤推进：
 
 1. **进场上下文**：读 `AGENTS.md` → `docs/development-status.md` → 最新 `.ai/sessions/SESSION-*.md` → 本文件对应切片。
-2. **建任务卡（DoR）**：在 `.ai/task-cards/` 新建 `TC-XXXX-<slug>.md`（模板见 `docs/process/task-card.md`），写明文件白名单与可判定验收标准；若触及语言/ABI 契约，先开并获批 ADR。
+2. **建任务卡（DoR）**：在 `tracking/task-cards/` 新建 `TC-XXXX-<slug>.md`（模板见 `docs/process/task-card.md`），写明文件白名单与可判定验收标准；若触及语言/ABI 契约，先开并获批 ADR。
 3. **跑基线**：先跑 `python tools/verify.py` 或相关套件确认基线全绿。
 4. **TDD 实施**：
    - 先写会红的测试用例（`tests/freestanding/`、`tests/os_primitives/` 或 `tests/x64_os/`）；

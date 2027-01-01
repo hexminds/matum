@@ -35,7 +35,7 @@ RULES: tuple[tuple[str, int, str, str | None], ...] = (
     ("docs/index.md", 24 * KB, "文档总索引（按需查）", None),
     ("docs/development-status.md", 24 * KB, "里程碑状态快照（按需查，大阶段切换时更新）", None),
     (".ai/sessions/SESSION-*.md", 8 * KB, "单份会话交接", "2026-12-27"),
-    (".ai/task-cards/TC-*.md", 24 * KB, "单张任务卡", "2026-12-27"),
+    ("tracking/task-cards/TC-*.md", 24 * KB, "单张任务卡", "2026-12-27"),
 )
 
 SESSION_DATE_RE = re.compile(r"SESSION-(\d{4})(\d{2})(\d{2})-")

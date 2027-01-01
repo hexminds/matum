@@ -48,7 +48,7 @@ flowchart LR
    - 复制 [docs/adr/0000-template.md](../../adr/0000-template.md) 起草 `Proposed` 状态 ADR，必须包含：≥2 个备选与否决理由、负面后果、可观测复审触发条件、不变量 `I-01`～`I-12` 合规检查。
    - AI 不得自行将自己起草的 ADR 改为 `Accepted`。
 4. **任务卡与白名单（L2/L3 强制）**：
-   - 按 [task-card.md](./task-card.md) 在 `.ai/task-cards/TC-XXXX-<slug>.md` 建卡，明确：允许改动文件白名单、明确禁止项、关联 FR/ADR/BUG、可判定验收命令。
+   - 按 [task-card.md](./task-card.md) 在 `tracking/task-cards/TC-XXXX-<slug>.md` 建卡，明确：允许改动文件白名单、明确禁止项、关联 FR/ADR/BUG、可判定验收命令。
 
 ---
 
@@ -61,7 +61,7 @@ flowchart LR
 ### 3.2 代码与交付审查清单（Code Review Checklist）
 | # | 核查项 | 判定依据 |
 | --- | --- | --- |
-| 1 | 白名单与最小改动 | `git diff --name-only` 无越界改动与无关重构；顺手发现的旧问题仅记入 `.ai/bug-log.md` |
+| 1 | 白名单与最小改动 | `git diff --name-only` 无越界改动与无关重构；顺手发现的旧问题仅记入 `tracking/bug-log.md` |
 | 2 | 架构不变量 | `src/ir/` 零平台寄存器/方言（`I-02`）；语义检查只在前端/IR 阶段做一次（`I-03`） |
 | 3 | 内存与边界安全 | 分配失败走统一诊断路径（禁止静默 `NULL`）；路径/缓冲区有显式长度上限校验 |
 | 4 | 确定性与诊断格式 | 同输入逐字节同输出；错误走统一诊断出口（带文件/行/列），`stdout` 纯净无污染 |
@@ -175,7 +175,7 @@ flowchart LR
 1. **第一段（代码冻结与唯一一次全量验证）**：
    - 代码与受控技术文档改动冻结后，跑 **1 次** `python tools/verify.py`（改 L2/双前端时加 `--bootstrap`），记录真实实测数字；通过后自动写入 gitignored `.verify_stamp.json`。
 2. **第二段（Handoff 同步与秒级门禁复验，严禁重跑全量）**：
-   - 更新任务卡验收段、补写 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 并将未修问题记入 `.ai/bug-log.md`；**日常任务不再手工改写 [development-status.md](../../development-status.md) 或 `development-log.md`**（仅大阶段里程碑切换或发版时更新）；
+   - 更新任务卡验收段、补写 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 并将未修问题记入 `tracking/bug-log.md`；**日常任务不再手工改写 [development-status.md](../../development-status.md) 或 `development-log.md`**（仅大阶段里程碑切换或发版时更新）；
    - 对改动的受控文档用 `python tools/doc_version.py --bump <files>` 升版 `+0.1`（同批提交，禁止连升两级）；
    - 运行 `python tools/gen_ai_index.py` 自动刷新 `.ai/*/INDEX.md` 与 `.ai/STATUS.md`；若存在本地 `docs/site/`，执行 `python tools/gen_docs_site.py`；
    - 运行 `python tools/verify.py --gates-only`（秒级复验全部文档/版本锁/索引/预算/站点门禁，退出码 `0`）；即使再次执行 `python tools/verify.py`，只要代码/测试与上游工具链指纹未变也会自动打印 `[SKIP]` 复用结果；

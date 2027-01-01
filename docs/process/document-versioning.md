@@ -1,7 +1,7 @@
 ---
 title: Matum Document Versioning and Commit Lock
 doc_id: DOC-VERSION
-version: 0.7
+version: 0.8
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -21,7 +21,7 @@ source_of_truth: true
 | `docs/**/*.md` (incl. ADRs, plans, process, ref; excl. `docs/zh-Hans/`) | Yes | English is default source of truth |
 | `docs/zh-Hans/**/*.md` (Chinese mirrors) | No | Exempt from version lock; match English `doc_id`/`adr_id`, `version`, and `last_reviewed` |
 | `AGENTS.md` | Yes | Same rules as `docs/**` |
-| `.ai/sessions/*`, `.ai/task-cards/*`, `.ai/bug-log.md` | No | Tracked by filename and git history |
+| `.ai/sessions/*`, `tracking/task-cards/*`, `tracking/bug-log.md` | No | Tracked by filename and git history |
 | Root `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/index.html` | No | Entry/derived files |
 | `tools/*`, `src/*`, `tests/*` | No | Tracked by git and `development-status.md` |
 | `docs/**/*.html` (legacy copies) | No | `Deprecated` (`ADR-0011`) |

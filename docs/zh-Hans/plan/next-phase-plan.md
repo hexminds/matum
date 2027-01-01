@@ -14,7 +14,7 @@ source_of_truth: false
 
 > **归档说明（2026-12-31，`CM-04` / `ADR-0074`）**：本文件记录 `2026-12-30`（`8f6ba6e` / `TC-0240`）阶段的切片规划（其中 `T-25` M1～M4、`NP-07`、`NP-10`、`NP-11`、`NP-14`、`NP-15` 等主体已落地）。**当前跨会话续接看板与最新状态请以 [compiler-maturity-plan.md](./compiler-maturity-plan.md) 为准。**
 
-> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁唯一权威出处为 [plan/roadmap.md](./roadmap.md)，实测运行数字以 [development-status.md](../../development-status.md) 为准，缺陷以 [.ai/bug-log.md](../../../.ai/bug-log.md) 为准。本文**不写**会过期的用例数快照。
+> 定位：`source_of_truth: false`（派生执行计划）。阶段与门禁唯一权威出处为 [plan/roadmap.md](./roadmap.md)，实测运行数字以 [development-status.md](../../development-status.md) 为准，缺陷以 [tracking/bug-log.md](../../../tracking/bug-log.md) 为准。本文**不写**会过期的用例数快照。
 
 ---
 
@@ -28,7 +28,7 @@ source_of_truth: false
    - **双前端一致（`I-05`）**：凡涉及语言语法、语义、类型布局、内建原语或 `--target=x64-freestanding` 行为的切片，C11 前端（`src/`）与 L2 自举前端（`compiler/src/`）必须同步实现，且 `python tools/bootstrap.py --mode l2` 12 模块固定点一致；
    - **L2 自举护栏**（[low-level-design.md](../../low-level-design.md) §12）：写入全局状态（如 `diag`）的字节切片必须值拷贝；共享表新增枚举值/标志位必须全仓 `grep` 全部读取点并显式过滤；跨模块模板查找必须带可见性谓词；改 `compiler/src/*.mtm` 后必跑 L2 自举与全量 L2 测试。
 2. **ADR 先行（`I-10`）**：凡标注「需先开 ADR」或属 L2/L3 契约变更的切片，必须先写 ADR 并获用户批准（`Accepted`）后再改源码；已 `Accepted` 的 ADR 可直接按切片开卡实施。
-3. **不扩大范围**：每次只做一个切片，开独立任务卡 `.ai/task-cards/TC-XXXX-*.md` 并严格遵守卡内白名单；顺手发现的旧问题只登记到 `.ai/bug-log.md`，不当场顺手改。
+3. **不扩大范围**：每次只做一个切片，开独立任务卡 `tracking/task-cards/TC-XXXX-*.md` 并严格遵守卡内白名单；顺手发现的旧问题只登记到 `tracking/bug-log.md`，不当场顺手改。
 4. **TDD 与真实取证**：先写会红的用例，再实现转绿；禁止删用例、弱化断言、伪造数字；未运行的平台或用例必须显式声明为未验证面。
 5. **版本控制与跨仓边界**：未经用户明确许可不得执行 `git commit` / `git push` / 建分支；外部仓库（`tatum`、`atalanta` 等）只读，跨仓需求只在对方 `.ai/inbox/` 新建交接单。
 
@@ -41,7 +41,7 @@ source_of_truth: false
 - **Wave 2 已完成 4/5**：`NP-04`（`extern let immut` + `#[linker_symbol]`，`TC-0168`）、`NP-05`（`panic` + `#[panic_handler]`，`ADR-0051` / `TC-0172`/`0173`）、`NP-06`（`#[section]`/`#[export_name]`/`extern "<abi>"`，`ADR-0053` / `TC-0177`～`0179`）、`NP-08`（`SL-08` SemVer 预发布作用域，`ADR-0042` 0.4 / `TC-0235`）。**Wave 2 仅剩 `NP-07`（`--target=uefi`）待落地**。
 - **跨平台宿主与系统原语已落地**：macOS x86_64 一等 hosted 目标（`ADR-0054` / `MAC-01`～`14`、`TC-0231`/`0237`/`0238`）、`std.sys` OS 原语抽象与子进程超时（`ADR-0055` / `TC-0211`～`0227`、`TC-0239` / `T-24`）、条件编译 `#[cfg]`（`ADR-0056` / `TC-0214` / `T-23`）、`T-16` 四层代码组织模型全面闭环（`8f6ba6e`）。
 - **Wave 3 已完成 2/4**：`NP-09`（`TypeId`/`TypeTable` 类型池重构，`ADR-0057` S1–S3 已由 `TC-0236`/`TC-0240` 在 C11 全面落地，消除了 32 位位掩码与旁路 `struct_name`）、`NP-12`（`C4` 局部逃逸分析，`TC-0181` 双前端落地）。
-- **缺陷台账**：`.ai/bug-log.md` 当前 `Open` 为 **0**（`TC-0232`/`0233`/`0234` 已清零全部历史 Open 缺陷）。
+- **缺陷台账**：`tracking/bug-log.md` 当前 `Open` 为 **0**（`TC-0232`/`0233`/`0234` 已清零全部历史 Open 缺陷）。
 
 ### 2.2 当前待办与新确立主线
 1. **新主线 `T-25`（内存管理、访问与分配模型演进，[memory-model-plan.md](./memory-model-plan.md)）**：选型已定案（[technology-selection.md](../../technology-selection.md) §7），前置切片 **M1（确定性初始化 + `errdefer`）** 已起草 [ADR-0058](../../adr/0058-definite-init-and-errdefer.md)（`Proposed`，待批准后开卡实施），随后按 `M2`（`linear`）→ `M3`（XOR/B1/V1/R1/G1～G3）→ `M4`（分配与硬件/SSA）递进。
@@ -164,7 +164,7 @@ flowchart TD
 
 1. **选片与读上下文**：从 Wave 1 起按依赖顺序选取一个未完成切片；阅读对应 ADR、[low-level-design.md](../../low-level-design.md) 与目标模块源码。
 2. **核查 ADR 状态**：若切片标注「需先开 ADR」或属 L2/L3 未批契约，**先写 ADR 并停下来请用户批准**，禁止跳过审批直接改代码。
-3. **建任务卡（L2/L3 必需）**：按 [process/task-card.md](../../process/task-card.md) 新建 `.ai/task-cards/TC-XXXX-<slug>.md`，明确白名单文件与可判定验收标准。
+3. **建任务卡（L2/L3 必需）**：按 [process/task-card.md](../../process/task-card.md) 新建 `tracking/task-cards/TC-XXXX-<slug>.md`，明确白名单文件与可判定验收标准。
 4. **确认改前基线**：先跑目标套件，记录改前通过/失败基线。
 5. **TDD 红 → 绿实现**：先写会失败的测试用例（覆盖正常、边界、错误三路径），确认红阶段失败原因符合预期，再实现代码转绿；双前端切片须同步改 `src/` 与 `compiler/src/`。
 6. **分层验证与一键收口**（详见 [process/dev-test-playbook.md](../../process/dev-test-playbook.md)）：
@@ -182,7 +182,7 @@ flowchart TD
 7. **文档与台账同步**：
    - 更新受控文档正文时同步 `version` +0.1（`python tools/doc_version.py --bump <files>`）；
    - 将本次实测数字与时间记入 [development-status.md](../../development-status.md)；
-   - 顺手发现但未修的旧问题记入 `.ai/bug-log.md`；
+   - 顺手发现但未修的旧问题记入 `tracking/bug-log.md`；
    - 在 `.ai/sessions/SESSION-YYYYMMDD-XX.md` 写明本次改动、实测证据与下一步接手点。
 8. **汇报并等待提交授权**：发提示音（`python tools/notify.py --type done`），向用户提供改动清单、实测命令输出、剩余风险与未验证面，**获用户明确许可后再执行 `git commit`**。
 

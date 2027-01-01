@@ -1,7 +1,7 @@
 ---
 title: Matum Security & Privacy
 doc_id: SECURITY
-version: 0.5
+version: 0.6
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -74,6 +74,6 @@ Open-source software licensed under the **Apache License 2.0** (`SPDX-License-Id
 When a security issue is discovered:
 
 1. Stop using the affected version and preserve evidence (source, command line, artifact hashes);
-2. Record it in `.ai/bug-log.md` with a minimal reproducer;
+2. Record it in `tracking/bug-log.md` with a minimal reproducer;
 3. If it involves codegen or toolchain poisoning, treat it as an L3 change and assess whether to yank releases;
 4. Add a `compile_error` or runtime regression test after fixing.

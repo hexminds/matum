@@ -148,7 +148,7 @@ source_of_truth: false
 | [plan/memory-model-plan.md](../plan/memory-model-plan.md) | Matum 内存管理、访问与分配模型演进计划与可行性评估（「带着镣铐跳舞」理念、C1/XOR/B1/V1/R1/G1～G3/A1/Arena/N1 全套定案、结合双前端代码的四维评估与三大暗礁、M1～M4 路线图，Draft） |
 | [development-status.md](./development-status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
 | [plan/milestones.md](../plan/milestones.md) | 项目关键里程碑记录（突破摘要、证据链接与阶段复盘评价） |
-| [development-log.md](../development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
+| [development-log.md](../../tracking/development-log.md) | 历史实测与演进归档（append-only） |
 | [plan/risks.md](../plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
 
 ### 3.3 流程（怎么做）

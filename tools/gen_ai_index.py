@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Hexminds Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
-"""生成 .ai/sessions/INDEX.md 与 .ai/task-cards/INDEX.md。
+"""生成 .ai/sessions/INDEX.md、tracking/task-cards/INDEX.md 与 .ai/STATUS.md。
 
 两份索引都是生成物：由本脚本按目录现状重写，**不要手工编辑**。
 sessions 一行一条（日期 / 会话 / 主体 / 位置，按 `### <YYYY-MM>` 分月），
@@ -25,7 +25,7 @@ import env_config  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
 SESSIONS = ROOT / ".ai" / "sessions"
-CARDS = ROOT / ".ai" / "task-cards"
+CARDS = ROOT / "tracking" / "task-cards"
 
 SESSION_RE = re.compile(r"^SESSION-(\d{4})(\d{2})(\d{2})-\d+$")
 CARD_RE = re.compile(r"^(TC-\d+)(?:-.*)?$")
@@ -263,7 +263,7 @@ def count_adrs() -> int:
 
 
 def collect_open_bugs() -> list[str]:
-    bug_log = ROOT / ".ai" / "bug-log.md"
+    bug_log = ROOT / "tracking" / "bug-log.md"
     if not bug_log.is_file():
         return []
     text = bug_log.read_text(encoding="utf-8", errors="replace")
@@ -327,7 +327,7 @@ def render_status(
         out.append("| --- | --- | --- | --- |")
         for row in active_cards:
             out.append(
-                f"| [{row['card']}](task-cards/{row['location']}) | {row['status']} | {row['level']} | {cell(row['title'])} |"
+                f"| [{row['card']}](../tracking/task-cards/{row['location']}) | {row['status']} | {row['level']} | {cell(row['title'])} |"
             )
     else:
         out.append("None.")
@@ -342,7 +342,7 @@ def render_status(
     )
     for row in recent_cards:
         out.append(
-            f"| [{row['card']}](task-cards/{row['location']}) | {row['status']} | {row['level']} | {row['created']} | {cell(row['title'])} |"
+            f"| [{row['card']}](../tracking/task-cards/{row['location']}) | {row['status']} | {row['level']} | {row['created']} | {cell(row['title'])} |"
         )
     out.extend(
         [

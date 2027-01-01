@@ -1,7 +1,7 @@
 ---
 title: Matum Language Design Philosophy and Evolution
 doc_id: DESIGN-PHILOSOPHY
-version: 0.3
+version: 0.4
 status: Draft
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -15,7 +15,7 @@ This document explains Matum's **design philosophy (Why)** and its **architectur
 > **Role split (no duplication)**:
 > - Engineering boundaries and invariants: [charter.md](../charter.md)
 > - Current syntax and behavior: [keywords.md](./keywords.md), [design.md](./design.md)
-> - Milestone history and runtime numbers: [development-log.md](../development-log.md)
+> - Milestone history and runtime numbers: [development-log.md](../../tracking/development-log.md)
 > - This document covers **values, trade-offs, and architectural turning points**.
 
 ---

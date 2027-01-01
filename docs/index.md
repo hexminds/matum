@@ -1,7 +1,7 @@
 ---
 title: Matum Documentation Index
 doc_id: INDEX
-version: 0.98
+version: 0.99
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -148,7 +148,7 @@ Core slot numbers `01`–`09` are fixed; no vacant slots remain.
 | [plan/memory-model-plan.md](./plan/memory-model-plan.md) | Memory management, access, and allocation evolution plan & feasibility evaluation (Draft) |
 | [development-status.md](./development-status.md) | Latest measured status snapshot and runtime numbers (**only doc allowed to hold runtime numbers**, ≤24 KB) |
 | [plan/milestones.md](./plan/milestones.md) | Key project milestones, breakthroughs, and evidence links |
-| [development-log.md](./development-log.md) | Historical measurements and evolution log (append-only) |
+| [development-log.md](../tracking/development-log.md) | Historical measurements and evolution log (append-only, uncontrolled under `tracking/`) |
 | [plan/risks.md](./plan/risks.md) | Risk register RISK-01–RISK-18 with observable triggers and mitigations |
 
 ### 3.3 Process (How to Work)

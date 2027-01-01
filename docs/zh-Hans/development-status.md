@@ -12,7 +12,7 @@ source_of_truth: false
 
 > 本文件为 [`docs/development-status.md`](../development-status.md) 的中文译文镜像；英文文档为唯一事实源，只改本镜像无需升级版本号。
 
-本文件是**最新运行数字的唯一出处**（`charter.md` §6、RISK-07），体积上限 24 KB。历史实测与变更流水已归档至 [development-log.md](../development-log.md)（append-only）。
+本文件是**最新运行数字的唯一出处**（`charter.md` §6、RISK-07），体积上限 24 KB。历史实测与变更流水已归档至 [development-log.md](../../tracking/development-log.md)（append-only）。
 
 ## 1. 最近一次实测（2026-12-31）
 
@@ -27,7 +27,7 @@ source_of_truth: false
   - `TC-0288`（`de70957`）：TinyCC `0.9.28rc` 编译 `matum` stage0（33/33 零报错零告警）与双宿主交叉固定点验证。
   - `TC-0284`～`TC-0287`：`--target=uefi`（`NP-07`）、`never`（`ADR-0067`）、非标签 `union`（`ADR-0068`）、`Range(T)`/`RangeInclusive(T)`（`ADR-0069`）双前端落地。
 - **TC-0240（NP-09 / ADR-0057 S3）**（2026-12-29，macOS 基线 `374e9ae`）：`silverfox` macOS 11.7.11 x86_64 49 套件 C11 873/873、L2 689/689 全绿。
-- *更早轮次（`TC-0239` 及以前）已归档至 [development-log.md](../development-log.md)。*
+- *更早轮次（`TC-0239` 及以前）已归档至 [development-log.md](../../tracking/development-log.md)。*
 
 ## 2. 当前真实未验证面与已知待查项
 
@@ -49,5 +49,5 @@ python tools/verify.py --bootstrap   # T4：C11 全量 + L2 12 模块固定点 +
 
 ## 4. 维护规则
 
-1. 本文件只保留最近 1~3 轮有效实测快照（≤ 24 KB）；旧记录归档至 [development-log.md](../development-log.md)。
+1. 本文件只保留最近 1~3 轮有效实测快照（≤ 24 KB）；旧记录归档至 [development-log.md](../../tracking/development-log.md)。
 2. 所有运行数字必须来自真实命令实测并注明日期，禁止凭记忆填写。

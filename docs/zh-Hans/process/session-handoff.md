@@ -69,7 +69,7 @@ status: Complete | Partial | Blocked
 - <问题、需要谁决策、下一步建议>
 
 ## 缺陷记录
-- <BUG-NNN + 一句话；细节在 .ai/bug-log.md；无则写「无」>
+- <BUG-NNN + 一句话；细节在 tracking/bug-log.md；无则写「无」>
 
 ## 测试证据
 - 红阶段：<命令 + 失败数>

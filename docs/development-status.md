@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.198
+version: 0.199
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -10,7 +10,7 @@ source_of_truth: true
 
 # Current Status
 
-This file is the **single source of truth for latest runtime numbers** (`charter.md` §6, RISK-07), capped at 24 KB. Historical runs and change logs are archived in [development-log.md](./development-log.md) (append-only).
+This file is the **single source of truth for latest runtime numbers** (`charter.md` §6, RISK-07), capped at 24 KB. Historical runs and change logs are archived in [development-log.md](../tracking/development-log.md) (append-only).
 
 ## 1. Latest Verified Run (2026-12-31)
 
@@ -25,7 +25,7 @@ This file is the **single source of truth for latest runtime numbers** (`charter
   - `TC-0288` (`de70957`): TinyCC `0.9.28rc` compiled `matum` stage0 (33/33, 0 errors, 0 warnings) with dual-host cross fixed-point verification.
   - `TC-0284`–`TC-0287`: `--target=uefi` (`NP-07`), `never` (`ADR-0067`), untagged `union` (`ADR-0068`), and `Range(T)`/`RangeInclusive(T)` (`ADR-0069`) landed on both frontends.
 - **TC-0240 (NP-09 / ADR-0057 S3)** (2026-12-29, macOS baseline `374e9ae`): `silverfox` macOS 11.7.11 x86_64 49 suites C11 873/873, L2 689/689 green.
-- *Earlier rounds (`TC-0239` and prior) are archived in [development-log.md](./development-log.md).*
+- *Earlier rounds (`TC-0239` and prior) are archived in [development-log.md](../tracking/development-log.md).*
 
 ## 2. Unverified Surfaces & Open Items
 
@@ -47,5 +47,5 @@ python tools/verify.py --bootstrap   # T4: C11 full + L2 12-module fixed point +
 
 ## 4. Maintenance Rules
 
-1. Keep only the latest 1–3 verified snapshots here (≤ 24 KB); archive older entries to [development-log.md](./development-log.md).
+1. Keep only the latest 1–3 verified snapshots here (≤ 24 KB); archive older entries to [development-log.md](../tracking/development-log.md).
 2. Every runtime number must come from an actual command run with its date—never from memory.

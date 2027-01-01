@@ -110,8 +110,8 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 | 阶段、任务与门禁 | `plan/roadmap.md` | 任务卡引用 | 以路线图为准 |
 | 当前状态与运行数字 | `development-status.md` | 无 | 以状态页（实测数字）为准 |
 | 协作流程与权限 | `process/*` | `AGENTS.md` 摘要 | 以流程文档为准 |
-| 某次任务的授权范围 | `.ai/task-cards/*` | 无 | 以任务卡为准 |
-| 缺陷记录 | `.ai/bug-log.md` | 交接记录只写 ID | 以台账为准 |
+| 某次任务的授权范围 | `tracking/task-cards/*` | 无 | 以任务卡为准 |
+| 缺陷记录 | `tracking/bug-log.md` | 交接记录只写 ID | 以台账为准 |
 
 ## 7. 成功指标
 
@@ -136,7 +136,7 @@ ADR-0016（2026-12-10 Accepted，L3）确立的四层代码组织模型：**Pack
 
 - 所有 `docs/**/*.md` 与 `AGENTS.md` 必须带 frontmatter（`title/doc_id/version/status/owner/last_reviewed/source_of_truth`），格式见 `index.md` §4。
 - `Accepted` 文档的实质修改必须走 `process/change-control.md` 并 `+0.1` 升版、更新 `last_reviewed`（I-08）。
-- 新增受控文档从 `version: 0.1` 起；`.ai/sessions/*`、`.ai/task-cards/*` 与 README 不属于受控文档。
+- 新增受控文档从 `version: 0.1` 起；`.ai/sessions/*`、`tracking/task-cards/*` 与 README 不属于受控文档。
 - **派生文档**（根 `README.md`、`docs/index.html`）不承载契约，且必须区分「当前已实现」与「目标设计」两段。
 - 已废弃文档不删除：标 `status: Deprecated` 并指向替代者，保留决策历史。
 - 每个阶段结束执行一次文档审计（`process/ai-workflow.md` §9），结果写入会话交接记录。

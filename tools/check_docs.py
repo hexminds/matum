@@ -50,7 +50,7 @@ TRACE_FILE = "docs/traceability.md"
 ADR_INDEX = "docs/adr/README.md"
 ROADMAP_FILE = "docs/plan/roadmap.md"
 RISKS_FILE = "docs/plan/risks.md"
-BUGLOG_FILE = ".ai/bug-log.md"
+BUGLOG_FILE = "tracking/bug-log.md"
 
 # src/ir/ 禁止出现的方言与寄存器（I-02）。IR_ARG_XMM 是 ABI 类别，不在禁止列表内。
 DIALECT_PATTERNS = [
@@ -520,7 +520,7 @@ def _build_valid_tree(root: Path) -> None:
     _write(root / "docs/plan/risks.md", _fm("RISKS") + "# 风险\n\n| ID | 风险 |\n| --- | --- |\n| RISK-01 | 漂移 |\n")
     _write(root / "docs/adr/README.md", _fm("ADR-INDEX") + "# ADR\n\n| 编号 | 标题 |\n| --- | --- |\n| ADR-0001 | 框架 |\n")
     _write(root / "docs/adr/0001-x.md", _fm_adr(1) + "# ADR-0001\n")
-    _write(root / ".ai/bug-log.md", "# Bug 台账\n\n### BUG-001 示例\n")
+    _write(root / "tracking/bug-log.md", "# Bug 台账\n\n### BUG-001 示例\n")
     _write(root / "src/ir/ir.c", "/* 平台无关 */\nint x = 1;\n")
 
 

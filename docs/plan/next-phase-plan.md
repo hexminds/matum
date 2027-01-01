@@ -1,7 +1,7 @@
 ---
 title: Matum Next-Phase Development Plan (AI Handoff Playbook)
 doc_id: NEXT_PHASE_PLAN
-version: 0.22
+version: 0.23
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -14,7 +14,7 @@ This document summarizes completed items, active work, and upcoming slices (`NP-
 
 > **Archive note (2026-12-31, `CM-04` / `ADR-0074`)**: This document snapshots the `2026-12-30` (`8f6ba6e` / `TC-0240`) plan. Most listed items (`T-25` M1–M4, `NP-07`, `NP-10`, `NP-11`, `NP-14`, `NP-15`) have since landed. **See [compiler-maturity-plan.md](./compiler-maturity-plan.md) for the live cross-session progress board.**
 
-> Role: `source_of_truth: false` (derived execution plan). Authoritative phases & gates: [plan/roadmap.md](./roadmap.md); measured numbers: [development-status.md](../development-status.md); defects: [.ai/bug-log.md](../../.ai/bug-log.md).
+> Role: `source_of_truth: false` (derived execution plan). Authoritative phases & gates: [plan/roadmap.md](./roadmap.md); measured numbers: [development-status.md](../development-status.md); defects: [tracking/bug-log.md](../../tracking/bug-log.md).
 
 ---
 
@@ -23,7 +23,7 @@ This document summarizes completed items, active work, and upcoming slices (`NP-
 Read [AGENTS.md](../../AGENTS.md) and [charter.md](../charter.md) before starting:
 1. **Invariants `I-01`–`I-12`**: no dialect in `src/ir/` (`I-02`), single semantic pass (`I-03`), dual-frontend parity and fixed point (`I-05`), L2 bootstrap guardrails (`low-level-design.md` §12).
 2. **ADR first (`I-10`)**: L2/L3 contract changes require an `Accepted` ADR before editing code.
-3. **Strict scope**: one slice per task card with explicit file whitelist; log incidental bugs in `.ai/bug-log.md`.
+3. **Strict scope**: one slice per task card with explicit file whitelist; log incidental bugs in `tracking/bug-log.md`.
 4. **TDD & truthful evidence**: failing test first, never delete/weaken assertions, explicitly mark unverified surfaces.
 5. **Git & cross-repo boundaries**: no `git commit`/`push`/branch ops without user approval; external repos are read-only except new notes in `.ai/inbox/`.
 
@@ -79,7 +79,7 @@ flowchart TD
 
 1. Pick one unblocked slice and read its ADR, LLD, and target code.
 2. Confirm ADR is `Accepted` (otherwise draft and await approval).
-3. Create `.ai/task-cards/TC-XXXX-<slug>.md` with whitelist and decidable acceptance.
+3. Create `tracking/task-cards/TC-XXXX-<slug>.md` with whitelist and decidable acceptance.
 4. Record pre-change baseline test result.
 5. TDD red → green across both frontends where required.
 6. Run verification once at closeout (`python tools/verify.py`, `--bootstrap`, or `--docs-only`).

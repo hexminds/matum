@@ -1,7 +1,7 @@
 ---
 title: Matum Glossary
 doc_id: GLOSSARY
-version: 0.12
+version: 0.13
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -96,9 +96,9 @@ The four terms below are defined by ADR-0016. See `plan/roadmap.md` T-16 for rol
 
 | Term | Definition | Avoid Using |
 | --- | --- | --- |
-| Task card | Authorization boundary for an implementation task: `.ai/task-cards/TC-NNNN-*.md` | Ticket, todo |
+| Task card | Authorization boundary for an implementation task: `tracking/task-cards/TC-NNNN-*.md` | Ticket, todo |
 | Session handoff | Factual record of a collaboration round: `.ai/sessions/SESSION-YYYYMMDD-NN.md` | Log, notes |
-| Bug log | `.ai/bug-log.md`, append-only, six fields (symptom/root cause/fix/verification/lesson/ID) | Issue list |
+| Bug log | `tracking/bug-log.md`, append-only, six fields (symptom/root cause/fix/verification/lesson/ID) | Issue list |
 | Change level | L0–L3: see `process/change-control.md` §2 | Priority |
 | Gate | Mandatory pre-commit check (docs consistency, version lock, build & tests) | Hook (hooks only implement gates) |
 | Controlled doc | Frontmatter-bearing, version-locked `docs/**/*.md` and `AGENTS.md` | Formal doc |

@@ -136,6 +136,7 @@ def _is_doc_only_path(rel: str) -> bool:
     return (
         norm == ".verify_stamp.json"
         or norm.startswith(".ai/")
+        or norm.startswith("tracking/")
         or norm.startswith("docs/site/")
         or norm.endswith(".md")
     )

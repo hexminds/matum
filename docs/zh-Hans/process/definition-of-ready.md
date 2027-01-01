@@ -28,7 +28,7 @@ DoR 通过 ≠ 允许改白名单外的文件。
 
 | # | 检查项 | 判据 | 证据 |
 | --- | --- | --- | --- |
-| 1 | 任务卡已确认且白名单明确 | `status: Confirmed`；白名单与禁止项已填 | `.ai/task-cards/` |
+| 1 | 任务卡已确认且白名单明确 | `status: Confirmed`；白名单与禁止项已填 | `tracking/task-cards/` |
 | 2 | 关联 FR 验收标准原文引用 | 从 `requirements.md` 逐字复制 | 任务卡"依据" |
 | 3 | 变更级别与是否需 ADR 已判定 | L0–L3 写入卡；判断不清按高一级 | `AGENTS.md` §5 |
 | 4 | ADR 状态为 `Accepted` | L2/L3 必须有 Accepted 编号 | `ai-workflow.md` §3 |
