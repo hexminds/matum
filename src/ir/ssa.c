@@ -992,7 +992,8 @@ static void ssa_lower_copy_program_meta(IrProgram *ir, const IrProgram *meta) {
     ir->need_src_name = meta->need_src_name;
 
     for (int i = 0; i < meta->string_count; i++) {
-        int idx = ir_add_string(ir, meta->strings[i].value ? meta->strings[i].value : "");
+        int idx = ir_add_string_len(ir, meta->strings[i].value ? meta->strings[i].value : "",
+                                    meta->strings[i].len);
         if (idx >= 0 && idx < ir->string_count)
             ir->strings[idx].is_f64 = meta->strings[i].is_f64;
     }

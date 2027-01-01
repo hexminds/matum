@@ -279,6 +279,7 @@ typedef struct {
 typedef struct {
     char *label;
     char *value;
+    int len; /* 字符串字节长度（含内嵌 '\0'） */
     int is_f64;
 } IrLit;
 
@@ -325,6 +326,7 @@ IrOperand ir_new_temp(IrFunc *f, VarType type);
 int ir_new_label(IrFunc *f);
 
 int ir_add_string(IrProgram *p, const char *value);
+int ir_add_string_len(IrProgram *p, const char *value, int len);
 int ir_add_float(IrProgram *p, const char *value, int is_f64);
 
 IrGlobal *ir_add_global(IrProgram *p, const char *name, IrGlobalKind kind);

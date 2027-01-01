@@ -1585,7 +1585,7 @@ static ASTNode *parse_primary(Parser *p) {
 
     if (tok->type == TOK_STRING) {
         advance(p);
-        return at_line(ast_new_string(tok->literal), tok->line);
+        return at_line(ast_new_string_len(tok->literal, tok->literal_len), tok->line);
     }
 
     if (tok->type == TOK_CSTRING) {

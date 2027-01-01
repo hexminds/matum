@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 357 张：Confirmed 18、Done 310、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 358 张：Confirmed 18、Done 311、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -29,7 +29,7 @@
 | TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 
-### Done（310）
+### Done（311）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -343,6 +343,7 @@
 | TC-0355 | CM-21 S2: Built-in cstr type and c"..." literals (dual frontend) | L2 | 2027-01-01T19:38:00+08:00 | [TC-0355-cm21-s2-cstr-literals.md](TC-0355-cm21-s2-cstr-literals.md) |
 | TC-0356 | Fix BUG-167: dynamic realloc growth for L2 ext_* symbol tables | L2 | 2027-01-01T20:05:00+08:00 | [TC-0356-bug167-l2-ext-tables-dynamic-growth.md](TC-0356-bug167-l2-ext-tables-dynamic-growth.md) |
 | TC-0357 | Move project tracking records out of .ai/ and docs/ into tracking/ | L2 | 2027-01-01 | [TC-0357-move-tracking-records-out-of-ai.md](TC-0357-move-tracking-records-out-of-ai.md) |
+| TC-0358 | Fix BUG-163: exact byte length for str literals in stage0 and 16-byte {ptr, len} str in self-hosted compiler | L2 | 2027-01-01T20:34:00+08:00 | [TC-0358-bug163-str-len-nul.md](TC-0358-bug163-str-len-nul.md) |
 
 ### Completed（2）
 

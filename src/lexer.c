@@ -394,7 +394,7 @@ static Token *read_string_kind(Lexer *lex, int is_cstr) {
     }
 
     buf[i] = '\0';
-    return token_new(is_cstr ? TOK_CSTRING : TOK_STRING, buf, lex->line, start_col);
+    return token_new_len(is_cstr ? TOK_CSTRING : TOK_STRING, buf, i, lex->line, start_col);
 }
 
 static Token *read_string(Lexer *lex) { return read_string_kind(lex, 0); }

@@ -190,6 +190,11 @@ static int codegen_splice_ssa_funcs(IrProgram *base, const SsaProgram *ssa, IrPr
             break;
         }
     }
+    /* ssa_lower_to_ir_with_meta may append new string literals (e.g. "index out of bounds")
+     * that were not present in base->strings; preserve indices when splicing. */
+    for (int i = base->string_count; i < ssa_ir->string_count; i++) {
+        ir_add_string_len(base, ssa_ir->strings[i].value, ssa_ir->strings[i].len);
+    }
     return replaced;
 }
 

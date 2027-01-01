@@ -119,9 +119,12 @@ IrOperand ir_new_temp(IrFunc *f, VarType type) {
 
 int ir_new_label(IrFunc *f) { return f->next_label++; }
 
-int ir_add_string(IrProgram *p, const char *value) {
+int ir_add_string_len(IrProgram *p, const char *value, int len) {
+    if (len < 0)
+        len = value ? (int)strlen(value) : 0;
     for (int i = 0; i < p->string_count; i++) {
-        if (strcmp(p->strings[i].value, value) == 0)
+        if (p->strings[i].len == len &&
+            (len == 0 || memcmp(p->strings[i].value, value, (size_t)len) == 0))
             return i;
     }
     if (p->string_count >= p->string_cap)
@@ -131,10 +134,16 @@ int ir_add_string(IrProgram *p, const char *value) {
     char label[32];
     snprintf(label, sizeof(label), "matum_str%d", p->string_count);
     lit->label = safe_strdup(label);
-    lit->value = safe_strdup(value);
+    lit->value = (char *)malloc((size_t)len + 1);
+    if (value && len > 0)
+        memcpy(lit->value, value, (size_t)len);
+    lit->value[len] = '\0';
+    lit->len = len;
     lit->is_f64 = 0;
     return p->string_count++;
 }
+
+int ir_add_string(IrProgram *p, const char *value) { return ir_add_string_len(p, value, -1); }
 
 int ir_add_float(IrProgram *p, const char *value, int is_f64) {
     for (int i = 0; i < p->float_count; i++) {
@@ -149,6 +158,7 @@ int ir_add_float(IrProgram *p, const char *value, int is_f64) {
     snprintf(label, sizeof(label), "matum_flt%d", p->float_count);
     lit->label = safe_strdup(label);
     lit->value = safe_strdup(value);
+    lit->len = lit->value ? (int)strlen(lit->value) : 0;
     lit->is_f64 = is_f64;
     return p->float_count++;
 }

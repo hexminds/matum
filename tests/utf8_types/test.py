@@ -17,6 +17,12 @@ TEST_CASES = [
         "ExpectOutput": "5\n6",
     },
     {
+        "Name": "utf8_types/test_str_embedded_nul",
+        "File": "tests/utf8_types/test_str_embedded_nul.mtm",
+        "Type": "run",
+        "ExpectOutput": "4\n5\n0\n1\n4\n4\n4\n4",
+    },
+    {
         "Name": "utf8_types/test_rune_basic",
         "File": "tests/utf8_types/test_rune_basic.mtm",
         "Type": "run",

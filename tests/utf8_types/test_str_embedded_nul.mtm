@@ -1,0 +1,26 @@
+function id_str(s: str): str {
+    return s;
+}
+
+function take_len(s: str): usize {
+    return s.len;
+}
+
+function main(): i32 {
+    let s: str = "a\u0000bc";
+    let t: str = "x\0y\U00000000z";
+    let e: str = "";
+    let z: str = "\0";
+    let r: str = id_str(s);
+    let m: str = "";
+    m = s;
+    println(cast(i32, s.len));
+    println(cast(i32, t.len));
+    println(cast(i32, e.len));
+    println(cast(i32, z.len));
+    println(cast(i32, r.len));
+    println(cast(i32, take_len(s)));
+    println(cast(i32, take_len("a\u0000bc")));
+    println(cast(i32, m.len));
+    return 0;
+}

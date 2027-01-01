@@ -239,13 +239,23 @@ const char *tok_type_name(TokenType type) {
     }
 }
 
-Token *token_new(TokenType type, const char *literal, int line, int col) {
+Token *token_new_len(TokenType type, const char *literal, int len, int line, int col) {
     Token *tok = (Token *)malloc(sizeof(Token));
     tok->type = type;
-    tok->literal = strdup(literal);
+    if (len < 0)
+        len = literal ? (int)strlen(literal) : 0;
+    tok->literal = (char *)malloc((size_t)len + 1);
+    if (literal && len > 0)
+        memcpy(tok->literal, literal, (size_t)len);
+    tok->literal[len] = '\0';
+    tok->literal_len = len;
     tok->line = line;
     tok->col = col;
     return tok;
+}
+
+Token *token_new(TokenType type, const char *literal, int line, int col) {
+    return token_new_len(type, literal, -1, line, col);
 }
 
 void token_free(Token *tok) {

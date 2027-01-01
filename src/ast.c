@@ -1092,11 +1092,19 @@ ASTNode *ast_new_float(const char *value) {
     return node;
 }
 
-ASTNode *ast_new_string(const char *value) {
+ASTNode *ast_new_string_len(const char *value, int len) {
     ASTNode *node = ast_alloc(AST_STRING);
-    node->value = strdup(value);
+    if (len < 0)
+        len = value ? (int)strlen(value) : 0;
+    node->value = (char *)malloc((size_t)len + 1);
+    if (value && len > 0)
+        memcpy(node->value, value, (size_t)len);
+    node->value[len] = '\0';
+    node->value_len = len;
     return node;
 }
+
+ASTNode *ast_new_string(const char *value) { return ast_new_string_len(value, -1); }
 
 ASTNode *ast_new_cstring(const char *value) {
     ASTNode *node = ast_alloc(AST_CSTRING);

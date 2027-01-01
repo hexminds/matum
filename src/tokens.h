@@ -140,7 +140,8 @@ typedef enum {
 
 typedef struct {
     TokenType type;
-    char *literal; /* 字符串值（标识符名或数字文本等） */
+    char *literal;   /* 字符串值（标识符名或数字文本等） */
+    int literal_len; /* 字节长度（含内嵌 '\0'，-1 = 使用 strlen(literal)） */
     int line;
     int col;
 } Token;
@@ -150,6 +151,7 @@ const char *tok_type_name(TokenType type);
 
 /* 创建一个 Token */
 Token *token_new(TokenType type, const char *literal, int line, int col);
+Token *token_new_len(TokenType type, const char *literal, int len, int line, int col);
 
 /* 释放 Token */
 void token_free(Token *tok);

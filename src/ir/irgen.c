@@ -6837,7 +6837,7 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
             cx->ssa_last = ssa_value_imm(g_ssa_prog, type_make_pointer(TYPE_VOID), 0, "null");
         return ir_null();
     case AST_STRING: {
-        int idx = ir_add_string(P, node->value);
+        int idx = ir_add_string_len(P, node->value, node->value_len);
         if (cx->ssa_on && ssa_scalar_ok(TYPE_STRING))
             cx->ssa_last = ssa_value_str(g_ssa_prog, idx, node->value);
         IrOperand op = ir_none();
@@ -11781,7 +11781,7 @@ static void lower_global_var(ASTNode *stmt, int from_input) {
     }
     if (init->type == AST_STRING && is_string) {
         g->init_kind = IR_INIT_STRING;
-        g->init_str = ir_add_string(P, init->value);
+        g->init_str = ir_add_string_len(P, init->value, init->value_len);
     } else if (ast_is_contextual_int_lit(init, NULL, NULL, NULL) &&
                is_contextual_int_type(stmt->var_type)) {
         int_lit_fits_type(init, stmt->var_type, 1);

@@ -321,7 +321,7 @@ static void emit_load_scalar(EmitCtx *cx, IrOperand op) {
     case IRV_STR: {
         const char *label = cx->prog->strings[op.lit_index].label;
         g_be->emit_symbol_lea(cb, "rax", label);
-        buf_appendf(cb, "    mov edx, %d\n", (int)strlen(cx->prog->strings[op.lit_index].value));
+        buf_appendf(cb, "    mov edx, %d\n", cx->prog->strings[op.lit_index].len);
         break;
     }
     case IRV_CSTR: {
@@ -1063,7 +1063,7 @@ static void sysv_emit_string_pair(EmitCtx *cx, IrOperand op, const char *ptr_reg
     } else if (op.kind == IRV_STR) {
         const IrLit *lit = &cx->prog->strings[op.lit_index];
         g_be->emit_symbol_lea(cb, ptr_reg, lit->label);
-        buf_appendf(cb, "    mov %s, %d\n", len_reg, (int)strlen(lit->value));
+        buf_appendf(cb, "    mov %s, %d\n", len_reg, lit->len);
         return;
     }
     emit_load_scalar(cx, op);
@@ -3842,7 +3842,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         for (int i = 0; i < program->string_count; i++) {
             buf_appendf(&cb, "%s:\n", program->strings[i].label);
             const char *value = program->strings[i].value;
-            int len = (int)strlen(value);
+            int len = program->strings[i].len;
             for (int k = 0; k < len; k++)
                 g_be->emit_db(&cb, (unsigned int)(unsigned char)value[k]);
             g_be->emit_db(&cb, 0);
@@ -3908,7 +3908,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
         if (g->init_kind == IR_INIT_STRING) {
             const char *label = program->strings[g->init_str].label;
             g_be->emit_data_sym_qword(&cb, label);
-            g_be->emit_data_int(&cb, 8, (long long)strlen(program->strings[g->init_str].value));
+            g_be->emit_data_int(&cb, 8, (long long)program->strings[g->init_str].len);
         } else if (g->init_kind == IR_INIT_FLOAT) {
             g_be->emit_float_const(&cb, g->init_float, g->type == TYPE_F64);
         } else if (g->init_kind == IR_INIT_ARRAY) {

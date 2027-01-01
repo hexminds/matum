@@ -250,6 +250,7 @@ typedef struct ASTNode {
 
     /* AST_NUMBER, AST_IDENT, AST_STRING */
     char *value;
+    int value_len; /* 字节长度（AST_STRING 含内嵌 '\0'，0 = 默认用 strlen） */
 
     /* AST_IMPORT: 可选的导入别名（import "x" as alias;） */
     char *import_alias;
@@ -374,6 +375,7 @@ ASTNode *ast_new_unary(const char *op, ASTNode *expr);
 ASTNode *ast_new_number(const char *value);
 ASTNode *ast_new_float(const char *value);
 ASTNode *ast_new_string(const char *value);
+ASTNode *ast_new_string_len(const char *value, int len);
 ASTNode *ast_new_cstring(const char *value);
 ASTNode *ast_new_rune(const char *value);
 ASTNode *ast_new_unit(void);
