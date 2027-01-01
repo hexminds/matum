@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.53
+version: 0.54
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
@@ -22,7 +22,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | --- | --- | --- | --- | --- | --- |
 | P0 | **CM-01** | Re-verify Windows full baseline + sync `development-status.md` | — | **Done** (2026-12-31) | [development-status.md](../development-status.md) |
 | P0 | **CM-02** | Consume `tatum` `TC-503` receipt; re-verify Ubuntu `tcc 0.9.28rc` 109/109 zero warnings | `tatum` commits `TC-503` | **Done** (2027-01-01; Ubuntu `tcc 0.9.28rc` on `tatum` `f8b47ca2`: `109/109`, 0 errors, 0 warnings; receipt handled and deleted) | [SESSION-20270101-10](../../.ai/sessions/SESSION-20270101-10.md) |
-| P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | In Progress (matumc Linux host wiring `TC-0362`: stage0 failures 28→7 — `BUG-171` 20 fixed, `BUG-172` fixture assertions 3 fixed, compiler_pkg 43/43 + os_primitives_l2 both hosts; remaining 7 all tatum cross-repo: abi section-attrs/branch-relax 4 + UEFI subsystem 3, handoff receipt pending) | [TC-0360](../../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md), [TC-0362](../../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md) |
+| P0 | **CM-03** | `NP-13` full Linux language suite (close `RISK-02`) | — | In Progress (matumc Linux host wiring `TC-0362`: stage0 failures 28→7 — `BUG-171` 20 fixed, `BUG-172` fixture assertions 3 fixed, compiler_pkg 43/43 + os_primitives_l2 both hosts; `TC-0364` self-hosted matumc Linux suite 870/902→888/902 — Linux host dialect for explicit targets + POSIX dynamic-vtable emission + fixture gaps; remaining 14 = tatum cross-repo 7 (abi section-attrs/branch-relax 4 + UEFI subsystem 3) + `BUG-175` Linux Win32-shim 7) | [TC-0360](../../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md), [TC-0362](../../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md) |
 | P0 | **CM-04** | Sync stale controlled docs (`charter.md` §3.2, `next-phase-plan.md`) | — | **Done** (2026-12-31, `ADR-0074` Accepted; invariants `I-01`–`I-12` unchanged) | [ADR-0074](../adr/0074-charter-sync-implemented-capabilities.md) |
 | P1 | **CM-05** | P1-a batch 1: clear ptr/fn `lea` `incomplete = 1` in `irgen.c` (`L2365`/`L3422`/`L3446`) | CM-01 | **Done** (2026-12-31) | [TC-0290](../../tracking/task-cards/TC-0290-cm05-ssa-ptr-sub-diff-fnptr.md) |
 | P1 | **CM-06** | P1-a batch 2: clear remaining unary/binary/index/field/struct-assign `incomplete = 1` | CM-05 | **Done** (2026-12-31; `TYPE_STR .len` kept as fallback) | [TC-0291](../../tracking/task-cards/TC-0291-cm06-ssa-tuple-range.md) |
