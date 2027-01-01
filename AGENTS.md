@@ -1,285 +1,284 @@
 ---
-title: matum 开发协议（AI 与人类协作者入口）
+title: matum Development Protocol (AI and Human Collaborator Entry Point)
 doc_id: AGENTS
-version: 0.24
+version: 0.25
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
-# AGENTS.md — matum 开发协议
+# AGENTS.md — matum Development Protocol
 
-> 本文件是 AI 与人类协作者进入本仓库的唯一入口协议。
-> 它**不重复**受控文档的正文，只规定「怎么做」和「去哪里查」。
-> 事实以 `docs/` 下的受控文档为唯一来源（见 §7）；本文件与它们冲突时，以受控文档为准并立即修正本文件。
-> 若本机存在 `.local/AGENTS.local.md`（已 `.gitignore`，不入库），启动时先读它。
-
----
-
-## 0. 十一条红线（TL;DR）
-
-违反任意一条即视为本次任务失败，无论功能是否跑通。
-
-1. **不伪造结果**。未执行的测试不许说「已通过」；没看到的数字不许写进文档；失败要原样报出命令和报错。
-2. **不削弱测试**。不许为了变绿删用例、放宽断言、跳过套件、注释掉校验。测试是契约，不是障碍。
-3. **不改不变量**。`docs/charter.md` 的 I-01～I-12 是架构宪法。要动其中任何一条，必须先有 Accepted 状态的 ADR，否则停手问人。
-4. **不扩大范围**。只做任务卡（`.ai/task-cards/`）写明的改动。顺手发现的问题记账（`.ai/bug-log.md`），不当场改。
-5. **不越级升版**。受控文档正文改动必须 `version` +0.1 且与本次提交同批；一次提交不许连升两级；只改正文不升版 = 门禁失败。
-6. **不让 IR 泄漏方言**。`src/ir/` 只产平台无关三地址码，出现 `rax` / `xmm0` / `dword ptr` / `.intel_syntax` 等即架构破损。`tools/check_docs.py` 会扫。
-7. **不跳过门禁**。不用 `--no-verify`，不手改 `results.json`，不绕过 `tools/verify.py`。门禁报错就修根因。
-8. **不按进程名杀进程**。停自己启动的东西用 PID / 任务 id，禁止 `taskkill /IM`、`pkill -f` 这类批量终止（会误杀用户正在用的程序）。
-9. **不在未授权时提交**。`git commit` / `git push` / 建分支 / 建仓库，动手前必须有用户的明确许可。默认只改工作区。
-10. **不留悬空引用**。新增文档要登记进 `docs/index.md`；新增 ID（FR/NFR/RISK/T/ADR）要能被追踪矩阵找到；删除或改名要同步全部引用。
-11. **不改它库，跨仓需求走交接单**。本仓之外的一切仓（`platform`、`website`、`identity`、`lucia`、`fourpillars`、`admin`、`tatum` 等）对本会话**只读**：可读文件、可跑只读命令，**不得**编辑、新建、删除、改名，也不得 `git add` / `git commit` 把它们卷进提交。**唯一例外：允许在对方 `.ai/inbox/` 下新建交接单**（用户 2026-12-15 明确许可，替代原 `.workbuddy/inbox/`），约束是只增不删、不改对方已有文件、不动该目录之外任何路径。交接单内容按「事实 → 依据（路径/行号/提交号）→ 请求事项 → 验收建议 → 回执方式」五段写；对方处理完删除来单。并发场景（同一仓另一条工作线）同样适用：先发 inbox，不要伸手改。
+> This file is the single entry protocol for AI and human collaborators working in this repository.
+> It **does not duplicate** the body of controlled documents; it only defines "how to work" and "where to look."
+> Controlled documents under `docs/` are the single source of truth (see §7). If this file conflicts with them, follow the controlled document and fix this file immediately.
+> If `.local/AGENTS.local.md` exists on this machine (gitignored), read it first at session start.
 
 ---
 
-## 1. 优先级链
+## 0. Eleven Red Lines (TL;DR)
 
-冲突时按此顺序取上者：
+Violating any one of these marks the task as failed, regardless of whether the feature works.
+
+1. **Never fabricate results.** Do not claim unexecuted tests "passed." Do not write numbers you did not observe into docs. Report failed commands and errors verbatim.
+2. **Never weaken tests.** Do not delete cases, relax assertions, skip suites, or comment out checks to turn red into green. Tests are contracts, not obstacles.
+3. **Never alter invariants.** I-01–I-12 in `docs/charter.md` are the architectural constitution. Changing any of them requires an `Accepted` ADR first; otherwise stop and ask.
+4. **Never expand scope.** Only make changes authorized by the task card (`.ai/task-cards/`). Log incidental issues in `.ai/bug-log.md`; do not fix them inline.
+5. **Never skip version steps.** Every body edit to a controlled document must bump `version` by `+0.1` in the same commit. Never bump two steps at once. Editing body without bumping fails the gate.
+6. **Never leak dialect into IR.** `src/ir/` emits platform-independent three-address code only. Any `rax` / `xmm0` / `dword ptr` / `.intel_syntax` breaks the architecture. `tools/check_docs.py` scans for this.
+7. **Never bypass gates.** Do not use `--no-verify`, hand-edit `results.json`, or circumvent `tools/verify.py`. Fix the root cause when a gate fails.
+8. **Never kill processes by name.** Stop processes you launched by PID / task ID. Never use `taskkill /IM` or `pkill -f` (they can kill user applications).
+9. **Never commit without authorization.** Obtain explicit user permission before `git commit` / `git push` / creating branches / creating repos. Edit the working tree only by default.
+10. **Never leave dangling references.** Register every new doc in `docs/index.md`. Ensure every new ID (FR/NFR/RISK/T/ADR) appears in the traceability matrix. Update all references on delete or rename.
+11. **Never edit other repos; use handoff notes.** All external repos (`platform`, `website`, `identity`, `lucia`, `fourpillars`, `admin`, `tatum`, etc.) are **read-only** for this session: you may read files and run read-only commands, but **must not** edit, create, delete, rename, or `git add` / `git commit` them. **Sole exception: creating a new handoff note under the target repo's `.ai/inbox/`** (explicitly authorized by the user on 2026-12-15, replacing `.workbuddy/inbox/`). Constraints: append-only, do not edit existing files, do not touch any path outside `.ai/inbox/`. Write handoffs in five sections: "Facts → Basis (path/line/commit) → Requested Action → Verification Suggestion → Receipt Method." The receiver deletes the note after handling. The same rule applies to concurrent workstreams in this repo: drop an inbox note first instead of editing their files.
+
+---
+
+## 1. Priority Chain
+
+When sources conflict, the higher level wins:
 
 ```
-用户当前明确指令
-  > 受控文档（01-charter 的不变量 > 03-requirements > 05/06 设计契约 > 其余）
-    > 流程文档（docs/process/）
-      > 本文件
-        > 既有代码的现状习惯
+Explicit current user instruction
+  > Controlled documents (charter invariants > requirements > HLD/LLD contracts > others)
+    > Process docs (docs/process/)
+      > This file
+        > Existing code conventions
 ```
 
-「代码现在就是这么写的」**不是**理由。现状与文档冲突时，按 §12 处理。
+"The code is already written that way" is **not** a reason. When code and docs conflict, follow §12.
 
 ---
 
-## 2. 每次任务前必做（DoR）
+## 2. Before Every Task (DoR)
 
-对应 `docs/process/definition-of-ready.md`，L0/L1 可裁剪，L2/L3 必须全过。
+Corresponds to `docs/process/definition-of-ready.md`. L0/L1 may be trimmed; L2/L3 must pass every item.
 
-1. **读上下文**：`docs/index.md` → 与本任务相关的编号文档 → 相关 ADR → 相关模块源码与测试。
-2. **定级别**：按 §6 判定 L0/L1/L2/L3。判不准就按高一级处理。
-3. **拿任务卡与设计前置**：黄区及以上（含 L2/L3）必须先有 `.ai/task-cards/TC-XXXX-*.md` 且**在写实现代码前写清五要素设计方案**（改动点与文件、技术取向、兼容性与影响面、至少一条被否决方案及理由、验证方式与期望值来源），缺一项即视为没有方案，不得写实现代码（模板见 `docs/process/task-card.md`）。
-4. **列影响面**：要改的源文件、测试文件、文档文件；要新增/失效的 ID。
-5. **定验收**：每条验收标准必须是可判定的——能映射到具体用例、具体命令输出或具体文档条目。写不出可判定标准 = 需求没想清楚，回去问。
-6. **查歧义**：影响架构、不变量、公开契约的歧义，先问用户，不猜。
-7. **确认基线**：动手前先跑一次相关套件，知道「改之前是什么状态」。基线红的时候改代码，等于把旧 bug 记到自己账上。
-
----
-
-## 3. 需求分析
-
-- 先复述需求再动手：一句话说清「谁、在什么场景、要什么行为、怎么算完成」。
-- 边界条件显式列举：空输入、超长输入、非法字节、缺文件、权限不足、平台差异（MSVC / GAS）。
-- 与现有 FR/NFR 对齐：新需求要么归入已有编号，要么新增编号并登记进 `docs/requirements.md` 与 `docs/traceability.md`。
-- 不改需求范围。用户说的是 A，实现 B 就是错，哪怕 B 更好——把 B 写进建议里。
-- 需求与不变量冲突时，冲突本身就是结论：停下来说明「这条需求要求破坏 I-xx」，让人决策。
-- **1.0 前不保兼容**：正式版 1.0 发布前，处于开发态，不考虑历史兼容性与实现过程中的特性一致性维护。
+1. **Read context**: `docs/index.md` → relevant core docs → relevant ADRs → relevant source files and tests.
+2. **Classify level**: Assign L0/L1/L2/L3 per §6. When uncertain, round up.
+3. **Task card & design upfront**: Yellow zone and above (including L2/L3) require `.ai/task-cards/TC-XXXX-*.md` with a **five-element design plan before writing implementation code**: changes & files, technical approach, compatibility & impact, at least one rejected alternative with rationale, and verification method & expected value source. Missing any element means no plan and no implementation code (template: `docs/process/task-card.md`).
+4. **List impact**: Source files, test files, doc files to modify; IDs to add or retire.
+5. **Define acceptance**: Every criterion must be decidable—mapped to a concrete test case, command output, or doc entry. If you cannot write a decidable criterion, requirements are unclear; ask.
+6. **Resolve ambiguities**: Ask before guessing on anything affecting architecture, invariants, or public contracts.
+7. **Confirm baseline**: Run the relevant suite before editing so you know the pre-change state. Editing on a red baseline blames old bugs on your change.
 
 ---
 
-## 4. 代码实现
+## 3. Requirements Analysis
 
-- **跟随现状**：命名、缩进、错误处理、诊断格式，一律跟随同目录现有代码。不引入新的风格。
-- **管线单向**：lexer → parser → module → irgen → x64_ir → platform，不许反向依赖，不许跨层回调。新增阶段要 ADR。
-- **语义只解析一次**：类型检查、符号解析在 AST 阶段完成；IR 之后不再做语义判断。
-- **平台无关性**：`src/ir/` 与 `src/backend/` 的接口不得出现寄存器名、汇编助记符、目标文件格式。平台差异只允许存在于 `src/platform/`。
-- **确定性**：同样的输入必须产出逐字节相同的输出。禁止依赖哈希遍历顺序、时间戳、绝对路径、未初始化内存。
-- **内存**：`String` 是 `{ptr, len}` 胖指针，不是 C 字符串。分配失败必须走诊断路径，不许静默返回 NULL 继续跑。
-- **错误处理**：编译错误走统一诊断出口（带文件、行列、错误码），不许 `printf` 到 stdout 混进产物通道（自举走 stdin/stdout，stdout 只放产物）。
-- **不引入依赖**：新依赖需要 `docs/technology-selection.md` 的评估矩阵过一遍 + ADR。能用标准库解决的不引第三方。
-- **不做无关重构**：看见烂代码先记账。除非任务卡明确包含，否则不碰。
-- **保持可编译**：每个逻辑改动点后至少编译一次。不要攒一大坨再编译。
-- **L2 自举前端额外护栏**（BUG-043 / TC-0135，契约见 `docs/low-level-design.md` §12）：
-  - 写入全局状态（如 `diag`）的字节切片必须值拷贝，禁止保存 `cg.src` 等临时源缓冲指针；
-  - 往共享表新增枚举值/标志位（如 `sym_kind`）必须全仓 `grep` 全部读取点并显式过滤；
-  - 跨模块合并的模板表禁止裸按名字返回首个命中，查找须带可见性谓词；
-  - 改动 `compiler/src/*.mtm` 后收口必跑 `python tools/verify.py --bootstrap`（一键完成文档/协作门禁 + C11 全量 + L2 12 模块固定点 + L2 全量 0 Failed 复验；`python tools/verify.py` 默认只跑 C11）。
+- Restate the request before acting: one sentence covering who, scenario, desired behavior, and done criteria.
+- Enumerate edge cases explicitly: empty input, oversized input, invalid bytes, missing files, insufficient permissions, platform differences (MSVC / GAS).
+- Align with FR/NFR: map new requirements to existing IDs or add new IDs in `docs/requirements.md` and `docs/traceability.md`.
+- Do not change scope. If the user asks for A, implementing B is wrong even if B is better—put B in suggestions.
+- If a requirement conflicts with an invariant, the conflict itself is the conclusion: stop, state "this requirement breaks I-xx," and let the user decide.
+- **No backwards-compatibility guarantee before 1.0**: Prior to 1.0, the project is in active development and does not preserve historical compatibility or transitional feature parity.
 
 ---
 
-## 5. 测试要求
+## 4. Code Implementation
 
-对应 `docs/process/tdd-policy.md`。默认 TDD：先写会红的用例，再让它绿，再重构。
-
-- 每次代码改动必须配套测试改动，除非任务卡显式豁免并写明理由。
-- 用例三型：`run`（跑通比对输出）、`run_input`（喂 stdin）、`compile_error`（必须编译失败且诊断匹配）。选型见目标套件的 `meta.json`。
-- 覆盖三条路径：正常路径、边界条件、错误路径。只测 happy path 不算测过。
-- **升级失效用例处置**：语言或语义规则升级导致存量正例失效时，不许静默删除或弱化断言；若旧写法代表被新规则明确禁止的模式，必要时保留/迁入对应负例（改为 `compile_error` 并逐字断言新诊断文案），同时将原正例按最小面迁移至合法写法以保持原测试意图，并在任务卡记录依据。
-- 断言必须校验**具体值**，不许 `assert not null` 式空断言。
-- 例外：`asm { ... }` 原文透传块、GAS 后端在无 Linux 环境时——允许跳过，但必须在任务卡里写明「哪条用例未运行时验证、原因、剩余风险」，并登记进 `docs/plan/risks.md`。
-- 无法执行测试时，明确说出：哪条命令、什么报错、覆盖不到的范围。不许用「应该没问题」结案。
+- **Follow conventions**: Naming, indentation, error handling, and diagnostics follow surrounding code. Do not introduce new styles.
+- **Unidirectional pipeline**: `lexer → parser → module → irgen → x64_ir → platform`. No reverse dependencies or cross-layer callbacks. New stages require an ADR.
+- **Resolve semantics once**: Type checking and symbol resolution finish at AST lowering; no semantic decisions occur after IR.
+- **Platform independence**: `src/ir/` and `src/backend/` interfaces must not contain register names, assembly mnemonics, or object file formats. Platform differences belong only in `src/platform/`.
+- **Determinism**: Identical input must produce byte-identical output. Never depend on hash iteration order, timestamps, absolute paths, or uninitialized memory.
+- **Memory**: `String` is a `{ptr, len}` fat pointer, not a C string. Allocation failure must go through diagnostics—never silently return NULL and continue.
+- **Error handling**: Compiler errors use the unified diagnostic exit (file, line, column, error code). Never `printf` to stdout and pollute the artifact channel (bootstrap pipes stdin/stdout; stdout carries artifacts only).
+- **No new dependencies**: New dependencies require the evaluation matrix in `docs/technology-selection.md` plus an ADR. Use the standard library whenever possible.
+- **No unrelated refactors**: Log messy code instead of fixing it unless explicitly authorized by the task card.
+- **Keep it compiling**: Compile after each logical change rather than batching large uncompiled edits.
+- **L2 bootstrap frontend extra guardrails** (BUG-043 / TC-0135; contract in `docs/low-level-design.md` §12):
+  - Byte slices written into global state (e.g., `diag`) must be copied by value; never store pointers into temporary source buffers such as `cg.src`;
+  - Adding an enum value/flag to a shared table (e.g., `sym_kind`) requires grepping all read sites repo-wide and filtering explicitly;
+  - Merged cross-module template tables must not return the first bare-name match; lookups must carry a visibility predicate;
+  - After changing `compiler/src/*.mtm`, final verification must run `python tools/verify.py --bootstrap` (docs/collab gates + C11 full + L2 12-module fixed point + L2 full 0-Failed re-check; `python tools/verify.py` defaults to C11 only).
 
 ---
 
-## 6. 权限三级与变更分级
+## 5. Testing Requirements
 
-### 6.1 权限（绿 / 黄 / 红三区）
+Corresponds to `docs/process/tdd-policy.md`. Default is TDD: write a failing test first, make it pass, then refactor.
 
-| 级别 | 可自主 | 必须先获得确认 |
+- Every code change requires paired test changes unless the task card explicitly grants an exemption with rationale.
+- Three case types: `run` (compare stdout/exit), `run_input` (feed stdin), `compile_error` (must fail with matching diagnostic). Configure in the suite's `meta.json`.
+- Cover three paths: happy path, boundary conditions, and error paths. Happy path alone is insufficient.
+- **Handling tests invalidated by upgrades**: When a language/semantic upgrade invalidates an existing positive test, do not silently delete or weaken assertions. If the old pattern is now explicitly forbidden, keep/migrate it as a `compile_error` asserting the exact new diagnostic, migrate the original positive case minimally to preserve its intent, and record the basis on the task card.
+- Assertions must check **concrete values**—no vacuous `assert not null` checks.
+- Exceptions: raw `asm { ... }` passthrough blocks and GAS backend without a Linux environment may be skipped, provided the task card records which case was not runtime-verified, why, and remaining risk, and logs it in `docs/plan/risks.md`.
+- When a test cannot be run, state the exact command, error, and uncovered scope. Never conclude with "should be fine."
+
+---
+
+## 6. Three-Tier Permissions & Change Classification
+
+### 6.1 Permissions (Green / Yellow / Red)
+
+| Tier | Autonomous | Requires Prior Approval |
 | --- | --- | --- |
-| 🟢 **绿区** | 读文件、跑体检与测试、补测试、改文档措辞与格式 | — |
-| 🟡 **黄区** | 在已批准任务卡白名单内改 `src/` `compiler/` `tests/` `docs/` `.ai/` `tools/` 并构建测试 | **事前确认任务卡与五要素设计方案**；任务范围或验收标准变更 |
-| 🔴 **红区** | 仅可起草草稿 | 改不变量或本文件红线、改公开契约/CLI/IR、删除受控文档、`git add/commit/branch/push` 等版本控制写操作 |
+| 🟢 **Green** | Read files, run health checks and tests, add tests, polish doc wording/formatting | — |
+| 🟡 **Yellow** | Edit `src/` `compiler/` `tests/` `docs/` `.ai/` `tools/` and build/test within an approved task card whitelist | **Prior approval of the task card and five-element design plan**; scope or acceptance changes |
+| 🔴 **Red** | Draft proposals only | Changing invariants or red lines in this file, public contracts/CLI/IR, deleting controlled docs, `git add/commit/branch/push` |
 
-判断不清按高一级处理。红区动作无论是否已在计划中，都要先获用户明确许可。工作区写权限不包含删目录、改 `platform/` 下的许可文件。
+When uncertain, round up to the higher tier. Red-zone actions always require explicit user permission even if listed in a plan. Workspace write permission does not include deleting directories or editing license files under `platform/`.
 
-### 6.2 变更分级
+### 6.2 Change Classification
 
-| 级别 | 判据 | 必需产物 |
+| Level | Criteria | Required Artifacts |
 | --- | --- | --- |
-| **L0** | 注释、错别字、格式、文档措辞 | 无卡；文档改动仍需升版 |
-| **L1** | 单文件内实现改动，不改公开契约、不改行为 | 可无卡；必须有测试或说明为何无需 |
-| **L2** | 跨模块、改公开契约/IR 契约/CLI、新增阶段、改不变量实现方式 | **任务卡 + ADR（若触及架构决策）+ 追踪矩阵更新** |
-| **L3** | 改不变量本身、换工具链、换语言、改许可、破坏性 CLI 变更 | **任务卡 + Accepted ADR + 用户显式批准 + 迁移方案** |
+| **L0** | Comments, typos, formatting, doc wording | No card required; controlled doc edits still bump version |
+| **L1** | Single-file implementation change; no public contract or behavior change | Card optional; test required or rationale why not |
+| **L2** | Cross-module, public/IR/CLI contract changes, new stages, invariant implementation changes | **Task card + ADR (if architectural) + traceability update** |
+| **L3** | Invariant changes, toolchain/language/license changes, breaking CLI changes | **Task card + Accepted ADR + explicit user approval + migration plan** |
 
-判不准 → 取高一级。L2/L3 无卡动手 = 违规。
+When uncertain, round up. Acting on L2/L3 without a task card is a violation.
 
 ---
 
-## 7. 单一事实源速查
+## 7. Single Source of Truth Quick Reference
 
-要查某个事实，只去这里，别去别处，也别凭记忆：
+To look up a fact, go only to its authoritative source:
 
-| 想知道 | 唯一来源 |
+| Question | Single Source of Truth |
 | --- | --- |
-| 文档总目录、该读哪几篇 | `docs/index.md` |
-| 项目是什么、不做什么、不变量、原则 | `docs/charter.md` |
-| 某个术语的准确定义 | `docs/glossary.md` |
-| 有哪些功能需求 / 非功能需求 | `docs/requirements.md` |
-| 为什么用这个工具链/依赖版本 | `docs/technology-selection.md` |
-| 分层、模块边界、数据流、双前端关系 | `docs/high-level-design.md` |
-| 阶段契约、IR 契约、调用约定、类型布局、命名、诊断、CLI | `docs/low-level-design.md` |
-| 需求 ↔ 设计 ↔ 测试的对应关系 | `docs/traceability.md` |
-| 安全边界、已知风险面 | `docs/security-privacy.md` |
-| 环境怎么配、命令怎么跑、踩过哪些坑 | `docs/operations.md` |
-| 某个架构决策为什么这么定 | `docs/adr/README.md` + 对应 ADR |
-| 接下来做什么、做到哪了 | `docs/plan/roadmap.md`、`docs/development-status.md` |
-| 有哪些风险、缓解到哪一步 | `docs/plan/risks.md` |
-| 流程怎么走（工作流/门禁/分层测试/交接…） | `docs/process/dev-test-playbook.md`、`docs/process/*.md` |
-| 本次任务的授权边界与五要素方案 | `.ai/task-cards/TC-XXXX-*.md`（索引 `.ai/task-cards/INDEX.md`） |
-| 历史 Bug 与结论 | `.ai/bug-log.md` |
-| 跨 AI 排障速查索引 | `.ai/handoff-practices.md` |
-| 上次干到哪、下次从哪接 | `.ai/sessions/` 最新一篇（索引 `.ai/sessions/INDEX.md`） |
-| 外部资料出处 | `docs/reference/sources.md` |
+| Doc map, what to read | `docs/index.md` |
+| Vision, non-goals, invariants, principles | `docs/charter.md` |
+| Exact term definitions | `docs/glossary.md` |
+| Functional / non-functional requirements | `docs/requirements.md` |
+| Toolchain / dependency rationale and versions | `docs/technology-selection.md` |
+| Layering, module boundaries, dual-frontend matrix | `docs/high-level-design.md` |
+| Stage/IR/ABI/layout/mangling/diagnostic/CLI contracts | `docs/low-level-design.md` |
+| FR/NFR ↔ design ↔ test mapping | `docs/traceability.md` |
+| Security boundaries, threat model | `docs/security-privacy.md` |
+| Setup, commands, known pitfalls | `docs/operations.md` |
+| Architectural decision rationale | `docs/adr/README.md` + specific ADR |
+| Roadmap and current status | `docs/plan/roadmap.md`, `docs/development-status.md` |
+| Risks and mitigations | `docs/plan/risks.md` |
+| Workflows, gates, tiered testing, handoffs | `docs/process/dev-test-playbook.md`, `docs/process/*.md` |
+| Current task whitelist & five-element plan | `.ai/task-cards/TC-XXXX-*.md` (index: `.ai/task-cards/INDEX.md`) |
+| Historical bugs and resolutions | `.ai/bug-log.md` |
+| Reusable cross-AI troubleshooting notes | `.ai/handoff-practices.md` |
+| Latest session progress and next step | Latest `.ai/sessions/` note (index: `.ai/sessions/INDEX.md`) |
+| External references | `docs/reference/sources.md` |
 
-**运行数字不在文档里。** 用例数、通过率、行数、耗时一律现跑现取；文档只写「怎么跑」和「判定标准」。
+**Runtime numbers do not belong in general docs.** Case counts, pass rates, line counts, and timings are measured on demand; docs record only *how to run* and *pass criteria*.
 
 ---
 
-## 8. 构建与验证（纯 Python 跨平台入口）
+## 8. Build & Verification (Pure Python Cross-Platform Entry Points)
 
-### 8.1 环境
+### 8.1 Environment
 
-无需手动初始化终端环境变量：`python tools/build.py`、`python tools/bootstrap.py`、`python tools/verify.py` 均通过 `vswhere.exe` + `Launch-VsDevShell.ps1` 自动加载 MSVC 与 Windows SDK，并经 `tools/env_config.py` 自动探测兄弟仓 `tatum` / `tatum-link` 与 `MATUM_LIB_PATH`。首次克隆建议先跑一次体检与钩子初始化：
+No manual terminal environment setup is required: `python tools/build.py`, `python tools/bootstrap.py`, and `python tools/verify.py` auto-load MSVC and the Windows SDK via `vswhere.exe` + `Launch-VsDevShell.ps1`, and auto-detect sibling `tatum` / `tatum-link` and `MATUM_LIB_PATH` via `tools/env_config.py`. On a fresh clone:
 
 ```sh
 python tools/setup_hooks.py
 python tools/doctor.py
 ```
 
-要求：MSVC 14.51（VS 18）、Windows SDK 10.0.26100、CMake 4.3.1、Ninja、Python ≥ 3.10（本机实测 Win 3.13 / macOS 3.10.0；各平台编译环境最低版本详见 `docs/process/build-environment-requirements.md`）。版本表与坑见 `docs/operations.md`。
+Requirements: MSVC 14.51 (VS 18), Windows SDK 10.0.26100, CMake 4.3.1, Ninja, Python ≥ 3.10 (tested on Win 3.13 / macOS 3.10.0; per-platform matrix in `docs/process/build-environment-requirements.md`). See `docs/operations.md` for version tables and pitfalls.
 
-### 8.2 构建与自举
-
-```sh
-python tools/build.py                  # Debug 增量构建（build/debug/matumc）
-python tools/build.py -c release       # Release 增量构建（build/release/matumc）
-python tools/build.py --clean          # 清空目标构建目录后重建
-python tools/bootstrap.py --mode l2    # L2 12 模块自举固定点验证
-python tools/bootstrap.py --mode all   # L1 + L2 自举固定点验证
-```
-
-### 8.3 测试
+### 8.2 Build & Bootstrap
 
 ```sh
-python tools/test.py -c arrays         # T1：单套件快测
-python tools/test.py --fast            # T2：快速回归（跳过 compiler_pkg/limits/rom8086/x64_os）
-python tools/test.py                   # T3：并发全量（不含 compiler_pkg，6 路）
-python tools/test.py --include-bootstrap # T3+：含 compiler_pkg
-python tools/test.py --report          # 全量并生成报告
+python tools/build.py                  # Debug incremental build (build/debug/matumc)
+python tools/build.py -c release       # Release incremental build (build/release/matumc)
+python tools/build.py --clean          # Clean target build dir and rebuild
+python tools/bootstrap.py --mode l2    # L2 12-module bootstrap fixed-point check
+python tools/bootstrap.py --mode all   # L1 + L2 bootstrap fixed-point check
 ```
 
-退出码：全部通过 `0`，有失败 `1`——不要用「输出里有 PASS 字样」代替退出码判断。套件契约与四档分层策略见 `docs/process/tdd-policy.md` 与 `docs/process/dev-test-playbook.md`。
-
-### 8.4 统一验证入口（`tools/verify.py`）
+### 8.3 Tests
 
 ```sh
-python tools/verify.py --docs-only            # T0：纯文档任务卡门禁（检测到代码改动会中止）
-python tools/verify.py --gates-only           # T0+：纯文档/索引/预算/站点门禁（不拦截代码改动，供 Handoff 补文档后秒级复验）
-python tools/verify.py --category arrays      # T1：文档门禁 + 构建 + 单套件 TDD 快测
-python tools/verify.py --fast                 # T2：文档门禁 + 构建 + 快速回归
-python tools/verify.py                        # T3：门禁+构建+C11并发（不含 compiler_pkg；写 .verify_stamp.json）
-python tools/verify.py --bootstrap            # T4：T3(含 compiler_pkg)+L2固定点+L2全量(含 compiler_pkg)
-python tools/verify.py --force                # 忽略 .verify_stamp.json 指纹缓存，强制重跑构建与全量测试
-python tools/verify.py --report               # 全量验证并额外生成 results.json + report.html
-python tools/verify.py --no-tests             # 文档门禁 + 构建，不跑测试
-python tools/verify.py --staged               # 只校验已暂存内容
+python tools/test.py -c arrays         # T1: single-suite fast test
+python tools/test.py --fast            # T2: fast regression (skips compiler_pkg/limits/rom8086/x64_os)
+python tools/test.py                   # T3: parallel full run (excl. compiler_pkg, 6 workers)
+python tools/test.py --include-bootstrap # T3+: includes compiler_pkg
+python tools/test.py --report          # Full run with HTML/JSON report
 ```
 
-它是交付前的**唯一**判定标准（两段式收口：代码冻结后跑 **1 次** T3/T4，拿到实测数字写入 `status.md`/任务卡/`.ai/sessions/` 并刷新索引后，只要代码与测试零改动，只跑 `--gates-only` 或复用 `.verify_stamp.json` 的显式 `[SKIP]`，**禁止**重复跑全量测试）：
+Exit codes: `0` all passed, `1` any failure—never judge by searching for "PASS" in stdout. See `docs/process/tdd-policy.md` and `docs/process/dev-test-playbook.md`.
+
+### 8.4 Unified Verification (`tools/verify.py`)
+
+```sh
+python tools/verify.py --docs-only            # T0: docs-only gate (aborts if code changed)
+python tools/verify.py --gates-only           # T0+: docs/index/budget/site gates (allows code diffs)
+python tools/verify.py --category arrays      # T1: gates + build + single suite
+python tools/verify.py --fast                 # T2: gates + build + fast regression
+python tools/verify.py                        # T3: gates + build + C11 parallel (writes .verify_stamp.json)
+python tools/verify.py --bootstrap            # T4: T3(incl. compiler_pkg) + L2 fixed point + L2 full
+python tools/verify.py --force                # Ignore .verify_stamp.json cache, force rebuild & full run
+python tools/verify.py --report               # Full run plus results.json + report.html
+python tools/verify.py --no-tests             # Gates + build only
+python tools/verify.py --staged               # Check staged content only
+```
+
+This is the **sole** pre-delivery verdict (two-stage closeout: after code freeze, run T3/T4 **once**, record measured numbers in task card / `.ai/sessions/` and refresh indices; while code and tests stay unchanged, run only `--gates-only` or rely on `.verify_stamp.json` `[SKIP]`—**never** repeat full tests for docs-only updates):
 
 ```
 check_docs.py → doc_version.py --check → gen_ai_index.py --check → check_context_budget.py → gen_docs_site.py --check → format.py --check (changed src/*.{c,h}) → build + test [→ bootstrap]
 ```
 
-### 8.5 工具脚本
+### 8.5 Utility Scripts
 
-| 脚本 | 作用 |
+| Script | Purpose |
 | --- | --- |
-| `python tools/doctor.py` | 零副作用环境体检与上游 `tatum` 能力探针 |
-| `python tools/check_docs.py` | 文档规则校验；`--selftest` 验证规则有效性 |
-| `python tools/doc_version.py --check` | 版本锁：正文改动必须 `+0.1`、禁连升两级、新文档必须 `0.1` |
-| `python tools/doc_version.py --bump <files>` | 批量升版（`+0.1`） |
-| `python tools/gen_ai_index.py [--check]` | 生成/校验 `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md`（自动状态看板） |
-| `python tools/check_context_budget.py` | AI 启动与记录体积预算门禁 |
-| `python tools/gen_docs_site.py [--check]` | Markdown → `docs/site/`（不入库） |
-| `python tools/format.py [--check] [files]` | C11 源码 `.clang-format` 格式化/检查（改动 `src/**/*.{c,h}` 时收口前必跑） |
-| `python tools/notify.py --type <done\|attention\|fail>` | 提示音；`--dry-run` 只看不发 |
+| `python tools/doctor.py` | Zero-side-effect env check and upstream `tatum` capability probe |
+| `python tools/check_docs.py` | Doc rule validation; `--selftest` verifies rule effectiveness |
+| `python tools/doc_version.py --check` | Version lock: body edits must bump `+0.1`, no double bumps, new docs start at `0.1` |
+| `python tools/doc_version.py --bump <files>` | Batch bump (`+0.1`) |
+| `python tools/gen_ai_index.py [--check]` | Generate/verify `.ai/sessions/INDEX.md`, `.ai/task-cards/INDEX.md`, and `.ai/STATUS.md` |
+| `python tools/check_context_budget.py` | AI startup and record size budget gate |
+| `python tools/gen_docs_site.py [--check]` | Render Markdown → `docs/site/` (gitignored) |
+| `python tools/format.py [--check] [files]` | C11 `.clang-format` formatter/checker (required before closeout if `src/**/*.{c,h}` changed) |
+| `python tools/notify.py --type <done\|attention\|fail>` | Notification sound; `--dry-run` previews without playing |
 
 ---
 
-## 9. 文档规范
+## 9. Documentation Conventions
 
-### 9.1 受控文档
+### 9.1 Controlled Documents
 
-受控范围：`docs/01-`～`09-`、`docs/adr/*.md`、`docs/plan/*.md`、`docs/process/*.md`、`docs/reference/*.md`、`docs/design/*.md`、`docs/implementation/*.md`。
+Scope: `docs/*.md` (excluding `development-log.md`), `docs/adr/*.md`, `docs/plan/*.md`, `docs/process/*.md`, `docs/reference/*.md`, `docs/design/*.md`, `docs/implementation/*.md`.
 
-frontmatter 必备六个键：
+Required six frontmatter keys:
 
 ```yaml
 ---
-title: 文档标题
+title: Document Title
 doc_id: DOC-05
 version: 0.1
 status: Accepted        # Draft | Accepted | Deprecated
 owner: funnyddq
 last_reviewed: 2026-11-15
-source_of_truth: 是      # 是 | 否（否 = 派生/参考）
+source_of_truth: true   # true | false (false = derived/reference/mirror)
 ---
 ```
 
-ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superseded | Rejected`。
+ADRs use `adr_id: ADR-0001` instead of `doc_id`, and `status` also allows `Proposed | Superseded | Rejected`.
 
-规则：
-- 正文实质改动 → `version` +0.1，且与改动**同一次提交**。禁止连升两级。
-- 只改格式/错别字 → 也升版（L0 不豁免版本锁）。
-- 新增文档 → 从 `0.1` 起步，且必须登记进 `docs/index.md`。
-- 状态变更（Draft→Accepted 等）走 `docs/process/document-versioning.md` 的状态机。
-- **英文默认口径**：存量历史中文文档不动；**所有新增文档/ADR/任务卡/交接/注释/提交默认英文为唯一事实源**，`docs/zh-Hans/` 放可选中文镜像（`doc_id`/`adr_id` 同英文，免升版）。
-- 详细 SOP 与报错修法见 `docs/process/document-versioning.md`。
-- **选型与 ADR 四要素**：写技术选型或 ADR 必按 `docs/technology-selection.md` 顶部要求包含「背景与问题、备选方案对比、结论与取舍理由、完整正/反代码示例」，禁以一行摘要代替代码块。
+Rules:
+- Substantive body edit → bump `version` by `+0.1` in the **same commit**. No double bumps.
+- Formatting/typo-only edit → still bumps (L0 is not exempt from the version lock).
+- New doc → starts at `0.1` and must be registered in `docs/index.md`.
+- Status transitions (`Draft` → `Accepted`, etc.) follow `docs/process/document-versioning.md`.
+- **English-first policy**: **English is the default single source of truth** for all new/translated docs, ADRs, task cards, handoffs, comments, and commits. Optional Chinese mirrors live under `docs/zh-Hans/` with matching `doc_id`/`adr_id`, `source_of_truth: false`, and are exempt from version bumps.
+- See `docs/process/document-versioning.md` for SOPs and error fixes.
+- **Tech selection & ADR four elements**: Include background & problem, alternatives comparison, decision & rationale, and complete positive/negative code examples (see top of `docs/technology-selection.md`).
 
-### 9.2 非受控文档
+### 9.2 Uncontrolled Documents
 
-- 本文件（`AGENTS.md`）特殊：**带 frontmatter、参与版本锁**（与 `docs/` 同规则），但不登记进 `docs/index.md`（它是入口不是被索引对象）。
-- `README.md`、`.ai/**`（任务卡、会话交接、缺陷台账）、`docs/index.html`：不进版本锁，不要求 frontmatter。
-- Markdown 是唯一事实源；HTML 是派生产物。新写内容一律写 `.md`，不为 `.md` 手写 HTML 副本（`docs/design/*.html`、`docs/implementation/*.html` 为历史遗留，已标 `Deprecated`，见 ADR-0011）。
-- 中文文档用中文标点；代码、路径、命令、标识符用半角。
+- This file (`AGENTS.md`) is special: it carries frontmatter and **participates in the version lock**, but is not listed in `docs/index.md`.
+- `README.md`, `.ai/**` (task cards, sessions, bug log), and `docs/index.html` are outside the version lock.
+- Markdown is the single source of truth; HTML is derived (`docs/design/*.html` and `docs/implementation/*.html` are legacy `Deprecated` copies per ADR-0011).
 
 ---
 
-## 10. 提交规范
+## 10. Commit Conventions
 
-格式（由 `.githooks/commit-msg` 自动校验，三仓统一英文与前置锚点）：
+Format (enforced by `.githooks/commit-msg`; English with leading anchor across all three repos):
 
 ```
 <type>(<scope>): <ANCHOR> <subject>
@@ -288,74 +287,69 @@ ADR 用 `adr_id: ADR-0001` 替代 `doc_id`，`status` 另含 `Proposed | Superse
 - detail 2
 ```
 
-- `type`：`feat` `fix` `perf` `refactor` `test` `docs` `build` `ci` `chore` `style` `revert`
-- `scope`：`ir` `backend` `parser` `lexer` `cli` `platform` `tests` `docs` `tools` `build` `plan`
-- **锚点**：冒号后首位无方括号（`TC-xxxx`/`ADR-xxxx`/`FR-xx`/`NFR-xx`/`RISK-xx`/`BUG-xxx`/`ENV-REPRO`/`TRI-REPO`）。`fix(...)` 须单独提交并引用已在 `.ai/bug-log.md` 登记的 `BUG-xxx`（`check_commit_msg.py` 硬门禁）。
-- 默认使用英文撰写提交信息（与双语英文事实源口径一致）。
-- 一次提交只做一件事。文档升版与代码改动可以同批（版本锁要求），但无关改动不许混进来。
-- 提交前必须已完成 1 次 `python tools/verify.py`（改 L2 时加 `--bootstrap`）全绿并把实际输出贴进交付说明。**授权提交直通规则**：用户回复「提交」时，若代码/测试自本轮全绿后零改动（含 Handoff 补文档），**直接 `git add` + `git commit`**（依赖 `.githooks/pre-commit` 秒级校验），**严禁**再次运行 `verify.py` / `test.py` / `bootstrap.py`。
-- 主分支固定 `master`（已配置远端 `origin` 与 `.github/workflows/ci.yml`，单人维护期），分支策略见 `docs/process/branching-strategy.md`。
+- `type`: `feat` `fix` `perf` `refactor` `test` `docs` `build` `ci` `chore` `style` `revert`
+- `scope`: `ir` `backend` `parser` `lexer` `cli` `platform` `tests` `docs` `tools` `build` `plan`
+- **Anchor**: First token after colon, no brackets (`TC-xxxx`/`ADR-xxxx`/`FR-xx`/`NFR-xx`/`RISK-xx`/`BUG-xxx`/`ENV-REPRO`/`TRI-REPO`). `fix(...)` must be a separate commit referencing a `BUG-xxx` registered in `.ai/bug-log.md` (enforced by `check_commit_msg.py`).
+- Write commit messages in English by default.
+- One commit per logical change. Version bumps travel with their doc edits; never mix unrelated edits.
+- Before committing, pass 1 run of `python tools/verify.py` (with `--bootstrap` if L2 changed) and paste actual output into the delivery note. **Authorized commit fast-path**: When the user replies "提交" / "commit" and code/tests are unchanged since the green run (including docs-only handoffs), run `git add` + `git commit` directly (relying on `.githooks/pre-commit`)—**do not** re-run `verify.py` / `test.py` / `bootstrap.py`.
+- Default branch is `master` (remote `origin` + `.github/workflows/ci.yml`); see `docs/process/branching-strategy.md`.
 
 ---
 
-## 11. 绝对禁止
+## 11. Strictly Forbidden
 
-- 伪造、推测、编造任何测试结果、用例数量、构建输出、错误信息。
-- 删除或弱化测试以换取通过；修改 `tests/results.json` 或 `report.html` 掩盖失败。
-- 用 `--no-verify` 跳过钩子；临时改 `tools/check_docs.py` 的规则让门禁过（要改规则就按 L2 走 ADR）。
-- 在 `src/ir/` 引入平台方言；在非 `src/platform/` 处判 `#ifdef _WIN32`。
-- 向 `stdout` 输出非产物内容（会污染自举管道）。
-- `taskkill /IM` / `pkill -f` 批量杀进程；`rm -rf` 作用在未确认的路径上。
-- 未经授权 `git commit` / `push` / 建分支 / 建仓库 / 删分支。
-- 把 `platform/` 下的许可与声明文件当普通代码改。
-- 在文档里写会过期的运行数字（用例数、耗时、覆盖率百分比）——写判定标准，不写快照。
-
----
-
-## 12. 发现不一致时
-
-代码与文档打架是常态，处理方式固定：
-
-1. **停手**，别顺手改。先判定谁是对的：对照 `charter.md` 的不变量 → 相关 ADR 的决策理由 → 现有测试的断言。
-2. **记账**：写进 `.ai/bug-log.md`（编号 `BUG-xxx`），含现象、位置、判定、建议修法。
-3. **分级**：
-   - 文档写错了 → L0/L1，直接修文档 + 升版（若在本次任务白名单内）。
-   - 代码违背了不变量 → L2，需要 ADR 或修复任务卡。
-   - 不变量本身该改 → L3，必须用户批准。
-4. **报告**：在交付说明里单列「发现的不一致」，写清是否已修、是否待办，不许静默吞掉。
-5. **不扩大本次范围**：除非不一致直接阻塞当前任务，否则只记账不动手。
+- Fabricating, guessing, or inventing test results, case counts, build output, or error messages.
+- Deleting or weakening tests to pass; editing `tests/results.json` or `report.html` to hide failures.
+- Using `--no-verify` to skip hooks; weakening `tools/check_docs.py` to bypass gates.
+- Introducing platform dialect into `src/ir/`; using `#ifdef _WIN32` outside `src/platform/`.
+- Writing non-artifact content to `stdout` (corrupts bootstrap pipes).
+- Bulk-killing via `taskkill /IM` / `pkill -f`; running `rm -rf` on unverified paths.
+- Running `git commit` / `push` / branch ops without authorization.
+- Treating license/notice files under `platform/` as ordinary editable code.
+- Putting ephemeral runtime numbers (case counts, timings, coverage %) in non-status docs.
 
 ---
 
-## 13. 交付前检查
+## 12. When You Find an Inconsistency
 
-逐项打勾，任何一项打不上就别说「完成」：
+Code/doc drift happens. Follow this fixed procedure:
 
-- [ ] 改动过 `src/**/*.{c,h}` 时，已在终验前运行 `python tools/format.py <files>`（`tools/verify.py` 门禁已内置 `format.py --check`）
-- [ ] 代码冻结后已完成 1 次 `python tools/verify.py`（改动 L2 时加 `--bootstrap`）全绿（贴实际输出，不贴「预期」）；Handoff 补文档后已跑通 `python tools/verify.py --gates-only`（禁止因仅改文档重跑全量测试）
-- [ ] 新增/修改用例与需求编号一一对应
-- [ ] 受控文档已按 §9.1 升版，`doc_version.py --check` 通过
-- [ ] `.ai/sessions/INDEX.md`、`.ai/task-cards/INDEX.md` 与 `.ai/STATUS.md` 已通过 `python tools/gen_ai_index.py` 更新（日常 L0/L1/L2 任务无需手工改写 `docs/development-status.md` 或 `development-log.md`，仅里程碑大阶段切换时更新）
-- [ ] 新学到的可复用排障要点已补入 `.ai/handoff-practices.md`（无则写明）
-- [ ] 新文档已登记进 `docs/index.md`
-- [ ] 触及架构决策的，有对应 ADR 且状态正确
-- [ ] `docs/traceability.md` 已同步（若需求/用例变化）
-- [ ] `.ai/bug-log.md` 已登记本次发现的所有**已入库代码的真实缺陷**（未修标 `Open`，当场修复标 `Fixed` 并附提交号/任务卡；本次开发中尚未入库的在改代码问题直接修复，无需登记 `BUG-xxx`）
-- [ ] `.ai/sessions/` 写了本次交接（干了什么、验证结果、下次从哪接）
-- [ ] `git diff` 里没有无关改动
-- [ ] 交付说明含：改动清单、验证证据、剩余风险、未完成项、发现的不一致
-- [ ] 需要提交的，已获得用户许可
+1. **Stop**—do not fix it inline. Decide what is right: `charter.md` invariants → ADR rationale → existing test assertions.
+2. **Log it** in `.ai/bug-log.md` (`BUG-xxx`) with symptom, location, verdict, and suggested fix.
+3. **Classify**: doc wrong → L0/L1 (fix + bump if in whitelist); code breaks invariant → L2 (ADR or fix card); invariant itself wrong → L3 (user approval).
+4. **Report** under a dedicated "Discovered Inconsistencies" section in the delivery note—fixed or pending, never silently swallowed.
+5. **Do not expand scope** unless the inconsistency directly blocks the current task.
 
 ---
 
-## 14. 提示音
+## 13. Pre-Delivery Checklist
 
-阶段结束按信号发提示音（协议见 `docs/process/notification-protocol.md`）：
+- [ ] If `src/**/*.{c,h}` changed, ran `python tools/format.py <files>` before final verification (`verify.py` checks `format.py --check`)
+- [ ] After code freeze, ran 1× `python tools/verify.py` (with `--bootstrap` for L2) green (pasted actual output); after docs-only handoff, ran `python tools/verify.py --gates-only`
+- [ ] Added/updated tests map 1:1 to requirement IDs
+- [ ] Controlled docs bumped per §9.1; `doc_version.py --check` passed
+- [ ] `.ai/sessions/INDEX.md`, `.ai/task-cards/INDEX.md`, and `.ai/STATUS.md` refreshed via `python tools/gen_ai_index.py`
+- [ ] Reusable troubleshooting tips added to `.ai/handoff-practices.md` (or noted none)
+- [ ] New docs registered in `docs/index.md`
+- [ ] Architectural decisions backed by ADRs with correct status
+- [ ] `docs/traceability.md` synced (if requirements/tests changed)
+- [ ] Real pre-existing bugs found in committed code logged in `.ai/bug-log.md` (`Open` or `Fixed` with card/commit)
+- [ ] Session handoff written under `.ai/sessions/`
+- [ ] `git diff` contains no unrelated edits
+- [ ] Delivery note covers: changes, verification evidence, remaining risks, incomplete items, discovered inconsistencies
+- [ ] Explicit user approval obtained before committing
+
+---
+
+## 14. Notifications
+
+Play notification tones at phase boundaries (protocol: `docs/process/notification-protocol.md`):
 
 ```powershell
-python tools/notify.py --type done        # 任务完成、门禁全绿
-python tools/notify.py --type attention   # 需要用户决策
-python tools/notify.py --type fail        # 失败、阻塞
+python tools/notify.py --type done        # Task complete, all gates green
+python tools/notify.py --type attention   # User decision needed
+python tools/notify.py --type fail        # Failure or blocker
 ```
 
-只在真正的阶段边界发声，别每一步都响。播放后**不要**把提示音结果写入任务卡、交接记录或其他文件。
+Only notify at real phase boundaries. Do **not** record notification outcomes in task cards, session notes, or other files.

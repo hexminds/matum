@@ -1,86 +1,79 @@
 ---
-title: Matum 安全与隐私
+title: Matum Security & Privacy
 doc_id: SECURITY
-version: 0.4
+version: 0.5
 status: Accepted
 owner: funnyddq
-last_reviewed: 2026-12-11
+last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
-# 安全与隐私
+# Security & Privacy
 
-Matum 是本地编译器，没有服务端、没有账号、没有遥测。本文件记录**威胁模型、信任边界与已知风险**，避免"看起来没什么可担心的"这种空白。
+Matum is a local compiler with no server, no accounts, and no telemetry. This file documents the **threat model, trust boundaries, and known risks** so nothing is left implicitly assumed.
 
-## 1. 资产与威胁模型
+## 1. Assets & Threat Model
 
-| 资产 | 威胁 | 影响 | 当前控制 |
+| Asset | Threat | Impact | Current Control |
 | --- | --- | --- | --- |
-| 编译器可执行文件的完整性 | 被替换为恶意二进制 | 编译产物被污染 | 构建可复现（CMake + 固定源码）、发布走 Gate（`plan/roadmap.md`）；无签名机制（已知缺口） |
-| 用户源码 | 编译过程泄露源码 | 知识产权泄露 | 编译器无网络访问、无日志外传；`temp/`、`build/` 均在本机 |
-| 生成的可执行文件 | 生成物执行任意代码 | 与本机用户同权限 | 编译器只生成文本，不执行；执行由用户自行决定 |
-| 测试环境 | 用例生成物被执行 | 本机污染 | 用例只来自本仓库 `tests/**.mtm`，不下载外部用例 |
-| 构建环境 | 工具链被投毒（`ml64`/`link`/`as`/`ld`） | 产物被污染 | 使用 VS 官方工具链；不引入第三方构建脚本 |
+| Compiler executable integrity | Replaced with a malicious binary | Poisoned build artifacts | Reproducible builds (CMake + pinned source), gated releases (`plan/roadmap.md`); no signing yet (known gap) |
+| User source code | Source leaked during compilation | IP exposure | No network access, no external logs; `temp/` and `build/` stay local |
+| Generated executables | Arbitrary code execution | Same privileges as local user | Compiler only emits text and never runs user binaries; execution is the user's choice |
+| Test environment | Test outputs executed locally | Local contamination | Fixtures come exclusively from `tests/**.mtm` in this repo; nothing is downloaded |
+| Build environment | Poisoned toolchain (`ml64`/`link`/`as`/`ld`) | Poisoned artifacts | Official VS toolchain; no third-party build scripts |
 
-**信任边界**：本机用户是可信的；**输入的 `.mtm` 源码不可信**（可能是第三方给的示例）；**`asm { ... }` 块内的汇编文本完全不可信**。
+**Trust boundary**: The local user is trusted; **input `.mtm` source is untrusted** (may be third-party examples); **assembly text inside `asm { ... }` is completely untrusted**.
 
-## 2. 数据处理
+## 2. Data Handling
 
-| 项 | 事实 |
+| Item | Fact |
 | --- | --- |
-| 个人数据采集 | 无。编译器不采集、不上传任何数据 |
-| 网络访问 | 无。编译、测试、门禁脚本均不发起网络请求 |
-| 遥测/崩溃上报 | 无 |
-| 临时文件 | 汇编中间目录 `.matum_masm_*`、测试工作目录 `tests/_test_tmp/`，均在仓库内或输出目录旁，不写入用户主目录 |
-| 日志 | 仅 stdout/stderr 诊断；不落盘（除非用户重定向） |
+| Personal data collection | None. The compiler collects and uploads nothing |
+| Network access | None. Compiler, tests, and gate scripts make no network requests |
+| Telemetry / crash reporting | None |
+| Temporary files | Intermediate assembly dirs `.matum_masm_*` and test workspace `tests/_test_tmp/`, kept beside outputs or inside the repo—never in the user home dir |
+| Logs | Diagnostics on stdout/stderr only; never written to disk unless redirected |
 
-因此本项目**不涉及**个人信息保护法意义上的个人信息处理活动；发布说明中不得声称"收集使用数据"。
+This project performs no personal-data processing. Release notes must never claim data collection.
 
-## 3. 已知安全边界（必须写进文档，不得当作缺陷隐藏）
+## 3. Known Security Boundaries (Documented Explicitly, Not Hidden)
 
-1. **`asm { ... }` 仍可写入任意指令**：块内文本按花括号深度捕获，由 `src/backend/inline_asm.c` 按 tatum 语法子集做**结构**校验（操作数形状、宽度可推断、拒绝伪指令与 `ptr`），但**助记符不做白名单校验**——用户可以写任意指令，含系统调用与特权指令。这是设计决定（FR-15、ADR-0013），意味着"编译一段不可信源码"仍然等价于"执行一段不可信汇编"。使用建议：不要编译来源不明的 `.mtm`。
-2. **库搜索路径可指向任意目录**：`-L`、`MATUM_LIB_PATH`、`--config` 都能让编译器读任意路径下的 `.mtm` 并注入根模块。这是本地工具的正常能力，但在共享脚本中应固定路径，避免被环境变量劫持。
-3. **无沙箱、无资源限制**：编译期可被超大源码或深递归导入耗尽内存（`module.c` 递归加载）。当前不设上限，属已知风险（`plan/risks.md` RISK-06）。
-4. **无代码签名与来源校验**：发布物为裸 `.exe`，由使用者自行核对来源。
-5. **生成物权限继承**：编译器产出的可执行文件与调用者同权限；`new`/`delete` 的错误使用可导致崩溃（无 GC、无边界检查）。
-6. **包管理供应链（目标态，ADR-0016，未实现）**：四层模型落地后，依赖来源扩展为 Registry / Git / Local Path，`matum.lock` 的校验和将成为信任锚；届时「第三方包源码不可信」与「`asm {}` 块不可信」同级，须在切片 ADR 中定义校验和验证与来源绑定策略。**当前没有包解析、没有网络访问**，本条仅为未来义务的登记，不得据此宣称已支持拉包。
+1. **`asm { ... }` can emit arbitrary instructions**: Blocks are captured by brace depth and structurally checked in `src/backend/inline_asm.c` (operand shapes, inferable widths, rejecting directives and `ptr`), but **mnemonics are not allow-listed**—syscalls and privileged instructions are permitted. This is a deliberate design choice (FR-15, ADR-0013), meaning compiling untrusted source is equivalent to executing untrusted assembly. Do not compile `.mtm` files from untrusted sources.
+2. **Library search paths can point anywhere**: `-L`, `MATUM_LIB_PATH`, and `--config` let the compiler read `.mtm` files from any directory and inject them into the root module. Pin paths in shared scripts to avoid environment hijacking.
+3. **No sandbox or resource limits**: Very large sources or deep recursive imports (`module.c`) can exhaust memory. No cap is currently enforced (`plan/risks.md` RISK-06).
+4. **No code signing or provenance verification**: Releases are unsigned executables; users verify origin themselves.
+5. **Inherited privileges**: Generated executables run with the caller's privileges; misuse of raw heap/pointers can crash (no GC).
+6. **Package supply chain (ADR-0016 target model)**: When pulling dependencies from Registry / Git / Local Path, `matum.lock` checksums serve as the trust anchor; third-party package source carries the same untrusted status as `asm {}` blocks.
 
-## 4. 内存与代码生成安全
+## 4. Memory & Codegen Safety
 
-| 风险 | 说明 | 控制 |
+| Risk | Description | Control |
 | --- | --- | --- |
-| 宿主前端内存安全 | `src/` 为 C11，手工管理内存 | `/W4` 全警告、显式错误处理、`grow_array` 失败即终止、`datatypes`/`limits` 套件覆盖规模边界 |
-| 生成代码的内存安全 | 无边界检查、无生命周期检查 | 语言规范明确"程序员负责"（`design/design.md` §1.7）；标准库以 `init`/`deinit` 配对约束 |
-| 整数溢出 | 按宽度回绕，不检查 | 语义写入规范；提供 `*_overflow` 库函数供显式检查 |
-| 未定义行为 | 除零、野指针、越界 | 文档声明"行为取决于平台"；不承诺诊断 |
+| Host frontend memory safety | `src/` is C11 with manual memory management | `/W4` warnings, explicit error handling, fatal exit on `grow_array` failure, `datatypes`/`limits` suites |
+| Generated code memory safety | Explicit ownership, limited runtime checks | Language spec documents responsibilities (`design/design.md` §1.7); stdlib pairs `init`/`deinit` |
+| Integer overflow | Wraps at bit width without trapping | Specified behavior; `*_overflow` helpers provided for explicit checks |
+| Undefined behavior | Divide-by-zero, dangling pointers, OOB | Documented as platform-dependent; no diagnostic promised |
 
-## 5. 供应链
+## 5. Supply Chain
 
-- **编译器本体**：零第三方库（NFR-02）。
-- **构建期**：MSVC / Windows SDK / CMake，均由安装包提供，仓库不含二进制。
-- **测试与门禁**：Python 标准库、Node 内置模块，无 `package.json` 依赖树。
-- **禁止**：引入来源不明的脚本、从网络下载工具、把 `.exe`/`.dll` 提交入库。
-- **「工具」与「被编译的依赖源码」不是一回事**（ADR-0020）：上一条禁止的是下载**工具**
-  （编译器、汇编器、运行时、构建脚本执行器）。`--fetch` 取的是**要编译的源码树**，
-  它不进入本仓工具链、不被执行、只被读取和摘要校验。二者边界如下：
-  - 允许：按 ADR-0020 D5 调外部 `git` 克隆 `https://` 源，源码落到 `<project>/.matum/deps/`，
-    获取后强制复算源树摘要并与 `matum.lock` 比对；不匹配即拒绝。
-  - 仍然禁止：执行依赖包内的任何脚本（无 build script / `post-install` / `make` / `cmake`）；
-    `https://` 之外的任何源（`http://` / `ssh://` / `git://` / `file://` 一律拒绝）；
-    签名与可信来源校验（未实现，属 ADR-0020 D7 非目标）。
-  - 残留不可控面：外部 `git` 会读用户全局配置（`url.*.insteadOf`、代理、凭据助手），
-    本仓只清空 `core.*` 几项。同一 lock 在不同机器上可能取到不同远端，**checksum 比对是唯一兜底**（RISK-18）。
-  - **当前未实现**：`--fetch`、缓存目录、`git` 调用都不存在，本节登记的是已冻结决策（ADR-0020 Accepted）。
+- **Compiler core**: Zero third-party libraries (NFR-02).
+- **Build time**: MSVC / Windows SDK / CMake from official installers; no binaries committed to the repo.
+- **Tests & gates**: Python standard library and Node built-ins; no `package.json` dependency tree.
+- **Forbidden**: Untrusted scripts, downloading tools over the network, committing `.exe`/`.dll` binaries.
+- **"Tools" vs. "dependency source to compile"** (ADR-0020): The ban above covers downloading **tools**. `--fetch` retrieves **source trees to compile**—they are never executed, only read and checksummed:
+  - Allowed: per ADR-0020 D5, calling external `git` to clone `https://` sources into `<project>/.matum/deps/`, then recomputing and verifying the source-tree checksum against `matum.lock` (reject on mismatch).
+  - Still forbidden: executing any script inside a dependency package (no build scripts / `post-install` / `make` / `cmake`); any scheme other than `https://` (`http://` / `ssh://` / `git://` / `file://` rejected); signature/provenance verification (non-goal per ADR-0020 D7).
+  - Residual exposure: external `git` reads global user config (`url.*.insteadOf`, proxies, credential helpers); this repo only clears selected `core.*` keys. The **checksum comparison is the sole backstop** (RISK-18).
 
-## 6. 许可与分发
+## 6. Licensing & Distribution
 
-专有软件，非开源。权利人为北京海客汇智科技有限公司。分发场景的权利归属与第三方组件声明见根 `NOTICE`；完整条款见根 `LICENSE`。
+Open-source software licensed under the **Apache License 2.0** (`SPDX-License-Identifier: Apache-2.0`; see [ADR-0078](./adr/0078-apache2-license-and-spdx.md)). Copyright 2026 Hexminds Technology Co., Ltd. (https://hexminds.com/). Attribution and third-party notices live in root [NOTICE](../NOTICE); full license terms live in root [LICENSE](../LICENSE).
 
-## 7. 事件响应
+## 7. Incident Response
 
-发现安全问题时：
+When a security issue is discovered:
 
-1. 停止使用受影响版本，保留现场（源码、命令行、产物哈希）；
-2. 在 `.ai/bug-log.md` 登记（含复现最小样例）；
-3. 若涉及生成代码或工具链投毒，按 L3 变更处理并评估是否需要撤回发布；
-4. 修复后补 `compile_error` 或用例断言，防止回归。
+1. Stop using the affected version and preserve evidence (source, command line, artifact hashes);
+2. Record it in `.ai/bug-log.md` with a minimal reproducer;
+3. If it involves codegen or toolchain poisoning, treat it as an L3 change and assess whether to yank releases;
+4. Add a `compile_error` or runtime regression test after fixing.

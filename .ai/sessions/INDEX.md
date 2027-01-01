@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 289 份：当前 289 份，归档 0 份。
+> 收录 290 份：当前 290 份，归档 0 份。
 
-### 2027-01（13 份）
+### 2027-01（14 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-01 | `SESSION-20270101-14` | Align `matum` public-repo documentation with international English-as-source-of-truth standards, re… | [SESSION-20270101-14.md](SESSION-20270101-14.md) |
 | 2027-01-01 | `SESSION-20270101-13` | GitHub Actions macOS 迁移、ADR-0054 arm64 修订与 BUG-165/BUG-166 修复收口 | [SESSION-20270101-13.md](SESSION-20270101-13.md) |
 | 2027-01-01 | `SESSION-20270101-12` | CM-15 S2（TC-0349）双前端零堆 `dynamic(Trait)` vtable 发射与方法派发收口 | [SESSION-20270101-12.md](SESSION-20270101-12.md) |
 | 2027-01-01 | `SESSION-20270101-11` | CM-15 S1（TC-0347）双前端零堆 `dynamic(Trait)` 解析与校验收口 | [SESSION-20270101-11.md](SESSION-20270101-11.md) |

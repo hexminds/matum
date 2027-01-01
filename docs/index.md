@@ -1,228 +1,228 @@
 ---
-title: Matum 文档索引
+title: Matum Documentation Index
 doc_id: INDEX
-version: 0.95
+version: 0.96
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-01
 source_of_truth: true
 ---
 
-# 文档索引
+# Documentation Index
 
-这里是**文档地图**：想知道某件事去读哪一篇，只看这一页。本文件不承载事实，只承载「去哪找事实」（事实源清单见 `charter.md` §6）。
+This page is the **documentation map**: look here to find where any topic lives. It holds pointers, not facts (for the authoritative source list, see `charter.md` §6).
 
-> 本文件由 `tools/check_docs.py` 强制校验：`docs/` 下每个 `.md` 都必须在这里出现链接，漏一个就报错。
+> Enforced by `tools/check_docs.py`: every `.md` file under `docs/` must be linked here, or the gate fails.
 
-## 1. 最短阅读路径
+## 1. Shortest Reading Paths
 
-| 你是谁 / 要做什么 | 按顺序读 |
+| Who you are / What you're doing | Read in order |
 | --- | --- |
-| **第一次接手项目** | [getting-started.md](./getting-started.md) → [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) → `charter.md` → `development-status.md` |
-| **改编译器代码** | `charter.md` §5 不变量 → `low-level-design.md` → 对应 `adr/` → 目标模块源码与测试 |
-| **改语言行为** | `design/keywords.md` → `design/design.md` → `requirements.md` → `traceability.md` |
-| **加/改测试** | `process/tdd-policy.md` → `tests/<suite>/meta.json` → `traceability.md` |
-| **只跑起来看看** | `operations.md` §2 常用命令 |
-| **接手上一轮的活** | `.ai/sessions/` 最新一篇 → `process/session-handoff.md` → `development-status.md` |
-| **AI 代理首次进场** | 根 `AGENTS.md`（协议）→ 本页 → 任务对应的受控文档 |
+| **New to the project** | [getting-started.md](./getting-started.md) → [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) → `charter.md` → `development-status.md` |
+| **Changing compiler code** | `charter.md` §5 invariants → `low-level-design.md` → relevant `adr/` → target source & tests |
+| **Changing language behavior** | `design/keywords.md` → `design/design.md` → `requirements.md` → `traceability.md` |
+| **Adding/updating tests** | `process/tdd-policy.md` → `tests/<suite>/meta.json` → `traceability.md` |
+| **Just building and running** | `operations.md` §2 common commands |
+| **Picking up the last session** | Latest `.ai/sessions/` note → `process/session-handoff.md` → `development-status.md` |
+| **AI agent entering the repo** | Root `AGENTS.md` (protocol) → this page → task-relevant controlled docs |
 
-## 2. 编号文档（主干，按序读）
+## 2. Core Documents (Read in Order)
 
-| 编号 | 文件 | 内容 | 状态 |
+| # | File | Contents | Status |
 | --- | --- | --- | --- |
-| 01 | [项目宪章](./charter.md) | 愿景、范围与 Non-goals、工程原则 P-01～P-06、架构不变量 I-01～I-12、单一事实源表 | Accepted |
-| 02 | [术语表](./glossary.md) | 编译链路 / 表示与数据 / 自举 / 测试 / 流程 五组术语，含「禁止用法」 | Accepted |
-| 03 | [需求规格](./requirements.md) | 角色与场景 UC-01～UC-07、功能需求 FR-01～FR-34（FR-29 为目标态未实现，FR-33/FR-34 为部分实现）、非功能需求 NFR-01～NFR-08 | Accepted |
-| 04 | [技术选型](./technology-selection.md) | 选型原则、评估矩阵、依赖版本表、暂不引入清单 | Accepted |
-| 05 | [概要设计](./high-level-design.md) | 系统上下文、分层与依赖方向、**双前端能力对照**、数据流、进程模型、可替换点 | Accepted |
-| 06 | [详细设计](./low-level-design.md) | 阶段契约、IR 契约、调用约定、类型布局、命名改编、诊断、CLI、预置库、测试契约 | Accepted |
-| 07 | [需求追踪矩阵](./traceability.md) | FR/NFR ↔ 设计 ↔ ADR ↔ 实现 ↔ 测试 的映射，及已知覆盖缺口 | Accepted |
-| 08 | [安全与隐私](./security-privacy.md) | 资产与威胁模型、无网络声明、**已知安全边界**、供应链、事件响应 | Accepted |
-| 09 | [运维手册](./operations.md) | 环境要求、常用命令、首次配置、**已知坑表**、发布与回滚 | Accepted |
+| 01 | [Project Charter](./charter.md) | Vision, scope & non-goals, principles P-01–P-06, invariants I-01–I-12, single-source-of-truth table | Accepted |
+| 02 | [Glossary](./glossary.md) | Pipeline / representation / bootstrap / testing / process terms, including forbidden usages | Accepted |
+| 03 | [Requirements](./requirements.md) | Roles & scenarios UC-01–UC-07, functional FR-01–FR-34 (FR-29 target/unimplemented; FR-33/FR-34 partial), non-functional NFR-01–NFR-08 | Accepted |
+| 04 | [Technology Selection](./technology-selection.md) | Selection principles, evaluation matrix, dependency versions, deferred list | Accepted |
+| 05 | [High-Level Design](./high-level-design.md) | Context, layering & dependency direction, **dual-frontend capability matrix**, data flow, process model, extension points | Accepted |
+| 06 | [Low-Level Design](./low-level-design.md) | Stage/IR/calling-convention/layout/mangling/diagnostic/CLI/prelude/test contracts | Accepted |
+| 07 | [Traceability Matrix](./traceability.md) | FR/NFR ↔ design ↔ ADR ↔ implementation ↔ tests, and known coverage gaps | Accepted |
+| 08 | [Security & Privacy](./security-privacy.md) | Assets & threat model, no-network statement, **known security boundaries**, supply chain, incident response | Accepted |
+| 09 | [Operations Manual](./operations.md) | Environment requirements, common commands, first-time setup, **known pitfalls**, release & rollback | Accepted |
 
-编号含义固定：`01`～`09` 是主干，新增主干文档只能占用空缺编号（当前 `07` 已用，无其他空缺）。
+Core slot numbers `01`–`09` are fixed; no vacant slots remain.
 
-## 3. 专题文档
+## 3. Topic Documents
 
-### 3.1 架构决策记录（ADR）
+### 3.1 Architecture Decision Records (ADRs)
 
-| 文件 | 内容 |
+| File | Contents |
 | --- | --- |
-| [adr/README.md](./adr/README.md) | ADR 规则、状态机、**全部条目索引**、编写规则 |
-| [adr/0000-template.md](./adr/0000-template.md) | 新 ADR 模板（复制后改编号，不要直接编辑本文件） |
-| [ADR-0001](./adr/0001-adopt-lucia-doc-framework.md) | 采用 lucia 风格文档治理框架（为什么不是「只写代码」或「照搬 lucia 全文」） |
-| [ADR-0002](./adr/0002-host-frontend-c11-cmake.md) | 宿主前端用 C11 + CMake |
-| [ADR-0003](./adr/0003-ast-ir-asm-three-layers.md) | AST → TAC IR → 汇编三层降级 |
-| [ADR-0004](./adr/0004-bootstrap-stdin-stdout-fixed-point.md) | 自举走 stdin/stdout，以固定点判等价 |
-| [ADR-0005](./adr/0005-file-level-modules-mangling.md) | 文件级模块与 `<模块>__<原名>` 名字改编（Superseded，目标由 ADR-0016 取代；仍是当前实现） |
-| [ADR-0006](./adr/0006-external-assembler-linker.md) | 复用外部汇编器与链接器，不自研 |
-| [ADR-0007](./adr/0007-backend-vtable.md) | 后端以 vtable 抽象，新增目标只加文件 |
-| [ADR-0008](./adr/0008-string-fat-pointer.md) | `String` 为 `{ptr,len}` 胖指针（含多形参逆序落位教训） |
-| [ADR-0009](./adr/0009-powershell-test-suites.md) | 用 PowerShell 套件 + `meta.json` 做测试发现 |
-| [ADR-0010](./adr/0010-doc-gates-python-precommit.md) | 文档门禁用 Python 脚本 + pre-commit |
-| [ADR-0011](./adr/0011-markdown-single-source.md) | Markdown 单一事实源，HTML 降级为历史副本 |
-| [ADR-0012](./adr/0012-keep-documents-dir.md) | 保留 `documents/` 目录名与既有文件名（Superseded，目录已更名为 `docs/`） |
-| [ADR-0013](./adr/0013-inline-asm-tatum-subset.md) | 内联汇编改用 tatum 语法的受限子集（Proposed） |
-| [ADR-0014](./adr/0014-8086-real-mode-target.md) | 新增 16 位 8086 实模式目标（NASM flat ROM），以 Bochs 判定 |
-| [ADR-0015](./adr/0015-8086-writable-ram-data-segment.md) | 8086 ROM 引入可写 RAM 数据段（DS = SS = 0x1000），全局对象可写 |
-| [ADR-0016](./adr/0016-four-layer-package-architecture.md) | 四层代码组织模型（Package / Module / Namespace / Symbol）（Accepted，目标模型；实现待 T-16） |
-| [ADR-0017](./adr/0017-namespace-and-member-separators.md) | 分隔符定案：`::` 限定命名空间、`.` 访问成员（Accepted，T-16 ③ 已实现） |
-| [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package 清单格式与零依赖解析边界（Accepted，L3；T-16 ① 前置） |
-| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | 依赖 spec 语法与 `matum.lock` 格式（Accepted，TC-0030～0033） |
-| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | 依赖获取边界与缓存布局（Accepted，TC-0034～0036） |
-| [ADR-0021](./adr/0021-win64-crt-free-and-tatum-bootstrap.md) | Windows x64 剥离 CRT 静态库依赖并接入 Tatum 工具链（Accepted，阶段 1 实施中） |
-| [ADR-0022](./adr/0022-x64-freestanding-target.md) | x64 裸机目标（`--target=x64-freestanding`）与无运行时契约（Accepted，T-18a 实施中） |
-| [ADR-0023](./adr/0023-os-interrupt-and-mmio-primitives.md) | x64 裸机中断帧保存与 MMIO / 端口原语契约（Accepted，T-18a/T-18b 实施中） |
-| [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | volatile 读写内建（`volatile_read` / `volatile_write`）（Accepted，已落地 TC-0092） |
-| [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) | 原子操作与内存屏障内建（seq_cst 最小集）（Accepted，T-19 实施中） |
-| [ADR-0026](./adr/0026-restricted-function-pointers.md) | 受限函数指针（`function` 类型与间接调用）（Accepted，T-19c 待实现） |
-| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 裸机堆钩子契约（Superseded，由 ADR-0034 替代） |
-| [ADR-0028](./adr/0028-monomorphized-generics.md) | 单态化泛型（参数化类型与函数）（Accepted，T-19 已实现） |
-| [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA 中间表示（IR 重构）（Accepted） |
-| [ADR-0030](./adr/0030-three-tier-stdlib.md) | 三层标准库（`core` / `alloc` / `std`）（Accepted） |
-| [ADR-0031](./adr/0031-uefi-target.md) | UEFI 目标（`--target=uefi`）（Accepted） |
-| [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` 边界（MMIO / 原子 / 内联汇编 / 裸指针解引用）（Accepted） |
-| [ADR-0033](./adr/0033-reference-types.md) | 引用类型 `ref(T)` / `mut ref(T)`、只读原始指针 `pointer(immut T)` 与 `const` 限定符（Proposed） |
-| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | 显式分配器契约（`Allocator` trait 与静态分派）（Accepted） |
-| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | 显式分配器 v1 第一刀：trait 与静态分派（Accepted，TC-0116） |
-| [ADR-0036](./adr/0036-result-t-e-promotion.md) | Result(T,E) 推广：带负载枚举、模式匹配与 `?` 错误传播（Accepted） |
-| [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result 推广 S1：带负载枚举（Accepted，TC-0126） |
-| [ADR-0038](./adr/0038-result-s2-match.md) | Result 推广 S2：match 模式匹配（Accepted，TC-0127） |
-| [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result 推广 S3：`?` 错误传播（Accepted，TC-0128） |
-| [ADR-0040](./adr/0040-linux-x64-freestanding.md) | Linux C11 前端支持 x64-freestanding ELF64 目标（Accepted，TC-0129 已完成 SysV AMD64 定向验证） |
-| [ADR-0041](./adr/0041-linux-tatum-native-bootstrap.md) | Linux L1/L2 自举采用 Tatum 原生语法（Accepted，TC-0130） |
-| [ADR-0042](./adr/0042-version-solving-semver-range.md) | 依赖版本求解与 SemVer 范围语义（Accepted，TC-0136/0137/0235） |
-| [ADR-0043](./adr/0043-dependency-tree-recursion.md) | 依赖树递归与逐层贪心求解（Accepted） |
-| [ADR-0044](./adr/0044-atalanta-static-user-code.md) | Atalanta 静态用户程序代码生成（Accepted） |
-| [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | 锁文件写入与 `--locked` / `--frozen`（Accepted） |
-| [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 无清单叶子校验口径（Accepted） |
-| [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | 外部数据符号（`extern let`）声明（Accepted，TC-0162） |
-| [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result 推广扩展：聚合负载的绑定、聚合臂结果与 `?` 传播（Accepted，L2，TC-0153） |
-| [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | `#[packed]`、`#[align(N)]` 与默认布局统一（Accepted，TC-0161） |
-| [ADR-0050](./adr/0050-i128-u128.md) | i128 / u128 整数类型支持（Accepted，L3；实施中，见 TC-0164） |
-| [ADR-0051](./adr/0051-panic-and-panic-handler.md) | panic 与 `#[panic_handler]`（Accepted，L2，2026-12-26 用户批准；实施见 TC-0172） |
-| [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | 汇编中间文件由平台层统一管理（Accepted，L2，2026-12-27 用户批准；实施见 TC-0174） |
-| [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI 边界与节区控制（Accepted，TC-0177） |
-| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS hosted 目标（x86_64 已交付；2027-01-01 v0.3 纳入 arm64 / Apple Silicon，待分切片实施） |
-| [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS 原语抽象层与 UTF-8 单一文本契约（Accepted，2026-12-29） |
-| [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | 条件编译属性 `#[cfg]`（Accepted，2026-12-29，`TC-0214` / `FR-37`） |
-| [ADR-0057](./adr/0057-typeid-type-table.md) | interned `TypeId` 与 `TypeTable` 类型池（Accepted，2026-12-29，`TC-0236`） |
-| [ADR-0058](./adr/0058-definite-init-and-errdefer.md) | 确定性初始化与 `errdefer`（Accepted，2026-12-30，`TC-0260`） |
-| [ADR-0059](./adr/0059-linear-resources.md) | `linear` 线性资源与三态消费检查（Accepted，2026-12-30，`TC-0261`） |
-| [ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md) | 借用独占、非逃逸视图与全局可变隔离（Accepted，2026-12-30） |
-| [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md) | `MaybeUninit(T)` 与初始化收紧（Accepted，2026-12-30） |
-| [ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) | `NonBlockingAllocator`、`Arena-1/2` 与 `new`/`delete` 淘汰（Accepted，2026-12-30） |
-| [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) | 五档原子内存序与切片边界检查（Accepted，2026-12-30） |
-| [ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md) | SSA `noalias` 与边界检查消除（Accepted，2026-12-30） |
-| [ADR-0065](./adr/0065-zero-heap-str-and-rune.md) | 零堆 `str` 与 `rune`（NP-10，Accepted，2026-12-30） |
-| [ADR-0066](./adr/0066-unit-and-tuple-types.md) | 单元 `()` 与元组 `(A, B)`（NP-14，Accepted，2026-12-30） |
-| [ADR-0067](./adr/0067-never-type.md) | 永不返回类型 `never`（NP-14，Accepted，2026-12-31，`TC-0285`） |
-| [ADR-0068](./adr/0068-untagged-union-type.md) | 原生非标签 `union` 类型（NP-14，Accepted，2026-12-31，`TC-0286`） |
-| [ADR-0069](./adr/0069-range-type.md) | 范围类型 `Range(T)` 与范围字面量（NP-14，Accepted，2026-12-31，`TC-0287`） |
-| [ADR-0070](./adr/0070-full-source-bootstrap-strategy.md) | 全源码可信自举策略（先路线 A `stage0-posix`/TinyCC，远期演进至路线 B，Accepted，2026-12-31） |
-| [ADR-0071](./adr/0071-minimal-dwarf-debug-line.md) | 最小 DWARF `.debug_line` 契约（CM-10，Accepted） |
-| [ADR-0072](./adr/0072-l2-driver-boundary-and-sysv-path.md) | L2 驱动边界（NP-15）与移除 `convert_masm_to_linux`（CM-12，Accepted） |
-| [ADR-0073](./adr/0073-l2-ir-and-ssa-strategy.md) | L2 IR/SSA 策略（CM-20，Accepted） |
-| [ADR-0074](./adr/0074-charter-sync-implemented-capabilities.md) | 宪章范围与非目标同步（CM-04，Accepted） |
-| [ADR-0075](./adr/0075-restricted-comptime-and-static-assert.md) | 受限 `comptime` 求值与增强 `static_assert`（CM-13，Accepted） |
-| [ADR-0076](./adr/0076-packed-struct-bitfields.md) | 硬件打包位域（`packed struct` bitfields，CM-14，Accepted） |
-| [ADR-0077](./adr/0077-zero-heap-dyn-trait.md) | 零堆动态 trait 对象（`dynamic(Trait)`，CM-15，Accepted） |
-| [ADR-0078](./adr/0078-apache2-license-and-spdx.md) | 许可迁移：MIT → Apache-2.0 与英文 SPDX 头治理（D-02，Accepted，`TC-0348`） |
-| [ADR-0079](./adr/0079-contextual-literal-typing-and-extern-str-interop.md) | 上下文字面量类型推导与名义 `CStr`/`c"..."`（CM-21，Accepted） |
+| [adr/README.md](./adr/README.md) | ADR rules, state machine, **full entry index**, authoring guide |
+| [adr/0000-template.md](./adr/0000-template.md) | New ADR template (copy and renumber; do not edit in place) |
+| [ADR-0001](./adr/0001-adopt-lucia-doc-framework.md) | Adopt lucia-style documentation governance framework |
+| [ADR-0002](./adr/0002-host-frontend-c11-cmake.md) | Host frontend in C11 + CMake |
+| [ADR-0003](./adr/0003-ast-ir-asm-three-layers.md) | AST → TAC IR → assembly three-layer lowering |
+| [ADR-0004](./adr/0004-bootstrap-stdin-stdout-fixed-point.md) | Bootstrap over stdin/stdout with fixed-point equivalence |
+| [ADR-0005](./adr/0005-file-level-modules-mangling.md) | File-level modules and `<module>__<name>` mangling (Superseded by ADR-0016; describes legacy model) |
+| [ADR-0006](./adr/0006-external-assembler-linker.md) | Reuse external assemblers and linkers instead of building custom ones |
+| [ADR-0007](./adr/0007-backend-vtable.md) | Backend abstraction via vtable |
+| [ADR-0008](./adr/0008-string-fat-pointer.md) | `String` as `{ptr,len}` fat pointer |
+| [ADR-0009](./adr/0009-powershell-test-suites.md) | PowerShell test suites + `meta.json` discovery (historical; migrated to Python 3) |
+| [ADR-0010](./adr/0010-doc-gates-python-precommit.md) | Python doc gates + pre-commit hooks |
+| [ADR-0011](./adr/0011-markdown-single-source.md) | Markdown as single source of truth; HTML demoted to legacy copies |
+| [ADR-0012](./adr/0012-keep-documents-dir.md) | Keep `documents/` dir name (Superseded; renamed to `docs/`) |
+| [ADR-0013](./adr/0013-inline-asm-tatum-subset.md) | Inline assembly uses a restricted tatum syntax subset (Proposed) |
+| [ADR-0014](./adr/0014-8086-real-mode-target.md) | 16-bit 8086 real-mode target (NASM flat ROM, verified in Bochs) |
+| [ADR-0015](./adr/0015-8086-writable-ram-data-segment.md) | 8086 ROM writable RAM data segment (DS = SS = 0x1000) |
+| [ADR-0016](./adr/0016-four-layer-package-architecture.md) | Four-layer code organization (Package / Module / Namespace / Symbol) (Accepted) |
+| [ADR-0017](./adr/0017-namespace-and-member-separators.md) | Separators: `::` for namespaces, `.` for members (Accepted, T-16 ③ implemented) |
+| [ADR-0018](./adr/0018-package-manifest-format-and-parse-boundary.md) | Package manifest format and zero-dependency parse boundary (Accepted, L3) |
+| [ADR-0019](./adr/0019-dependency-spec-and-lock-format.md) | Dependency spec syntax and `matum.lock` format (Accepted, TC-0030–0033) |
+| [ADR-0020](./adr/0020-dependency-fetch-boundary-and-cache.md) | Dependency fetch boundary and cache layout (Accepted, TC-0034–0036) |
+| [ADR-0021](./adr/0021-win64-crt-free-and-tatum-bootstrap.md) | Win64 CRT-free static build and Tatum toolchain integration (Accepted) |
+| [ADR-0022](./adr/0022-x64-freestanding-target.md) | x64 freestanding target (`--target=x64-freestanding`) and no-runtime contract (Accepted) |
+| [ADR-0023](./adr/0023-os-interrupt-and-mmio-primitives.md) | x64 freestanding interrupt frame saving and MMIO/port primitives (Accepted) |
+| [ADR-0024](./adr/0024-volatile-memory-access-builtins.md) | `volatile_read` / `volatile_write` builtins (Accepted, TC-0092) |
+| [ADR-0025](./adr/0025-atomic-operations-and-memory-barrier-builtins.md) | Atomic operations and memory barrier builtins (seq_cst minimal set) (Accepted) |
+| [ADR-0026](./adr/0026-restricted-function-pointers.md) | Restricted function pointers (`function` type and indirect calls) (Accepted) |
+| [ADR-0027](./adr/0027-heap-hook-contract.md) | x64 freestanding heap hook contract (Superseded by ADR-0034) |
+| [ADR-0028](./adr/0028-monomorphized-generics.md) | Monomorphized generics (parameterized types and functions) (Accepted) |
+| [ADR-0029](./adr/0029-block-argument-ssa-ir.md) | Block-Argument SSA IR (Accepted) |
+| [ADR-0030](./adr/0030-three-tier-stdlib.md) | Three-tier standard library (`core` / `alloc` / `std`) (Accepted) |
+| [ADR-0031](./adr/0031-uefi-target.md) | UEFI target (`--target=uefi`) (Accepted) |
+| [ADR-0032](./adr/0032-unsafe-boundary.md) | `unsafe` boundary (MMIO / atomics / inline asm / raw pointer deref) (Accepted) |
+| [ADR-0033](./adr/0033-reference-types.md) | Reference types `ref(T)` / `mut ref(T)`, `pointer(immut T)`, and `const` qualifier (Proposed) |
+| [ADR-0034](./adr/0034-explicit-allocator-trait.md) | Explicit `Allocator` trait and static dispatch (Accepted) |
+| [ADR-0035](./adr/0035-allocator-trait-v1-slice1.md) | Explicit allocator v1 slice 1: trait and static dispatch (Accepted, TC-0116) |
+| [ADR-0036](./adr/0036-result-t-e-promotion.md) | `Result(T,E)` promotion: payload enums, `match`, and `?` propagation (Accepted) |
+| [ADR-0037](./adr/0037-result-s1-payload-enum.md) | Result S1: payload enums (Accepted, TC-0126) |
+| [ADR-0038](./adr/0038-result-s2-match.md) | Result S2: `match` pattern matching (Accepted, TC-0127) |
+| [ADR-0039](./adr/0039-result-s3-question-mark.md) | Result S3: `?` error propagation (Accepted, TC-0128) |
+| [ADR-0040](./adr/0040-linux-x64-freestanding.md) | Linux C11 `x64-freestanding` ELF64 target (Accepted, TC-0129) |
+| [ADR-0041](./adr/0041-linux-tatum-native-bootstrap.md) | Linux L1/L2 bootstrap with Tatum native syntax (Accepted, TC-0130) |
+| [ADR-0042](./adr/0042-version-solving-semver-range.md) | Dependency version solving and SemVer range semantics (Accepted, TC-0136/0137/0235) |
+| [ADR-0043](./adr/0043-dependency-tree-recursion.md) | Dependency tree recursion and greedy per-layer solving (Accepted) |
+| [ADR-0044](./adr/0044-atalanta-static-user-code.md) | Atalanta static user-space code generation (Accepted) |
+| [ADR-0045](./adr/0045-lock-writing-and-locked-frozen.md) | Lockfile writing and `--locked` / `--frozen` (Accepted) |
+| [ADR-0046](./adr/0046-lock-leaf-identity-validation.md) | `matum.lock` v1 manifestless leaf validation (Accepted) |
+| [ADR-0047](./adr/0047-extern-data-and-linker-symbols.md) | External data symbols (`extern let`) (Accepted, TC-0162) |
+| [ADR-0048](./adr/0048-aggregate-payload-match-and-question-mark.md) | Result extension: aggregate payload binding, arm results, and `?` (Accepted, TC-0153) |
+| [ADR-0049](./adr/0049-packed-align-and-default-layout.md) | `#[packed]`, `#[align(N)]`, and unified default layout (Accepted, TC-0161) |
+| [ADR-0050](./adr/0050-i128-u128.md) | `i128` / `u128` integer types (Accepted, L3, TC-0164) |
+| [ADR-0051](./adr/0051-panic-and-panic-handler.md) | `panic` and `#[panic_handler]` (Accepted, TC-0172) |
+| [ADR-0052](./adr/0052-platform-owned-intermediate-asm.md) | Platform-owned intermediate assembly files (Accepted, TC-0174) |
+| [ADR-0053](./adr/0053-abi-boundary-and-section-control.md) | ABI boundary and section control (Accepted, TC-0177) |
+| [ADR-0054](./adr/0054-macos-x86-64-hosted-target.md) | macOS hosted target (`x86_64` shipped; v0.3 adds `arm64` / Apple Silicon) |
+| [ADR-0055](./adr/0055-os-primitive-abstraction-and-utf8-contract.md) | OS primitive abstraction and UTF-8 single text contract (Accepted, 2026-12-29) |
+| [ADR-0056](./adr/0056-cfg-conditional-compilation.md) | Conditional compilation `#[cfg]` (Accepted, `TC-0214` / `FR-37`) |
+| [ADR-0057](./adr/0057-typeid-type-table.md) | Interned `TypeId` and `TypeTable` type pool (Accepted, `TC-0236`) |
+| [ADR-0058](./adr/0058-definite-init-and-errdefer.md) | Definite initialization and `errdefer` (Accepted, `TC-0260`) |
+| [ADR-0059](./adr/0059-linear-resources.md) | `linear` resources and three-state consumption check (Accepted, `TC-0261`) |
+| [ADR-0060](./adr/0060-borrow-exclusivity-and-global-isolation.md) | Borrow exclusivity, non-escaping views, and global mutable isolation (Accepted) |
+| [ADR-0061](./adr/0061-maybe-uninit-and-init-tightening.md) | `MaybeUninit(T)` and initialization tightening (Accepted) |
+| [ADR-0062](./adr/0062-nonblocking-allocator-arena-and-new-delete.md) | `NonBlockingAllocator`, `Arena-1/2`, and `new`/`delete` retirement (Accepted) |
+| [ADR-0063](./adr/0063-atomic-orderings-and-slice-bounds-check.md) | Five atomic memory orderings and slice bounds checking (Accepted) |
+| [ADR-0064](./adr/0064-ssa-noalias-and-bounds-check-elim.md) | SSA `noalias` and bounds-check elimination (Accepted) |
+| [ADR-0065](./adr/0065-zero-heap-str-and-rune.md) | Zero-heap `str` and `rune` (NP-10, Accepted) |
+| [ADR-0066](./adr/0066-unit-and-tuple-types.md) | Unit `()` and tuple `(A, B)` types (NP-14, Accepted) |
+| [ADR-0067](./adr/0067-never-type.md) | Never-returning `never` type (NP-14, Accepted, `TC-0285`) |
+| [ADR-0068](./adr/0068-untagged-union-type.md) | Native untagged `union` type (NP-14, Accepted, `TC-0286`) |
+| [ADR-0069](./adr/0069-range-type.md) | `Range(T)` type and range literals (NP-14, Accepted, `TC-0287`) |
+| [ADR-0070](./adr/0070-full-source-bootstrap-strategy.md) | Full-source trustable bootstrap strategy (Route A `stage0-posix`/TinyCC → Route B, Accepted) |
+| [ADR-0071](./adr/0071-minimal-dwarf-debug-line.md) | Minimal DWARF `.debug_line` contract (CM-10, Accepted) |
+| [ADR-0072](./adr/0072-l2-driver-boundary-and-sysv-path.md) | L2 driver boundary (NP-15) and removing `convert_masm_to_linux` (CM-12, Accepted) |
+| [ADR-0073](./adr/0073-l2-ir-and-ssa-strategy.md) | L2 IR/SSA strategy (CM-20, Accepted) |
+| [ADR-0074](./adr/0074-charter-sync-implemented-capabilities.md) | Charter scope and non-goals sync (CM-04, Accepted) |
+| [ADR-0075](./adr/0075-restricted-comptime-and-static-assert.md) | Restricted `comptime` evaluation and enhanced `static_assert` (CM-13, Accepted) |
+| [ADR-0076](./adr/0076-packed-struct-bitfields.md) | Hardware packed bitfields (`packed struct`, CM-14, Accepted) |
+| [ADR-0077](./adr/0077-zero-heap-dyn-trait.md) | Zero-heap dynamic trait objects (`dynamic(Trait)`, CM-15, Accepted) |
+| [ADR-0078](./adr/0078-apache2-license-and-spdx.md) | License migration: MIT → Apache-2.0 and English SPDX headers (D-02, Accepted, `TC-0348`) |
+| [ADR-0079](./adr/0079-contextual-literal-typing-and-extern-str-interop.md) | Contextual literal typing and nominal `CStr`/`c"..."` (CM-21, Accepted) |
 
-### 3.2 计划与状态
+### 3.2 Plans & Status
 
-| 文件 | 内容 |
+| File | Contents |
 | --- | --- |
-| [plan/roadmap.md](./plan/roadmap.md) | 阶段 M0～M7、任务组 T-01～T-25（T-09 废弃、T-16 四层模型已闭环、T-17 完整自举、T-18～T-22 裸机与 OS、T-23/T-24 已完成、T-25 内存模型演进），执行顺序、门禁 G1/G2 |
-| [plan/next-phase-plan.md](./plan/next-phase-plan.md) | 下一阶段开发计划（AI 接手执行手册：Wave 1～4、15 个可执行切片 `NP-01`～`NP-15`、前置 ADR、可判定验收与 SOP） |
-| [plan/compiler-maturity-plan.md](./plan/compiler-maturity-plan.md) | 编译器成熟度补强开发计划（P0～P3、`CM-01`～`CM-15` 跨会话续接看板、`irgen.c` 39 处 SSA 回退分类与验收标准） |
-| [plan/tri-repo-governance-baseline.md](./plan/tri-repo-governance-baseline.md) | 三仓统一架构、开发模式与工程治理基线（`tatum` / `matum` / `atalanta` 八项拍板策略、Wave A～D 路线图与跨仓 inbox 交接单草稿） |
-| [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6（`T-18`～`T-22`）x64 OS 内核与 Shell 完整开发计划（AI 接手指南：基线资产、切片拆解、验收标准、跨仓协同与执行 SOP） |
-| [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 语言/编译器层 OS/Shell 支撑能力开发计划（缺口分层 A/B/C、分阶段推进、依赖与验收；os-kernel-plan.md 的姊妹篇） |
-| [plan/semver-lock-improvement-plan.md](./plan/semver-lock-improvement-plan.md) | SemVer 与 `matum.lock` 改进计划（SL-01～SL-12，含预发布匹配作用域对齐 npm/cargo 与分阶段路线） |
-| [plan/macos-hosted-target-plan.md](./plan/macos-hosted-target-plan.md) | macOS 一等宿主目标开发计划（路线 A：Tatum Mach-O + Darwin 运行时；P0～P4 波次与 `MAC-01`～`MAC-14` 切片、可判定验收与风险） |
-| [plan/type-system-and-utf8-plan.md](./plan/type-system-and-utf8-plan.md) | Matum 类型系统演进与 UTF-8 / C 字符串支持计划（原生类型不足、Atalanta 零堆 UTF-8 模型、`CStr`/`CString` 兼容与 T0～T4 路线） |
-| [plan/memory-model-plan.md](./plan/memory-model-plan.md) | Matum 内存管理、访问与分配模型演进计划与可行性评估（「带着镣铐跳舞」理念、C1/XOR/B1/V1/R1/G1～G3/A1/Arena/N1 全套定案、结合双前端代码的四维评估与三大暗礁、M1～M4 路线图，Draft） |
-| [development-status.md](./development-status.md) | 当前实测状态快照与运行数字（**唯一允许写运行数字的地方**，≤24 KB） |
-| [plan/milestones.md](./plan/milestones.md) | 项目关键里程碑记录（突破摘要、证据链接与阶段复盘评价） |
-| [development-log.md](./development-log.md) | 历史实测与演进归档日志（append-only，从 `status.md` 移出历史记录） |
-| [plan/risks.md](./plan/risks.md) | 风险登记册 RISK-01～RISK-18，含可观测触发信号与缓解 |
+| [plan/roadmap.md](./plan/roadmap.md) | Phases M0–M7, task groups T-01–T-25, execution order, gates G1/G2 |
+| [plan/next-phase-plan.md](./plan/next-phase-plan.md) | Next-phase execution playbook (Waves 1–4, slices `NP-01`–`NP-15`) |
+| [plan/compiler-maturity-plan.md](./plan/compiler-maturity-plan.md) | Compiler maturity plan (P0–P3, `CM-01`–`CM-15` cross-session board) |
+| [plan/tri-repo-governance-baseline.md](./plan/tri-repo-governance-baseline.md) | Tri-repo unified architecture and engineering governance (`tatum` / `matum` / `atalanta`) |
+| [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6 (`T-18`–`T-22`) x64 OS kernel and shell development plan |
+| [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 language/compiler support plan for OS/shell (companion to `os-kernel-plan.md`) |
+| [plan/semver-lock-improvement-plan.md](./plan/semver-lock-improvement-plan.md) | SemVer and `matum.lock` improvement plan (SL-01–SL-12) |
+| [plan/macos-hosted-target-plan.md](./plan/macos-hosted-target-plan.md) | macOS first-class hosted target plan (`MAC-01`–`MAC-14`) |
+| [plan/type-system-and-utf8-plan.md](./plan/type-system-and-utf8-plan.md) | Type system evolution and UTF-8 / C string support plan (T0–T4) |
+| [plan/memory-model-plan.md](./plan/memory-model-plan.md) | Memory management, access, and allocation evolution plan & feasibility evaluation (Draft) |
+| [development-status.md](./development-status.md) | Latest measured status snapshot and runtime numbers (**only doc allowed to hold runtime numbers**, ≤24 KB) |
+| [plan/milestones.md](./plan/milestones.md) | Key project milestones, breakthroughs, and evidence links |
+| [development-log.md](./development-log.md) | Historical measurements and evolution log (append-only) |
+| [plan/risks.md](./plan/risks.md) | Risk register RISK-01–RISK-18 with observable triggers and mitigations |
 
-### 3.3 流程（怎么做）
+### 3.3 Process (How to Work)
 
-| 文件 | 内容 |
+| File | Contents |
 | --- | --- |
-| [process/ai-workflow.md](./process/ai-workflow.md) | 主工作流：权限分级、L0–L3、8 步生命周期、上下文加载矩阵、7 道漂移防线 |
-| [process/dev-test-playbook.md](./process/dev-test-playbook.md) | 设计、评审、开发与测试一体化流程手册：四档验证策略、并发测试架构、冷环境自动探测与 PS 5.1/7 兼容红线 |
-| [process/environment-reproducibility.md](./process/environment-reproducibility.md) | 跨开发者环境可复现与分发规范：五层防线、`.gitattributes`、`.matum.local.json`、`tools/doctor.py` 与确定性工具优先级 |
-| [process/build-environment-requirements.md](./process/build-environment-requirements.md) | **各平台编译环境最低版本要求**（平台×组件矩阵；本次填实 Python ≥3.10，其余行先沿用 09-operations） |
-| [process/definition-of-ready.md](./process/definition-of-ready.md) | DoR 九项与分级裁剪，不达标退回 |
-| [process/definition-of-done.md](./process/definition-of-done.md) | 任务 / 迭代 / 里程碑三层 DoD 与同步检查表 |
-| [process/tdd-policy.md](./process/tdd-policy.md) | 测试先行、断言规则、命令表、豁免判定、失败排查顺序 |
-| [process/task-card.md](./process/task-card.md) | 任务卡制度与模板（授权白名单） |
-| [process/change-control.md](./process/change-control.md) | 变更来源、决策树、ADR 触发清单、影响面检查、同步顺序 |
-| [process/document-versioning.md](./process/document-versioning.md) | 版本规则、状态机、升版 SOP、报错 → 修法对照 |
-| [process/session-handoff.md](./process/session-handoff.md) | 会话交接：何时写、模板、开场协议、保留策略 |
-| [process/notification-protocol.md](./process/notification-protocol.md) | 提示音信号 N-1～N-6 与平台降级 |
-| [process/branching-strategy.md](./process/branching-strategy.md) | 分支命名、单人维护例外、提交粒度、hotfix |
+| [process/ai-workflow.md](./process/ai-workflow.md) | Main workflow: permissions, L0–L3, 8-step lifecycle, context loading matrix, 7 drift defenses |
+| [process/dev-test-playbook.md](./process/dev-test-playbook.md) | Integrated design/review/dev/test playbook: tiered verification, parallel runner, cold-env detection |
+| [process/environment-reproducibility.md](./process/environment-reproducibility.md) | Cross-developer environment reproducibility and distribution spec |
+| [process/build-environment-requirements.md](./process/build-environment-requirements.md) | **Per-platform minimum build environment matrix** |
+| [process/definition-of-ready.md](./process/definition-of-ready.md) | DoR 9 items and level-based trimming |
+| [process/definition-of-done.md](./process/definition-of-done.md) | Task / iteration / milestone three-tier DoD |
+| [process/tdd-policy.md](./process/tdd-policy.md) | Test-first policy, assertion rules, command table, exemptions, failure triage |
+| [process/task-card.md](./process/task-card.md) | Task card policy and template (authorization whitelist) |
+| [process/change-control.md](./process/change-control.md) | Change sources, decision tree, ADR triggers, impact check, sync order |
+| [process/document-versioning.md](./process/document-versioning.md) | Versioning rules, state machine, bump SOP, error → fix guide |
+| [process/session-handoff.md](./process/session-handoff.md) | Session handoffs: when to write, template, startup protocol, retention |
+| [process/notification-protocol.md](./process/notification-protocol.md) | Notification signals N-1–N-6 and platform fallback |
+| [process/branching-strategy.md](./process/branching-strategy.md) | Branch naming, solo-maintainer exception, commit granularity, hotfix |
 
-### 3.4 参考与历史设计
+### 3.4 Reference & Historical Design
 
-| 文件 | 内容 | 地位 |
+| File | Contents | Role |
 | --- | --- | --- |
-| [getting-started.md](./getting-started.md) | 新人 15 分钟快速上手与 L1/L2 一页源码地图（英文事实源，中文镜像见 `docs/zh-Hans/getting-started.md`） | 指南 |
-| [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) | `tatum → matum → atalanta` 三仓全景导览、统一命令与跨仓联调顺序（英文事实源，中文镜像见 `docs/zh-Hans/reference/tri-repo-overview.md`） | 参考 |
-| [reference/sources.md](./reference/sources.md) | 外部资料出处 S-01～S-08 | 参考 |
-| [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum 自举指南：环境准备、一键自举、手工三阶段步骤与常见问题 | 指南 |
-| [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | 工具链与自举能力现状盘点：各工具链/自举路径的保留状态、默认链路与已关闭的 GAS 路径 | 参考 |
-| [reference/string_design/README.md](./reference/string_design/README.md) | 系统字符串与 UTF-8 C11 参考原型说明（原 `src/string/string_design/`，仅作参考草图） | 参考 |
-| [design/keywords.md](./design/keywords.md) | 语言关键字、字面量、类型与运算符规范 | **语言行为事实源** |
-| [design/design.md](./design/design.md) | 语言设计：类型系统、表达式、语句、转换 | **语言行为事实源** |
-| [design/philosophy-and-evolution.md](./design/philosophy-and-evolution.md) | Matum 语言设计思想与演进脉络（「带着镣铐跳舞」理念、六大支柱原则、五阶段演进脉络与长期红线，Draft） | 思想与演进 |
-| [design/special-syntax.md](./design/special-syntax.md) | 特殊语法速查：属性、标点、字面量、泛型括号、引用/指针类型、内建伪函数、上下文关键字、`extern`、语句级语法，每条绑定 `tests/` 正/负用例 | 速查（派生自源码，以源码为准） |
-| [design/architecture.md](./design/architecture.md) | 模块系统、库搜索路径、内部结构与算法 | **模块与内部结构事实源** |
-| [design/next-gen-architecture.md](./design/next-gen-architecture.md) | 面向 OS/BIOS/UEFI 的下一代架构选型蓝图（四层正交、`.o/.mtmi`、Block-Argument SSA、显式 ABI） | **Draft（2026-12-15，架构选型蓝图，未替代当前实现）** |
-| [design/memory.md](./design/memory.md) | 内存模型与分配策略 | 设计 |
+| [getting-started.md](./getting-started.md) | 15-minute quickstart and one-page L1/L2 source map (mirror: `docs/zh-Hans/getting-started.md`) | Guide |
+| [reference/tri-repo-overview.md](./reference/tri-repo-overview.md) | `tatum → matum → atalanta` tri-repo overview and integration order (mirror: `docs/zh-Hans/reference/tri-repo-overview.md`) | Reference |
+| [reference/sources.md](./reference/sources.md) | External references S-01–S-08 | Reference |
+| [reference/bootstrap-guide.md](./reference/bootstrap-guide.md) | Matum bootstrap guide: setup, one-command bootstrap, manual stages, FAQ | Guide |
+| [reference/toolchain-capabilities.md](./reference/toolchain-capabilities.md) | Toolchain and bootstrap capability inventory | Reference |
+| [reference/string_design/README.md](./reference/string_design/README.md) | System string and UTF-8 C11 reference prototype notes | Reference |
+| [design/keywords.md](./design/keywords.md) | Keywords, literals, types, and operators spec | **Language source of truth** |
+| [design/design.md](./design/design.md) | Language design: type system, expressions, statements, conversions | **Language source of truth** |
+| [design/philosophy-and-evolution.md](./design/philosophy-and-evolution.md) | Matum design philosophy and evolution timeline (Draft) | Philosophy |
+| [design/special-syntax.md](./design/special-syntax.md) | Special syntax quick reference mapped to positive/negative tests | Reference (derived from source) |
+| [design/architecture.md](./design/architecture.md) | Module system, library search path, internal architecture | **Module/architecture source of truth** |
+| [design/next-gen-architecture.md](./design/next-gen-architecture.md) | Next-gen OS/BIOS/UEFI architecture blueprint (Draft) | **Draft** |
+| [design/memory.md](./design/memory.md) | Memory model and allocation strategy | Design |
 | [design/pointer-and-reference-design.md](./design/pointer-and-reference-design.md) | Pointer/reference draft (dual-track, slices, `unsafe`; mirror: `docs/zh-Hans/design/`) | **Draft** |
 | [design/module-design-deprecated.md](./design/module-design-deprecated.md) | Legacy module draft (`require`, superseded by ADR-0016) | **Deprecated** |
-| [implementation/compiler-internals.md](./implementation/compiler-internals.md) | Compiler internals (split from `design/architecture.md`) | 实现 |
-| [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR 与代码生成实现说明 | 实现 |
-| [implementation/memory-implementation.md](./implementation/memory-implementation.md) | 内存实现细节 | 实现 |
+| [implementation/compiler-internals.md](./implementation/compiler-internals.md) | Compiler internals (split from `design/architecture.md`) | Implementation |
+| [implementation/tac-ir-codegen.md](./implementation/tac-ir-codegen.md) | TAC IR and codegen implementation notes | Implementation |
+| [implementation/memory-implementation.md](./implementation/memory-implementation.md) | Memory implementation details | Implementation |
 
-`design/*.html`、`implementation/*.html` 是 2026-10 之前手写的 HTML 副本，已按 ADR-0011 降级为历史副本（`status: Deprecated`），**不作为事实源，也不再更新**。入口页 [index.html](./index.html) 只作导航。
+`design/*.html` and `implementation/*.html` are legacy HTML copies written before 2026-10, demoted per ADR-0011 (`status: Deprecated`); they are **not sources of truth and are no longer updated**. [index.html](./index.html) serves only as a navigation page.
 
-## 4. Frontmatter 规范
+## 4. Frontmatter Specification
 
-`docs/**/*.md` 与根 `AGENTS.md` 必须以此开头（`tools/check_docs.py` 强制）：
+Every `docs/**/*.md` and root `AGENTS.md` must begin with (enforced by `tools/check_docs.py`):
 
 ```yaml
 ---
-title: 文档标题              # 必填，人类可读
-doc_id: REQ                  # 必填，全局唯一；ADR 用 adr_id: ADR-0001
-version: 0.1                 # 必填，major.minor；实质修改恰好 +0.1
-status: Accepted             # 必填；Draft | Accepted | Deprecated（ADR 另有 Proposed | Superseded | Rejected）
-owner: funnyddq              # 必填，责任人
-last_reviewed: 2026-11-17    # 必填，YYYY-MM-DD，升版时同步更新
-source_of_truth: true        # 必填；true = 该类事实的权威出处，false = 派生/参考
+title: Document Title        # required, human-readable
+doc_id: REQ                  # required, globally unique; ADRs use adr_id: ADR-0001
+version: 0.1                 # required, major.minor; substantive edits bump +0.1
+status: Accepted             # required; Draft | Accepted | Deprecated (ADRs also allow Proposed | Superseded | Rejected)
+owner: funnyddq              # required
+last_reviewed: 2026-11-17    # required, YYYY-MM-DD, updated on bump
+source_of_truth: true        # required; true = authoritative, false = derived/reference/mirror
 ---
 ```
 
-约定：
+Conventions:
 
-- `doc_id` 用大写短名且不复用：`CHARTER` `GLOSSARY` `REQ` `TECHSEL` `HLD` `LLD` `TRACE` `SEC` `OPS` `ROADMAP` `STATUS` `RISKS` `SOURCES` `INDEX`，专题文档按文件名取。
-- `source_of_truth: true` 的文档才能被 `charter.md` §6 列为事实源；新增这类文档属 L2 变更。
-- 版本规则与状态机见 `process/document-versioning.md`；门禁实现在 `tools/doc_version.py`。
+- `doc_id` uses uppercase short names without reuse: `CHARTER` `GLOSSARY` `REQ` `TECHSEL` `HLD` `LLD` `TRACE` `SEC` `OPS` `ROADMAP` `STATUS` `RISKS` `SOURCES` `INDEX`; topic docs derive from filename.
+- Only `source_of_truth: true` documents may be listed in `charter.md` §6; adding one is an L2 change.
+- Versioning rules and state machine: `process/document-versioning.md`; gate: `tools/doc_version.py`.
 
-## 5. 新增文档的登记流程
+## 5. Registering a New Document
 
-1. 判断归属：主干（占空缺编号）/ `adr/` / `plan/` / `process/` / `design/` / `implementation/` / `reference/`。
-2. 加 frontmatter，`version: 0.1`，`last_reviewed` 写当天；**所有新增文档默认使用英文作为唯一事实源**（如需中文镜像，置于 `docs/zh-Hans/` 对应相对路径且免升版）。
-3. 在**本文件对应表格**里加一行链接（漏了 `check_docs.py` 会报「未登记」）。
-4. 若引入新的 ID 类别（如 `GAP-xx`），同步 `tools/check_docs.py` 的校验规则并跑 `--selftest`。
-5. 跑 `python tools/check_docs.py` 与 `python tools/doc_version.py --check` 双绿。
-6. 在 `.ai/sessions/` 当次交接里写明新增了哪份文档、为什么。
+1. Choose location: core / `adr/` / `plan/` / `process/` / `design/` / `implementation/` / `reference/`.
+2. Add frontmatter with `version: 0.1` and today's `last_reviewed`. **Default to English as the single source of truth** (optional Chinese mirrors go under `docs/zh-Hans/` at matching relative paths and are exempt from version bumps).
+3. Add a link row to the appropriate table in **this file** (otherwise `check_docs.py` reports unregistered).
+4. If introducing a new ID family (e.g., `GAP-xx`), update `tools/check_docs.py` and run `--selftest`.
+5. Run `python tools/check_docs.py` and `python tools/doc_version.py --check`.
+6. Record the new doc and rationale in the current `.ai/sessions/` handoff.
 
-## 6. 未登记区
+## 6. Unregistered Area
 
-`docs/requirements/` 为空目录（历史遗留，当前需求全部在 `requirements.md`）。不要往里放文档；若将来启用，先在本文件登记规则。
+`docs/requirements/` is an empty legacy directory (all requirements live in `requirements.md`). Do not place files there without registering rules in this index first.
