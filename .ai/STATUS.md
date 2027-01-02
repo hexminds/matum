@@ -5,15 +5,16 @@
 
 ## Overview
 
-- **Task cards**: 366 (Confirmed 20, Done 316, Completed 2, Draft 1, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 303 (latest: [SESSION-20270102-03](sessions/SESSION-20270102-03.md))
+- **Task cards**: 366 (Confirmed 20, In Progress 1, Done 316, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 304 (latest: [SESSION-20270102-04](sessions/SESSION-20270102-04.md))
 - **ADRs**: 82
-- **Open bugs**: 3 (BUG-173, BUG-174, BUG-178)
+- **Open bugs**: 2 (BUG-178, BUG-180)
 
 ## Active Task Cards
 
 | Card | Status | Level | Title |
 | --- | --- | --- | --- |
+| [TC-0363](../tracking/task-cards/TC-0363-cm10-s3-linux-gdb-source-line.md) | In Progress | L1 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging |
 | [TC-0362](../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md) | Confirmed | L2 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） |
 | [TC-0360](../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) | Confirmed | L2 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） |
 | [TC-0234](../tracking/task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
@@ -23,7 +24,6 @@
 | [TC-0125](../tracking/task-cards/TC-0125-allocator-trait-v1-slice3-alloc-layer.md) | Confirmed | L2 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） |
 | [TC-0122](../tracking/task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
 | [TC-0121](../tracking/task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
-| [TC-0120](../tracking/task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
 
 ## Recent 5 Task Cards
 
@@ -33,14 +33,14 @@
 | [TC-0366](../tracking/task-cards/TC-0366-build-input-constant-injection-and-version-identity.md) | Done | L3 | 2027-01-02 | Build-input constant injection (`build_const` / `--build-define`) and product version identity (`-V` / `--version`, `tools/version.py` gate) |
 | [TC-0365](../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) | Done | L3 | 2027-01-02 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation |
 | [TC-0364](../tracking/task-cards/TC-0364-matumc-linux-selfhost-suite-bringup.md) | Done | L2 | 2027-01-02 | CM-03 — matumc Linux host self-hosted suite bring-up (dialect for explicit targets, POSIX vtable emission, fixture gaps) |
-| [TC-0363](../tracking/task-cards/TC-0363-cm10-s3-linux-gdb-source-line.md) | Draft | L1 | 2027-01-01 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging |
+| [TC-0363](../tracking/task-cards/TC-0363-cm10-s3-linux-gdb-source-line.md) | In Progress | L1 | 2027-01-01 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-04](sessions/SESSION-20270102-04.md) | CM-10 S3 — Linux -g link forwarding (TC-0363), BUG-173/174 closed, upstream BUG-180 handoff |
 | 2027-01-02 | [SESSION-20270102-03](sessions/SESSION-20270102-03.md) | CM-03 / NP-13 closeout — Linux full language suite green on both frontends (TC-0367) |
 | 2027-01-02 | [SESSION-20270102-02](sessions/SESSION-20270102-02.md) | Build-input constants and product version identity (TC-0366 / ADR-0082 / FR-38) |
 | 2027-01-02 | [SESSION-20270102-01](sessions/SESSION-20270102-01.md) | matumc Linux host self-hosted suite bring-up (TC-0364 / CM-03) |
 | 2027-01-01 | [SESSION-20270101-24](sessions/SESSION-20270101-24.md) | Fix suite-output column alignment and BUG-168 interrupt GP register save/restore (TC-0359) |
-| 2027-01-01 | [SESSION-20270101-23](sessions/SESSION-20270101-23.md) | Verify HEAD baseline, refresh status/plan docs, and log BUG-168 interrupt register-save gap |

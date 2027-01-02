@@ -2,7 +2,7 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 366 张：Confirmed 20、Done 316、Completed 2、Draft 1、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 366 张：Confirmed 20、In Progress 1、Done 316、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
@@ -30,6 +30,12 @@
 | TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 | TC-0360 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） | L2 | 2027-01-01T22:20:00+08:00 | [TC-0360-cm03-s1-linux-fixture-and-extern-entry.md](TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) |
 | TC-0362 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） | L2 | 2027-01-01 | [TC-0362-matumc-linux-host-default-target.md](TC-0362-matumc-linux-host-default-target.md) |
+
+### In Progress（1）
+
+| Card | Title | Level | Created | Location |
+| --- | --- | --- | --- | --- |
+| TC-0363 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging | L1 | 2027-01-01 | [TC-0363-cm10-s3-linux-gdb-source-line.md](TC-0363-cm10-s3-linux-gdb-source-line.md) |
 
 ### Done（316）
 
@@ -358,12 +364,6 @@
 | --- | --- | --- | --- | --- |
 | TC-0015 | 内联汇编改用 tatum 语法子集（T-14） | L2 | 2026-11-17T18:40:00+08:00 | [TC-0015-inline-asm-tatum.md](TC-0015-inline-asm-tatum.md) |
 | TC-0091 | 用 tatum TC-378 原生 iretq 替换 isr.asm 硬编码 | L1 | 2026-12-17 | [TC-0091-isr-native-iretq.md](TC-0091-isr-native-iretq.md) |
-
-### Draft（1）
-
-| Card | Title | Level | Created | Location |
-| --- | --- | --- | --- | --- |
-| TC-0363 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging | L1 | 2027-01-01 | [TC-0363-cm10-s3-linux-gdb-source-line.md](TC-0363-cm10-s3-linux-gdb-source-line.md) |
 
 ### Abandoned（1）
 

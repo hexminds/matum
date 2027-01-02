@@ -2,12 +2,12 @@
 card_id: TC-0363
 title: CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging
 level: L1
-status: Draft
+status: In Progress
 owner: funnyddq
 created: 2027-01-01
 related_adr: [ADR-0071]
-related: [CM-10, BUG-173, BUG-174, ADR-0071, TC-0336, TC-0337, CM-03]
-blocked_by: BUG-174 (external tatum-link ELF64 .bss layout, handoff MATUM-20270101-tatum-link-elf64-bss-layout.md)
+related: [CM-10, BUG-173, BUG-174, BUG-180, ADR-0071, TC-0336, TC-0337, CM-03]
+blocked_by: BUG-180 (external tatum DWARF .debug_line file name uses assembler input instead of %line file; handoff 2027-01-02-matum-dwarf-line-file-from-srcmark.md; upstream tatum TC-533 / BUG-094 Confirmed and in progress)
 ---
 
 # TC-0363 — CM-10 S3: forward `-g` to `tatum-link` on Linux and verify GDB source-line debugging
@@ -24,11 +24,14 @@ in `linux_assemble_link_many` (`link_cmd` built at line 75: `tatum-link -e _star
 `tatum-link --help` documents `-g, --emit-symtab` as opt-in, so the `.debug_*` sections emitted by
 `tatum -g` are silently dropped at link time (`BUG-173`).
 
-**Blocked**: the fix cannot be land-and-verified until external `tatum` fixes `BUG-174`
-(`tatum-link -g` fails `error[LK011]: cannot build ELF image` on any object whose `.bss` follows a
-non-8-aligned `.data`, which every matum hosted ELF hits). Handoff
-`MATUM-20270101-tatum-link-elf64-bss-layout.md` was delivered to `tatum/.ai/inbox/` on 2027-01-01.
-Card stays `Draft` until the tatum fix is available on ubuntu.
+**Blocker history**: `BUG-174` (`tatum-link -g` ELF64 `.bss` layout / `LK011`) was fixed upstream
+at tatum `04f381bf` (`6144c789`) and unblock checked on ubuntu 2027-01-02. The matum-side
+`-g` link forwarding (`BUG-173`) landed under this card, but full `.mtm` GDB source-line debugging
+remains blocked by newly identified `BUG-180`: tatum's `dwarf.c:emit_line` writes the assembler
+input path into DWARF `file_names` rather than the file carried by `%line <n> "<file>"`, so GDB
+reports `No source file named app.mtm.` even though `%line` line numbers map correctly. Handoff
+`tatum/.ai/inbox/2027-01-02-matum-dwarf-line-file-from-srcmark.md` sent 2027-01-02T09:12:40+08:00.
+Card stays `In Progress` until that upstream gap is closed and the `.mtm` GDB smoke passes.
 
 ## Basis
 
@@ -107,16 +110,18 @@ Card stays `Draft` until the tatum fix is available on ubuntu.
 
 ## Acceptance Criteria
 
-- [ ] Blocked-unblock check: tatum `BUG-174` fixed and `tatum`/`tatum-link` rebuilt on ubuntu; `tatum-link -g` links a matum hosted object without `LK011`.
-- [ ] Red stage recorded (command + failure output).
-- [ ] Green stage recorded (command + pass counts; `readelf` + `decodedline` output quoted).
-- [ ] GDB batch smoke recorded: source-line breakpoint hit, `bt` frames, `info line`.
-- [ ] Default (no `-g`) hosted binary sha256 unchanged before/after (I-05).
-- [ ] `tracking/bug-log.md` `BUG-173` → `Fixed` with evidence.
-- [ ] `docs/development-status.md` and `docs/plan/compiler-maturity-plan.md` bumped `+0.1` once; `CM-10` row → `Done`.
-- [ ] `python tools/verify.py --bootstrap --force` exited `0` (Windows) and ubuntu stage0 suite has no new failures.
-- [ ] `python tools/gen_ai_index.py` refreshed; task-level DoD checked.
+- [x] Blocked-unblock check: tatum `BUG-174` fixed at `04f381bf` / `6144c789`; rebuilt `tatum`/`tatum-link` on ubuntu links a matum hosted `-g` object with `tatum-link -g -e _start` → rc=0, debug sections present, run exit 42.
+- [x] Red stage recorded: `MATUM_COMPILER=build/release/matumc-stage0 python3 tests/ir_ssa/test.py` → `74/75`, `ir_ssa/test_cm10_s3_linux_debug_sections` FAIL `hosted -g ELF lacks .debug_line/.symtab: ['', '.bss', '.data', '.shstrtab', '.text']`.
+- [x] Green stage recorded: same command → `75/75` PASS (incl. `cm10_s1`, `cm10_s2`, `cm10_s3`); `readelf -S app_g` lists `.debug_abbrev/.debug_info/.debug_line/.debug_aranges/.symtab/.strtab`, and `readelf --debug-dump=decodedline app_g` maps `%line` numbers 2/3/4.
+- [ ] GDB batch smoke on `.mtm` source line: **not green** — `break app.mtm:3` fails `No source file named app.mtm.` (`BUG-180`). Line-number smoke on the DWARF file name does hit `%line 3` (`break /tmp/matum_564655_0.s:3` → `Breakpoint 1, main () at /tmp/matum_564655_0.s:3`, `bt` `#0 main ()`, `info line` resolves `0x40013a..0x40013f`), but source text is unavailable because the temp `.s` is deleted.
+- [x] Default (no `-g`) hosted binary sha256 `995bb1f0d2bbef33435902e31eca6b1d04028b85bb47d0c399abf00ca4da26b1` unchanged before/after (I-05).
+- [x] `tracking/bug-log.md` `BUG-173` → `Fixed`, `BUG-174` → `Fixed` (upstream), `BUG-180` registered Open with handoff.
+- [ ] `docs/development-status.md` (0.211) and `docs/plan/compiler-maturity-plan.md` (0.58) bumped `+0.1` once; `CM-10` row stays **In Progress** pending `BUG-180` (not marked Done per prohibition).
+- [x] `python tools/verify.py --bootstrap --force` exits `0` on ubuntu (`85.31s`; stage0 `1194/1194`, self-hosted `941/941`, fixed point `183608FEE00EF4AF19DA1D889EE6E90CEC3CA43583EE1699693AA56284E14857`); Windows `python tools/verify.py --bootstrap` exits `0` (`179.21s`; `1234/1234` + `965/965`, fixed point `9CCA243EAB771A397A5ACF09791258501233AEFBBC40A58B943DE4D4427C1F03`); both gates 10/10 PASS.
+- [x] `python tools/gen_ai_index.py` refreshed; task-level DoD checked (except upstream-blocked `.mtm` GDB smoke).
 
 ## Actual Changes / Deviations
 
-- None yet (card pre-created `Draft` 2027-01-01 before implementation, blocked on external tatum `BUG-174`).
+- `src/platform/linux/linux_asm.c`: `linux_assemble_link_many` adds `-g` to `tatum-link` when `g_debug_info` is set; non-`-g` link command byte-identical.
+- `tests/ir_ssa/test.py`: added Linux-only `ir_ssa/test_cm10_s3_linux_debug_sections` parsing the ELF64 section header string table to assert `.debug_line`/`.symtab` under `-g` and absence by default, plus runtime exit code 42.
+- Deviation from original card expectation: GDB source-line smoke against `app.mtm` cannot pass without an upstream tatum change (`BUG-180`), so `CM-10` remains In Progress and a five-section handoff note was sent to `tatum/.ai/inbox/` (red line 11). Windows `-g` link forwarding in `win_masm.c` remains an explicitly noted residual outside this card's whitelist.

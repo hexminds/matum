@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 303 份：当前 47 份，归档 256 份。
+> 收录 304 份：当前 48 份，归档 256 份。
 
-### 2027-01（27 份）
+### 2027-01（28 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-04` | CM-10 S3 — Linux -g link forwarding (TC-0363), BUG-173/174 closed, upstream BUG-180 handoff | [SESSION-20270102-04.md](SESSION-20270102-04.md) |
 | 2027-01-02 | `SESSION-20270102-03` | CM-03 / NP-13 closeout — Linux full language suite green on both frontends (TC-0367) | [SESSION-20270102-03.md](SESSION-20270102-03.md) |
 | 2027-01-02 | `SESSION-20270102-02` | Build-input constants and product version identity (TC-0366 / ADR-0082 / FR-38) | [SESSION-20270102-02.md](SESSION-20270102-02.md) |
 | 2027-01-02 | `SESSION-20270102-01` | matumc Linux host self-hosted suite bring-up (TC-0364 / CM-03) | [SESSION-20270102-01.md](SESSION-20270102-01.md) |
