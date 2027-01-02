@@ -2,7 +2,7 @@
 card_id: TC-0115
 title: 批准 ADR-0034 并履行批后文档义务（Allocator trait v1 静态单态化契约立项）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21T21:54:00+08:00
 related_fr: [FR-33]

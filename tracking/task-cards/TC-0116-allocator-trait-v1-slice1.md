@@ -2,7 +2,7 @@
 card_id: TC-0116
 title: v1 第一刀：trait 声明、签名注册与静态单态化分派
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21T22:12:00+08:00
 related_fr: [FR-33]

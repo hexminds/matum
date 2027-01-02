@@ -2,7 +2,7 @@
 card_id: TC-0112
 title: 修复 L2 函数指针返回 pointer(T) 参与重载取址消歧时返回 tag 漏匹配（BUG-022）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-13]

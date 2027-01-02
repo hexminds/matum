@@ -2,7 +2,7 @@
 card_id: TC-0128
 title: Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO）
 level: L3
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-23T16:00:00+08:00
 related_fr: [FR-34, FR-13]

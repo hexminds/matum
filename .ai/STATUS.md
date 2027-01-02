@@ -5,25 +5,14 @@
 
 ## Overview
 
-- **Task cards**: 367 (Confirmed 20, Done 318, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 367 (Done 338, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 306 (latest: [SESSION-20270102-06](sessions/SESSION-20270102-06.md))
 - **ADRs**: 82
 - **Open bugs**: 0 (none)
 
 ## Active Task Cards
 
-| Card | Status | Level | Title |
-| --- | --- | --- | --- |
-| [TC-0362](../tracking/task-cards/TC-0362-matumc-linux-host-default-target.md) | Confirmed | L2 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） |
-| [TC-0360](../tracking/task-cards/TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) | Confirmed | L2 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） |
-| [TC-0234](../tracking/task-cards/TC-0234-fix-bug093-bug099.md) | Confirmed | L2 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） |
-| [TC-0233](../tracking/task-cards/TC-0233-fix-bug106-bug102.md) | Confirmed | L2 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） |
-| [TC-0181](../tracking/task-cards/TC-0181-c4-local-escape-analysis.md) | Confirmed | L2 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） |
-| [TC-0128](../tracking/task-cards/TC-0128-result-s3-question-mark.md) | Confirmed | L3 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） |
-| [TC-0125](../tracking/task-cards/TC-0125-allocator-trait-v1-slice3-alloc-layer.md) | Confirmed | L2 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） |
-| [TC-0122](../tracking/task-cards/TC-0122-allocator-trait-v1-slice2.md) | Confirmed | L2 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 |
-| [TC-0121](../tracking/task-cards/TC-0121-l2-fp-diag-and-dump-compat.md) | Confirmed | L2 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） |
-| [TC-0120](../tracking/task-cards/TC-0120-l2-fn-node-alloc-scale.md) | Confirmed | L2 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） |
+None.
 
 ## Recent 5 Task Cards
 

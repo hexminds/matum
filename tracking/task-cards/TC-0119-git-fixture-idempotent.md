@@ -2,7 +2,7 @@
 card_id: TC-0119
 title: 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021）
 level: L1
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21T23:30:00+08:00
 related_fr: []

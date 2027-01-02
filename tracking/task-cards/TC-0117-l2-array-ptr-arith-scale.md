@@ -2,7 +2,7 @@
 card_id: TC-0117
 title: 修复 L2 前端数组名与全局指针的 + 指针算术不按元素大小缩放（BUG-025）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-33]

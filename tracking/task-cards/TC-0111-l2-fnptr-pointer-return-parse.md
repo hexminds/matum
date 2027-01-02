@@ -2,7 +2,7 @@
 card_id: TC-0111
 title: 修复 L2 自举前端函数指针返回类型的 pointer(...) 解析缺口（trait Allocator 前置切片）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-13]

@@ -2,7 +2,7 @@
 card_id: TC-0113
 title: 修复 L2 函数指针参数含 pointer(T) 时错选重载与误计参数个数（BUG-023）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-13]

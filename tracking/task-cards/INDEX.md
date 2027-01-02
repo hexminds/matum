@@ -2,36 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 367 张：Confirmed 20、Done 318、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 367 张：Done 338、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Confirmed（20）
-
-| Card | Title | Level | Created | Location |
-| --- | --- | --- | --- | --- |
-| TC-0097 | T-19c 受限函数指针（function 类型 + address(fn) 取址 + fp(args) 间接调用，双前端同步） | L2 | 2026-12-18 | [TC-0097-t19c-restricted-function-pointers.md](TC-0097-t19c-restricted-function-pointers.md) |
-| TC-0111 | 修复 L2 自举前端函数指针返回类型的 pointer(...) 解析缺口（trait Allocator 前置切片） | L2 | 2026-12-21 | [TC-0111-l2-fnptr-pointer-return-parse.md](TC-0111-l2-fnptr-pointer-return-parse.md) |
-| TC-0112 | 修复 L2 函数指针返回 pointer(T) 参与重载取址消歧时返回 tag 漏匹配（BUG-022） | L2 | 2026-12-21 | [TC-0112-l2-fnptr-overload-pointer-return-tag.md](TC-0112-l2-fnptr-overload-pointer-return-tag.md) |
-| TC-0113 | 修复 L2 函数指针参数含 pointer(T) 时错选重载与误计参数个数（BUG-023） | L2 | 2026-12-21 | [TC-0113-l2-fnptr-composite-param.md](TC-0113-l2-fnptr-composite-param.md) |
-| TC-0114 | 修复 C11 函数指针实参类型不匹配诊断的静态缓冲区复用（BUG-024） | L1 | 2026-12-21 | [TC-0114-c11-fp-arg-diag-buffer.md](TC-0114-c11-fp-arg-diag-buffer.md) |
-| TC-0115 | 批准 ADR-0034 并履行批后文档义务（Allocator trait v1 静态单态化契约立项） | L2 | 2026-12-21T21:54:00+08:00 | [TC-0115-adr0034-accept-and-followups.md](TC-0115-adr0034-accept-and-followups.md) |
-| TC-0116 | v1 第一刀：trait 声明、签名注册与静态单态化分派 | L3 | 2026-12-21T22:12:00+08:00 | [TC-0116-allocator-trait-v1-slice1.md](TC-0116-allocator-trait-v1-slice1.md) |
-| TC-0117 | 修复 L2 前端数组名与全局指针的 + 指针算术不按元素大小缩放（BUG-025） | L2 | 2026-12-21 | [TC-0117-l2-array-ptr-arith-scale.md](TC-0117-l2-array-ptr-arith-scale.md) |
-| TC-0118 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） | L2 | 2026-12-21T23:24:00+08:00 | [TC-0118-l2-int-plus-ptr-order.md](TC-0118-l2-int-plus-ptr-order.md) |
-| TC-0119 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） | L1 | 2026-12-21T23:30:00+08:00 | [TC-0119-git-fixture-idempotent.md](TC-0119-git-fixture-idempotent.md) |
-| TC-0120 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） | L2 | 2026-12-22T00:08:00+08:00 | [TC-0120-l2-fn-node-alloc-scale.md](TC-0120-l2-fn-node-alloc-scale.md) |
-| TC-0121 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） | L2 | 2026-12-22T00:49:00+08:00 | [TC-0121-l2-fp-diag-and-dump-compat.md](TC-0121-l2-fp-diag-and-dump-compat.md) |
-| TC-0122 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 | L2 | 2026-12-22T01:05:00+08:00 | [TC-0122-allocator-trait-v1-slice2.md](TC-0122-allocator-trait-v1-slice2.md) |
-| TC-0125 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） | L2 | 2026-12-22T02:30:00+08:00 | [TC-0125-allocator-trait-v1-slice3-alloc-layer.md](TC-0125-allocator-trait-v1-slice3-alloc-layer.md) |
-| TC-0128 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） | L3 | 2026-12-23T16:00:00+08:00 | [TC-0128-result-s3-question-mark.md](TC-0128-result-s3-question-mark.md) |
-| TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
-| TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
-| TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
-| TC-0360 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） | L2 | 2027-01-01T22:20:00+08:00 | [TC-0360-cm03-s1-linux-fixture-and-extern-entry.md](TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) |
-| TC-0362 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） | L2 | 2027-01-01 | [TC-0362-matumc-linux-host-default-target.md](TC-0362-matumc-linux-host-default-target.md) |
-
-### Done（318）
+### Done（338）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -112,6 +87,7 @@
 | TC-0094 | T-20a 统一异常跳板与诊断转储（#PF/#GP/#DF 寄存器/CR2 转储） | L1 | 2026-12-17 | [TC-0094-t20a-unified-exception-stub.md](TC-0094-t20a-unified-exception-stub.md) |
 | TC-0095 | T-20b 物理页帧分配器（PMM）：E820 位图分配器 + Shell mem/pmmtest 增强 | L1 | 2026-12-17 | [TC-0095-t20b-physical-memory-manager.md](TC-0095-t20b-physical-memory-manager.md) |
 | TC-0096 | T-20c ① VMM 动态映射/解映射（vmm_map_page/vmm_unmap_page + invlpg + vmmtest + Bochs #PF CR2 验收） | L1 | 2026-12-17 | [TC-0096-t20c-vmm-dynamic-mapping.md](TC-0096-t20c-vmm-dynamic-mapping.md) |
+| TC-0097 | T-19c 受限函数指针（function 类型 + address(fn) 取址 + fp(args) 间接调用，双前端同步） | L2 | 2026-12-18 | [TC-0097-t19c-restricted-function-pointers.md](TC-0097-t19c-restricted-function-pointers.md) |
 | TC-0098 | T-19d 堆钩子契约（malloc/realloc/free 保留符号 + new/delete/String 接线 + 未提供分配器诊断，双前端同步） | L2 | 2026-12-18 | [TC-0098-t19d-heap-hook-contract.md](TC-0098-t19d-heap-hook-contract.md) |
 | TC-0101 | T-19e 泛型直接覆盖（跨编译单元实例符号确定性 + 实参无法推断负例 + L2 泛型函数单态化对齐） | L2 | 2026-12-19 | [TC-0101-t19e-generics-direct-coverage.md](TC-0101-t19e-generics-direct-coverage.md) |
 | TC-0102 | C1 第一切片——Block-Argument SSA IR 数据结构与 --ssa 观察器 | L3 | 2026-12-19 | [TC-0102-c1-block-argument-ssa-ir.md](TC-0102-c1-block-argument-ssa-ir.md) |
@@ -123,10 +99,24 @@
 | TC-0108 | 引用类型第二切片——borrow/borrow_mut 创建语法、引用解引用安全边界与重绑定语义（双前端同步） | L3 | 2026-12-21 | [TC-0108-reference-types-s2.md](TC-0108-reference-types-s2.md) |
 | TC-0109 | C1 第五切片——irgen 直出 SSA（聚合类型：数组下标 + 结构体字段 + 结构体值拷贝） | L3 | 2026-12-21 | [TC-0109-c1-irgen-ssa-aggregates.md](TC-0109-c1-irgen-ssa-aggregates.md) |
 | TC-0110 | C1 第六切片——irgen 直出 SSA（String by-value + new/delete + 原子/易变内建） | L3 | 2026-12-21 | [TC-0110-c1-irgen-ssa-string-newdelete-atomic.md](TC-0110-c1-irgen-ssa-string-newdelete-atomic.md) |
+| TC-0111 | 修复 L2 自举前端函数指针返回类型的 pointer(...) 解析缺口（trait Allocator 前置切片） | L2 | 2026-12-21 | [TC-0111-l2-fnptr-pointer-return-parse.md](TC-0111-l2-fnptr-pointer-return-parse.md) |
+| TC-0112 | 修复 L2 函数指针返回 pointer(T) 参与重载取址消歧时返回 tag 漏匹配（BUG-022） | L2 | 2026-12-21 | [TC-0112-l2-fnptr-overload-pointer-return-tag.md](TC-0112-l2-fnptr-overload-pointer-return-tag.md) |
+| TC-0113 | 修复 L2 函数指针参数含 pointer(T) 时错选重载与误计参数个数（BUG-023） | L2 | 2026-12-21 | [TC-0113-l2-fnptr-composite-param.md](TC-0113-l2-fnptr-composite-param.md) |
+| TC-0114 | 修复 C11 函数指针实参类型不匹配诊断的静态缓冲区复用（BUG-024） | L1 | 2026-12-21 | [TC-0114-c11-fp-arg-diag-buffer.md](TC-0114-c11-fp-arg-diag-buffer.md) |
+| TC-0115 | 批准 ADR-0034 并履行批后文档义务（Allocator trait v1 静态单态化契约立项） | L2 | 2026-12-21T21:54:00+08:00 | [TC-0115-adr0034-accept-and-followups.md](TC-0115-adr0034-accept-and-followups.md) |
+| TC-0116 | v1 第一刀：trait 声明、签名注册与静态单态化分派 | L3 | 2026-12-21T22:12:00+08:00 | [TC-0116-allocator-trait-v1-slice1.md](TC-0116-allocator-trait-v1-slice1.md) |
+| TC-0117 | 修复 L2 前端数组名与全局指针的 + 指针算术不按元素大小缩放（BUG-025） | L2 | 2026-12-21 | [TC-0117-l2-array-ptr-arith-scale.md](TC-0117-l2-array-ptr-arith-scale.md) |
+| TC-0118 | 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026） | L2 | 2026-12-21T23:24:00+08:00 | [TC-0118-l2-int-plus-ptr-order.md](TC-0118-l2-int-plus-ptr-order.md) |
+| TC-0119 | 修复 git 套件夹具非幂等导致同进程二次运行 commit 失败（BUG-021） | L1 | 2026-12-21T23:30:00+08:00 | [TC-0119-git-fixture-idempotent.md](TC-0119-git-fixture-idempotent.md) |
+| TC-0120 | 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027） | L2 | 2026-12-22T00:08:00+08:00 | [TC-0120-l2-fn-node-alloc-scale.md](TC-0120-l2-fn-node-alloc-scale.md) |
+| TC-0121 | 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030） | L2 | 2026-12-22T00:49:00+08:00 | [TC-0121-l2-fp-diag-and-dump-compat.md](TC-0121-l2-fp-diag-and-dump-compat.md) |
+| TC-0122 | allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现 | L2 | 2026-12-22T01:05:00+08:00 | [TC-0122-allocator-trait-v1-slice2.md](TC-0122-allocator-trait-v1-slice2.md) |
 | TC-0123 | L2 跨单元外部函数返回契约解析（无别名 import 的结构体按值返回 sret，BUG-032 前半） | L2 | 2026-12-22T07:30:00+08:00 | [TC-0123-l2-cross-unit-sret.md](TC-0123-l2-cross-unit-sret.md) |
 | TC-0124 | L2 跨单元导出泛型实例化（BUG-032 第一例） | L2 | 2026-12-22T10:05:00+08:00 | [TC-0124-l2-cross-unit-generic-inst.md](TC-0124-l2-cross-unit-generic-inst.md) |
+| TC-0125 | allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore） | L2 | 2026-12-22T02:30:00+08:00 | [TC-0125-allocator-trait-v1-slice3-alloc-layer.md](TC-0125-allocator-trait-v1-slice3-alloc-layer.md) |
 | TC-0126 | Result 推广 S1：带负载枚举（enum 泛型参数、变体负载与构造表达式） | L3 | 2026-12-23T10:30:00+08:00 | [TC-0126-result-s1-payload-enum.md](TC-0126-result-s1-payload-enum.md) |
 | TC-0127 | Result 推广 S2：match 模式匹配（变体解构、绑定与穷尽性检查） | L3 | 2026-12-23T14:00:00+08:00 | [TC-0127-result-s2-match.md](TC-0127-result-s2-match.md) |
+| TC-0128 | Result 推广 S3：? 错误传播（后缀 ? 运算符、Err 早退与 defer LIFO） | L3 | 2026-12-23T16:00:00+08:00 | [TC-0128-result-s3-question-mark.md](TC-0128-result-s3-question-mark.md) |
 | TC-0129 | Linux C11 前端生成 x64-freestanding ELF64 目标 | L3 | 2026-12-23 | [TC-0129-linux-x64-freestanding.md](TC-0129-linux-x64-freestanding.md) |
 | TC-0130 | Linux L1/L2 自举默认使用 Tatum 原生语法 | L2 | 2026-12-23 | [TC-0130-linux-tatum-native-bootstrap.md](TC-0130-linux-tatum-native-bootstrap.md) |
 | TC-0131 | Result 推广 S4：core 层迁移与错误码枚举化 | L3 | 2026-12-23 | [TC-0131-result-s4-core-migration.md](TC-0131-result-s4-core-migration.md) |
@@ -176,6 +166,7 @@
 | TC-0178 | ABI 边界与节区控制 S2：extern "<abi>" 显式调用约定（C11 前端与后端方言/ABI 拆分） | L2 | 2026-12-27 | [TC-0178-abi-extern-abi-c11.md](TC-0178-abi-extern-abi-c11.md) |
 | TC-0179 | ABI 边界与节区控制 S3：extern "<abi>" 的 L2 自举前端同步（语法/语义/双 ABI 代码生成/取址拒绝） | L2 | 2026-12-27 | [TC-0179-abi-extern-abi-l2.md](TC-0179-abi-extern-abi-l2.md) |
 | TC-0180 | 放宽 #[section] 内部点号节名限制（对齐 Tatum ADR-0274 / TC-454，双前端） | L2 | 2026-12-27 | [TC-0180-dotted-section-names.md](TC-0180-dotted-section-names.md) |
+| TC-0181 | C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端） | L2 | 2026-12-27 | [TC-0181-c4-local-escape-analysis.md](TC-0181-c4-local-escape-analysis.md) |
 | TC-0182 | 测试框架与全量套件全面迁移为纯 Python 3（去除全部 PowerShell 依赖） | L2 | 2026-12-27 | [TC-0182-migrate-tests-to-python3.md](TC-0182-migrate-tests-to-python3.md) |
 | TC-0183 | 统一 CMake 最低版本为 3.21 并将 CMakePresets.json 降到可解析的 schema v3 | L2 | 2026-12-27 | [TC-0183-cmake-min-version-3.21.md](TC-0183-cmake-min-version-3.21.md) |
 | TC-0184 | MAC-01 批准 ADR-0054 并统一 macOS x86_64 hosted 目标口径 | L2 | 2026-12-27 | [TC-0184-mac01-adr-0054-accepted-docs.md](TC-0184-mac01-adr-0054-accepted-docs.md) |
@@ -227,6 +218,8 @@
 | TC-0230 | 清理剩余 Open 缺陷 BUG-107 / BUG-108（双前端无参结构体类型别名与 #[align] 诊断列号对齐） | L2 | 2026-12-29T18:05:00+08:00 | [TC-0230-fix-bug107-bug108.md](TC-0230-fix-bug107-bug108.md) |
 | TC-0231 | 修复 macOS 宿主 std.sys Darwin 后端真实缺陷（struct stat/dirent 布局与旧面创建语义） | L2 | 2026-12-29T18:35:00+08:00 | [TC-0231-darwin-std-sys-host-fix.md](TC-0231-darwin-std-sys-host-fix.md) |
 | TC-0232 | 清理 Open 缺陷 BUG-097 / BUG-087 / BUG-088（文档站点死循环、C11 INT_MIN 打印、L2 cast 目标诊断） | L2 | 2026-12-29T18:58:00+08:00 | [TC-0232-fix-bug097-bug087-bug088.md](TC-0232-fix-bug097-bug087-bug088.md) |
+| TC-0233 | 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算） | L2 | 2026-12-29T19:45:00+08:00 | [TC-0233-fix-bug106-bug102.md](TC-0233-fix-bug106-bug102.md) |
+| TC-0234 | 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle） | L2 | 2026-12-29T20:30:00+08:00 | [TC-0234-fix-bug093-bug099.md](TC-0234-fix-bug093-bug099.md) |
 | TC-0235 | SL-08 SemVer 预发布匹配作用域对齐 npm/cargo（NP-08，ADR-0042 修订 + src/semver.c） | L2 | 2026-12-29T21:00:00+08:00 | [TC-0235-sl08-prerelease-match-scope.md](TC-0235-sl08-prerelease-match-scope.md) |
 | TC-0236 | NP-09 / ADR-0057 S1+S2：interned TypeId 与 TypeTable 类型池内核并替换 VarType 位掩码 | L3 | 2026-12-29T21:55:00+08:00 | [TC-0236-typeid-type-table-s1-s2.md](TC-0236-typeid-type-table-s1-s2.md) |
 | TC-0237 | 消费 TATUM-TC456 回执并移除 backend_darwin 的 BSS 并入 .data 临时规避 | L2 | 2026-12-29T22:13:00+08:00 | [TC-0237-darwin-restore-zerofill-bss.md](TC-0237-darwin-restore-zerofill-bss.md) |
@@ -347,6 +340,8 @@
 | TC-0357 | Move project tracking records out of .ai/ and docs/ into tracking/ | L2 | 2027-01-01 | [TC-0357-move-tracking-records-out-of-ai.md](TC-0357-move-tracking-records-out-of-ai.md) |
 | TC-0358 | Fix BUG-163: exact byte length for str literals in stage0 and 16-byte {ptr, len} str in self-hosted compiler | L2 | 2027-01-01T20:34:00+08:00 | [TC-0358-bug163-str-len-nul.md](TC-0358-bug163-str-len-nul.md) |
 | TC-0359 | Fix BUG-168: save/restore GP registers in x64 #[interrupt] functions on both frontends | L2 | 2027-01-01T21:20:00+08:00 | [TC-0359-interrupt-save-gp-regs.md](TC-0359-interrupt-save-gp-regs.md) |
+| TC-0360 | CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇） | L2 | 2027-01-01T22:20:00+08:00 | [TC-0360-cm03-s1-linux-fixture-and-extern-entry.md](TC-0360-cm03-s1-linux-fixture-and-extern-entry.md) |
+| TC-0362 | matumc Linux 宿主默认目标与工具链接线（修复 BUG-171） | L2 | 2027-01-01 | [TC-0362-matumc-linux-host-default-target.md](TC-0362-matumc-linux-host-default-target.md) |
 | TC-0363 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging | L1 | 2027-01-01 | [TC-0363-cm10-s3-linux-gdb-source-line.md](TC-0363-cm10-s3-linux-gdb-source-line.md) |
 | TC-0364 | CM-03 — matumc Linux host self-hosted suite bring-up (dialect for explicit targets, POSIX vtable emission, fixture gaps) | L2 | 2027-01-02 | [TC-0364-matumc-linux-selfhost-suite-bringup.md](TC-0364-matumc-linux-selfhost-suite-bringup.md) |
 | TC-0365 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation | L3 | 2027-01-02 | [TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md](TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) |

@@ -2,7 +2,7 @@
 card_id: TC-0097
 title: T-19c 受限函数指针（function 类型 + address(fn) 取址 + fp(args) 间接调用，双前端同步）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-18
 related_fr: [FR-13, FR-28]

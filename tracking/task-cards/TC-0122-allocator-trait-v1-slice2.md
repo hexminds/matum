@@ -2,7 +2,7 @@
 card_id: TC-0122
 title: allocator trait v1 第二刀：完整签名族校验、重复 trait 名诊断与纯用户态 Arena 参考实现
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-22T01:05:00+08:00
 related_fr: [FR-33]

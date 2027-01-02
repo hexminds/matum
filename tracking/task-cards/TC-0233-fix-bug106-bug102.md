@@ -2,7 +2,7 @@
 task_id: TC-0233
 title: 清理第二批 Open 缺陷 BUG-106 / BUG-102（L2 未声明函数编译期诊断、L2 println POSIX 换行与固定点重算）
 level: L2
-status: Confirmed
+status: Done
 created: 2026-12-29T19:45:00+08:00
 owner: funnyddq
 related: BUG-106, BUG-102, TC-0212, TC-0214, TC-0232, FR-13, FR-19, FR-23, FR-24, ADR-0055, ADR-0056

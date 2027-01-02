@@ -2,7 +2,7 @@
 card_id: TC-0118
 title: 修复 L2 前端 int + pointer/array 操作数顺序按右侧指针缩放（BUG-026）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21T23:24:00+08:00
 related_fr: [FR-33, FR-08]

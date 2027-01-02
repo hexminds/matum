@@ -2,7 +2,7 @@
 doc_id: TC-0362
 title: matumc Linux 宿主默认目标与工具链接线（修复 BUG-171）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2027-01-01
 depends_on: TC-0360, BUG-171

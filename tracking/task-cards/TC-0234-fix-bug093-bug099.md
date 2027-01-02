@@ -2,7 +2,7 @@
 task_id: TC-0234
 title: 清理第三批 Open 缺陷 BUG-093 / BUG-099（枚举负载规范名匹配、L2 库模块跨库同名导出 mangle）
 level: L2
-status: Confirmed
+status: Done
 created: 2026-12-29T20:30:00+08:00
 owner: funnyddq
 related: BUG-093, BUG-099, TC-0079, TC-0081, TC-0211, TC-0232, TC-0233, FR-17, FR-34, FR-37, ADR-0005, ADR-0048

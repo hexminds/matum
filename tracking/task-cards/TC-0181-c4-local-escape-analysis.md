@@ -2,7 +2,7 @@
 card_id: TC-0181
 title: C4 局部逃逸分析：拒绝返回指向局部栈变量的引用（双前端）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-27
 related_fr: [FR-30, FR-32]

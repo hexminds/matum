@@ -2,7 +2,7 @@
 card_id: TC-0121
 title: 对齐 L2 函数指针诊断文案、兼容 --ssa 组合转储并跳过 C11 专属 ir_ssa 套件（BUG-028/029/030）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-22T00:49:00+08:00
 related_fr: [FR-13, FR-22]

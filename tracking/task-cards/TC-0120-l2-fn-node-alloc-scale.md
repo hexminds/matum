@@ -2,7 +2,7 @@
 card_id: TC-0120
 title: 修复 L2 前端 fn_node 表按指针大小分配导致大符号表堆越界（BUG-027）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-22T00:08:00+08:00
 related_fr: [FR-27, FR-33]

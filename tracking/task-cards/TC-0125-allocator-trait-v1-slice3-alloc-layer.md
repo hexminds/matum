@@ -2,7 +2,7 @@
 card_id: TC-0125
 title: allocator trait v1 第三刀：alloc 层标准库模块与显式分配器容器（VecCore）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-22T02:30:00+08:00
 related_fr: [FR-33]

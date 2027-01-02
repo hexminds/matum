@@ -2,7 +2,7 @@
 card_id: TC-0114
 title: 修复 C11 函数指针实参类型不匹配诊断的静态缓冲区复用（BUG-024）
 level: L1
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2026-12-21
 related_fr: [FR-13]

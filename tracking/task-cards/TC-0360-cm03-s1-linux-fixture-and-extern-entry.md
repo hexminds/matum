@@ -2,7 +2,7 @@
 card_id: TC-0360
 title: CM-03 S1 — Linux 宿主测试夹具平台化与 extern_let ELF 入口垫片（修复 38 例失败中的 A/B 簇）
 level: L2
-status: Confirmed
+status: Done
 owner: funnyddq
 created: 2027-01-01T22:20:00+08:00
 related: [CM-03, NP-13, RISK-02, ADR-0054, ADR-0072, BUG-169, BUG-170, TC-0231, TC-0334]
