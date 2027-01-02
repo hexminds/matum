@@ -320,6 +320,83 @@ def main() -> int:
     ref_snip = f"err_ref_excluded.mtm:3: error: {ref_frag}"
     record("err_ref_excluded", "compile_error", ref_snip, f"rc={rc} {combined.strip()[:300]}", rc != 0 and not to and ref_snip in combined)
 
+    # ADR-0084 (CM-16 S1): --target-feature and #[cfg(target_feature = "...")]
+    tf_src = TMP / "src" / "target_features.mtm"
+    tf_code = (
+        '#[cfg(target_feature = "sse2")]\nfunction f_sse2(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "sse2"))]\nfunction f_sse2(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "sse4.2")]\nfunction f_sse42(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "sse4.2"))]\nfunction f_sse42(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "popcnt")]\nfunction f_popcnt(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "popcnt"))]\nfunction f_popcnt(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "bmi1")]\nfunction f_bmi1(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "bmi1"))]\nfunction f_bmi1(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "bmi2")]\nfunction f_bmi2(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "bmi2"))]\nfunction f_bmi2(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "lzcnt")]\nfunction f_lzcnt(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "lzcnt"))]\nfunction f_lzcnt(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "avx")]\nfunction f_avx(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "avx"))]\nfunction f_avx(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "avx2")]\nfunction f_avx2(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "avx2"))]\nfunction f_avx2(): i32 { return 0; }\n'
+        '#[cfg(target_feature = "fma")]\nfunction f_fma(): i32 { return 1; }\n'
+        '#[cfg(not(target_feature = "fma"))]\nfunction f_fma(): i32 { return 0; }\n'
+        "function main(): i32 {\n"
+        "    println(f_sse2());\n"
+        "    println(f_sse42());\n"
+        "    println(f_popcnt());\n"
+        "    println(f_bmi1());\n"
+        "    println(f_bmi2());\n"
+        "    println(f_lzcnt());\n"
+        "    println(f_avx());\n"
+        "    println(f_avx2());\n"
+        "    println(f_fma());\n"
+        "    return 0;\n"
+        "}\n"
+    )
+    tf_src.write_text(tf_code, encoding="utf-8")
+
+    def run_tf_pos(name: str, extra: list[str], exp: str) -> None:
+        exe = TMP / "out" / f"{name}{EXE_EXT}"
+        cmd = [comp, *extra, "-o", str(exe), str(tf_src)]
+        rc, out, err, to = tr.run_cmd(cmd, cwd=ROOT, timeout=180)
+        if rc != 0 or to or not exe.is_file():
+            record(name, "run", exp.replace("\n", "\\n"),
+                   f"compile rc={rc} to={to}: {tr._norm_nl(out + err).strip()[:400]}", False, " ".join(cmd))
+            return
+        rrc, rout, rerr, rto = tr.run_cmd([str(exe.resolve())], cwd=ROOT, timeout=60)
+        got = tr._norm_nl(rout).strip()
+        ok = (rrc == 0 and not rto and got == exp)
+        record(name, "run", exp.replace("\n", "\\n"),
+               (got if ok else f"exit={rrc} out={got!r} err={tr._norm_nl(rerr)[:200]!r}").replace("\n", "\\n"),
+               ok, " ".join(cmd))
+
+    run_tf_pos("tf_default", [], "1\n0\n0\n0\n0\n0\n0\n0\n0")
+    run_tf_pos("tf_bitops", ["--target-feature=+popcnt,+bmi1,+lzcnt"], "1\n0\n1\n1\n0\n1\n0\n0\n0")
+    run_tf_pos("tf_avx2_fma", ["--target-feature=+avx2,+fma"], "1\n1\n0\n0\n0\n0\n1\n1\n1")
+    run_tf_pos("tf_override", ["--target-feature=+popcnt", "--target-feature=-popcnt"], "1\n0\n0\n0\n0\n0\n0\n0\n0")
+
+    tf_neg_cases = [
+        ("tf_err_native", ["--target-feature=+native"], "unknown target feature 'native'"),
+        ("tf_err_missing_sign", ["--target-feature=avx2"], "invalid target feature specifier 'avx2' (expected +<feature> or -<feature>)"),
+        ("tf_err_conflict_avx2", ["--target-feature=+avx2,-avx"], "conflicting target feature flags: 'avx' is required by 'avx2'"),
+        ("tf_err_disable_sse2", ["--target-feature=-sse2"], "cannot disable baseline target feature 'sse2' on x86-64"),
+    ]
+    for name, extra, frag in tf_neg_cases:
+        exe = TMP / "out" / f"{name}{EXE_EXT}"
+        cmd = [comp, *extra, "-o", str(exe), str(tf_src)]
+        rc, out, err, to = tr.run_cmd(cmd, cwd=ROOT, timeout=120)
+        combined = tr._norm_nl(out + err)
+        ok = (rc != 0 and not to and frag in combined)
+        record(name, "compile_error", frag, f"rc={rc} {combined.strip()[:300]}", ok, " ".join(cmd))
+
+    tf_bad_cfg = TMP / "src" / "tf_err_bad_cfg.mtm"
+    tf_bad_cfg.write_text('#[cfg(target_feature = "bogus")]\nfunction f(): i32 { return 1; }\nfunction main(): i32 { return 0; }\n', encoding="utf-8")
+    rc, out, err, to = tr.run_cmd([comp, str(tf_bad_cfg), "-o", str(TMP / "out" / f"tf_err_bad_cfg{EXE_EXT}")], cwd=ROOT, timeout=120)
+    combined = tr._norm_nl(out + err)
+    bad_cfg_snip = "tf_err_bad_cfg.mtm:1: error: invalid value 'bogus' for cfg predicate 'target_feature'"
+    record("tf_err_bad_cfg", "compile_error", bad_cfg_snip, f"rc={rc} {combined.strip()[:300]}", rc != 0 and not to and bad_cfg_snip in combined)
+
     # Non-cfg symbol definition (cfg keyword remains usable as identifier) check is covered in predicates.
 
     try:

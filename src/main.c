@@ -416,6 +416,8 @@ static void print_usage(const char *prog) {
     printf("  --build-define NAME=VALUE\n");
     printf(
         "              Compile-time build_const value (repeatable; VALUE <=256 bytes, max 64)\n");
+    printf("  --target-feature=<list>\n");
+    printf("              Comma-separated +<feat>/-<feat> x86-64 feature flags (repeatable)\n");
     printf("  --verbose   Verbose output\n");
     printf("  -V, --version   Show compiler version identity\n");
     printf("  --help      Show this help\n");
@@ -1227,6 +1229,107 @@ static char **win_utf8_argv(int *out_argc) {
 }
 #endif
 
+static int target_feature_bit(const char *name) {
+    if (strcmp(name, "sse2") == 0)
+        return TARGET_FEAT_SSE2;
+    if (strcmp(name, "sse4.2") == 0)
+        return TARGET_FEAT_SSE4_2;
+    if (strcmp(name, "popcnt") == 0)
+        return TARGET_FEAT_POPCNT;
+    if (strcmp(name, "bmi1") == 0)
+        return TARGET_FEAT_BMI1;
+    if (strcmp(name, "bmi2") == 0)
+        return TARGET_FEAT_BMI2;
+    if (strcmp(name, "lzcnt") == 0)
+        return TARGET_FEAT_LZCNT;
+    if (strcmp(name, "avx") == 0)
+        return TARGET_FEAT_AVX;
+    if (strcmp(name, "avx2") == 0)
+        return TARGET_FEAT_AVX2;
+    if (strcmp(name, "fma") == 0)
+        return TARGET_FEAT_FMA;
+    return 0;
+}
+
+static int parse_target_feature_list(const char *spec, int *explicit_on, int *explicit_off) {
+    if (spec == NULL || spec[0] == '\0') {
+        fprintf(stderr,
+                "error: invalid target feature specifier '' (expected +<feature> or -<feature>)\n");
+        return 0;
+    }
+    const char *p = spec;
+    for (;;) {
+        const char *comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        char tok[64];
+        if (len >= sizeof(tok))
+            len = sizeof(tok) - 1;
+        memcpy(tok, p, len);
+        tok[len] = '\0';
+        if (len < 2 || (tok[0] != '+' && tok[0] != '-')) {
+            fprintf(stderr,
+                    "error: invalid target feature specifier '%s' "
+                    "(expected +<feature> or -<feature>)\n",
+                    tok);
+            return 0;
+        }
+        int enable = (tok[0] == '+');
+        const char *fname = tok + 1;
+        int bit = target_feature_bit(fname);
+        if (bit == 0) {
+            fprintf(stderr, "error: unknown target feature '%s'\n", fname);
+            return 0;
+        }
+        if (enable) {
+            *explicit_on |= bit;
+            *explicit_off &= ~bit;
+        } else {
+            *explicit_off |= bit;
+            *explicit_on &= ~bit;
+        }
+        if (!comma)
+            break;
+        p = comma + 1;
+    }
+    return 1;
+}
+
+static int finalize_target_features(int explicit_on, int explicit_off, int target_8086,
+                                    int *out_mask) {
+    static const struct {
+        int dep;
+        const char *dep_name;
+        int req;
+        const char *req_name;
+    } deps[] = {
+        {TARGET_FEAT_AVX2, "avx2", TARGET_FEAT_AVX, "avx"},
+        {TARGET_FEAT_FMA, "fma", TARGET_FEAT_AVX, "avx"},
+        {TARGET_FEAT_AVX, "avx", TARGET_FEAT_SSE4_2, "sse4.2"},
+        {TARGET_FEAT_BMI2, "bmi2", TARGET_FEAT_BMI1, "bmi1"},
+        {TARGET_FEAT_SSE4_2, "sse4.2", TARGET_FEAT_SSE2, "sse2"},
+    };
+    if (!target_8086 && (explicit_off & TARGET_FEAT_SSE2)) {
+        fprintf(stderr, "error: cannot disable baseline target feature 'sse2' on x86-64\n");
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof(deps) / sizeof(deps[0]); i++) {
+        if ((explicit_on & deps[i].dep) && (explicit_off & deps[i].req)) {
+            fprintf(stderr, "error: conflicting target feature flags: '%s' is required by '%s'\n",
+                    deps[i].req_name, deps[i].dep_name);
+            return 0;
+        }
+    }
+    int mask = (target_8086 ? 0 : TARGET_FEAT_SSE2) | explicit_on;
+    for (int pass = 0; pass < 4; pass++) {
+        for (size_t i = 0; i < sizeof(deps) / sizeof(deps[0]); i++) {
+            if (mask & deps[i].dep)
+                mask |= deps[i].req;
+        }
+    }
+    *out_mask = mask;
+    return 1;
+}
+
 int main(int argc, char **argv) {
 #if defined(_WIN32)
     /* TC-0366 / ADR-0082: decode the Unicode Windows command line to UTF-8 argv
@@ -1259,6 +1362,8 @@ int main(int argc, char **argv) {
     int ssa_regalloc_codegen = 0;
     int opt_level = 1;
     int debug_info = 0;
+    int tf_explicit_on = 0;
+    int tf_explicit_off = 0;
     int target_8086 = 0;
     int target_freestanding = 0;
     int target_uefi = 0;
@@ -1337,6 +1442,9 @@ int main(int argc, char **argv) {
             opt_level = 1;
         } else if (strcmp(argv[i], "-g") == 0 || strcmp(argv[i], "--debug-info") == 0) {
             debug_info = 1;
+        } else if (strncmp(argv[i], "--target-feature=", 17) == 0) {
+            if (!parse_target_feature_list(argv[i] + 17, &tf_explicit_on, &tf_explicit_off))
+                return 1;
         } else if (strncmp(argv[i], "-O", 2) == 0) {
             fprintf(stderr, "error: unknown optimization level '%s' (supported: -O0, -O1)\n",
                     argv[i]);
@@ -1453,6 +1561,7 @@ int main(int argc, char **argv) {
         }
         cfg_info.arch_id = CFG_ARCH_X86_64;
         cfg_info.freestanding = 0;
+        cfg_info.target_features = TARGET_FEAT_SSE2;
         if (target_8086) {
             cfg_info.os_id = CFG_OS_NONE;
             cfg_info.arch_id = CFG_ARCH_X86;
@@ -1464,6 +1573,9 @@ int main(int argc, char **argv) {
             cfg_info.os_id = CFG_OS_NONE;
             cfg_info.freestanding = 1;
         }
+        if (!finalize_target_features(tf_explicit_on, tf_explicit_off, target_8086,
+                                      &cfg_info.target_features))
+            return 1;
         parser_set_cfg_target(cfg_info);
     }
     /* ADR-0082 / FR-38: install the build-define table before any lowering. */

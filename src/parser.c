@@ -225,7 +225,7 @@ static Token *advance(Parser *p) {
 
 /* ---- ADR-0056 / FR-37: #[cfg] conditional compilation ---- */
 
-static CfgTargetInfo g_cfg_target = {CFG_OS_WINDOWS, CFG_ARCH_X86_64, 0};
+static CfgTargetInfo g_cfg_target = {CFG_OS_WINDOWS, CFG_ARCH_X86_64, 0, TARGET_FEAT_SSE2};
 
 void parser_set_cfg_target(CfgTargetInfo info) { g_cfg_target = info; }
 
@@ -299,6 +299,45 @@ static int cfg_key_value_ok(const char *key, const char *val, int *out_id) {
         }
         return 0;
     }
+    if (strcmp(key, "target_feature") == 0) {
+        if (strcmp(val, "sse2") == 0) {
+            *out_id = TARGET_FEAT_SSE2;
+            return 1;
+        }
+        if (strcmp(val, "sse4.2") == 0) {
+            *out_id = TARGET_FEAT_SSE4_2;
+            return 1;
+        }
+        if (strcmp(val, "popcnt") == 0) {
+            *out_id = TARGET_FEAT_POPCNT;
+            return 1;
+        }
+        if (strcmp(val, "bmi1") == 0) {
+            *out_id = TARGET_FEAT_BMI1;
+            return 1;
+        }
+        if (strcmp(val, "bmi2") == 0) {
+            *out_id = TARGET_FEAT_BMI2;
+            return 1;
+        }
+        if (strcmp(val, "lzcnt") == 0) {
+            *out_id = TARGET_FEAT_LZCNT;
+            return 1;
+        }
+        if (strcmp(val, "avx") == 0) {
+            *out_id = TARGET_FEAT_AVX;
+            return 1;
+        }
+        if (strcmp(val, "avx2") == 0) {
+            *out_id = TARGET_FEAT_AVX2;
+            return 1;
+        }
+        if (strcmp(val, "fma") == 0) {
+            *out_id = TARGET_FEAT_FMA;
+            return 1;
+        }
+        return 0;
+    }
     return 0;
 }
 
@@ -320,7 +359,8 @@ static int eval_cfg_predicate(Parser *p, int depth) {
     name[nl] = '\0';
     int tline = tok->line;
 
-    if (strcmp(name, "target_os") == 0 || strcmp(name, "target_arch") == 0) {
+    if (strcmp(name, "target_os") == 0 || strcmp(name, "target_arch") == 0 ||
+        strcmp(name, "target_feature") == 0) {
         if (current(p)->type != TOK_ASSIGN) {
             cfg_set_err(p, tline, "cfg key predicate expects a string value");
             return -1;
@@ -338,6 +378,8 @@ static int eval_cfg_predicate(Parser *p, int depth) {
             p->had_error = 1;
             return -1;
         }
+        if (strcmp(name, "target_feature") == 0)
+            return (g_cfg_target.target_features & target_id) != 0 ? 1 : 0;
         return target_id ==
                        (strcmp(name, "target_os") == 0 ? g_cfg_target.os_id : g_cfg_target.arch_id)
                    ? 1

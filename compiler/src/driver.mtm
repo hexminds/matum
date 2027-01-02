@@ -326,6 +326,108 @@ let g_win64_tatum: i32 = 0;
 let g_linux_nasm_compat: i32 = 0;
 let g_linux_asm_dialect_set: i32 = 0;
 let g_opt_level: i32 = 0;
+let g_tf_explicit_on: i32 = 0;
+let g_tf_explicit_off: i32 = 0;
+
+unsafe function err_str(s: String): void {
+    let sl: i32 = str_len(s);
+    let b: char[256];
+    let i: i32 = 0;
+    while (i < sl && i < 256) {
+        b[i] = cast(byte, str_byte_at(s, i));
+        i = i + 1;
+    }
+    err_bytes(address(b[0]), i);
+}
+
+unsafe function tf_bit(buf: pointer(char), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(buf, off, len, "sse2") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "sse4.2") != 0) { return 2; }
+    if (tokens::buf_eq_lit(buf, off, len, "popcnt") != 0) { return 4; }
+    if (tokens::buf_eq_lit(buf, off, len, "bmi1") != 0) { return 8; }
+    if (tokens::buf_eq_lit(buf, off, len, "bmi2") != 0) { return 16; }
+    if (tokens::buf_eq_lit(buf, off, len, "lzcnt") != 0) { return 32; }
+    if (tokens::buf_eq_lit(buf, off, len, "avx") != 0) { return 64; }
+    if (tokens::buf_eq_lit(buf, off, len, "avx2") != 0) { return 128; }
+    if (tokens::buf_eq_lit(buf, off, len, "fma") != 0) { return 256; }
+    return 0;
+}
+
+unsafe function parse_target_feature_arg(buf: pointer(char), start: i32, end: i32): i32 {
+    if (end <= start) {
+        err_str("error: invalid target feature specifier '' (expected +<feature> or -<feature>)\n");
+        return 0;
+    }
+    let p: i32 = start;
+    while (p <= end) {
+        let q: i32 = p;
+        while (q < end && cast(i32, dereference(buf + q)) != 44) {
+            q = q + 1;
+        }
+        let tlen: i32 = q - p;
+        let sign: i32 = 0;
+        if (tlen >= 1) { sign = cast(i32, dereference(buf + p)); }
+        if (tlen < 2 || (sign != 43 && sign != 45)) {
+            err_str("error: invalid target feature specifier '");
+            if (tlen > 0) { err_bytes(buf + p, tlen); }
+            err_str("' (expected +<feature> or -<feature>)\n");
+            return 0;
+        }
+        let bit: i32 = tf_bit(buf, p + 1, tlen - 1);
+        if (bit == 0) {
+            err_str("error: unknown target feature '");
+            err_bytes(buf + p + 1, tlen - 1);
+            err_str("'\n");
+            return 0;
+        }
+        if (sign == 43) {
+            g_tf_explicit_on = g_tf_explicit_on | bit;
+            g_tf_explicit_off = g_tf_explicit_off & (bit ^ 0x7FFFFFFF);
+        } else {
+            g_tf_explicit_off = g_tf_explicit_off | bit;
+            g_tf_explicit_on = g_tf_explicit_on & (bit ^ 0x7FFFFFFF);
+        }
+        if (q >= end) { break; }
+        p = q + 1;
+    }
+    return 1;
+}
+
+unsafe function tf_conflict(dep: i32, dep_name: String, req: i32, req_name: String): i32 {
+    if ((g_tf_explicit_on & dep) != 0 && (g_tf_explicit_off & req) != 0) {
+        err_str("error: conflicting target feature flags: '");
+        err_str(req_name);
+        err_str("' is required by '");
+        err_str(dep_name);
+        err_str("'\n");
+        return 1;
+    }
+    return 0;
+}
+
+unsafe function finalize_target_features(is_8086: i32): i32 {
+    if (is_8086 == 0 && (g_tf_explicit_off & 1) != 0) {
+        err_str("error: cannot disable baseline target feature 'sse2' on x86-64\n");
+        return -1;
+    }
+    if (tf_conflict(128, "avx2", 64, "avx") != 0) { return -1; }
+    if (tf_conflict(256, "fma", 64, "avx") != 0) { return -1; }
+    if (tf_conflict(64, "avx", 2, "sse4.2") != 0) { return -1; }
+    if (tf_conflict(16, "bmi2", 8, "bmi1") != 0) { return -1; }
+    if (tf_conflict(2, "sse4.2", 1, "sse2") != 0) { return -1; }
+    let mask: i32 = g_tf_explicit_on;
+    if (is_8086 == 0) { mask = mask | 1; }
+    let pass: i32 = 0;
+    while (pass < 4) {
+        if ((mask & 128) != 0) { mask = mask | 64; }
+        if ((mask & 256) != 0) { mask = mask | 64; }
+        if ((mask & 64) != 0) { mask = mask | 2; }
+        if ((mask & 16) != 0) { mask = mask | 8; }
+        if ((mask & 2) != 0) { mask = mask | 1; }
+        pass = pass + 1;
+    }
+    return mask;
+}
 
 /* TC-0194 / MAC-10、TC-0200 / BUG-083：宿主目标探测与路径分隔符。
  * g_host_darwin / g_host_linux 与 --target= 解耦：显式 freestanding/8086-rom 目标在
@@ -2793,6 +2895,13 @@ unsafe function driver_main(): i32 {
             ai = ai + 1;
             continue;
         }
+        if (alen >= 17 && tokens::buf_eq_lit(address(arg_buf[0]), 0, 17, "--target-feature=") != 0) {
+            if (parse_target_feature_arg(address(arg_buf[0]), 17, alen) == 0) {
+                return 1;
+            }
+            ai = ai + 1;
+            continue;
+        }
         if (cstr_eq_lit(address(arg_buf[0]), alen, "-O0")) {
             g_opt_level = 0;
             codegen_x64::set_opt_level(0);
@@ -2886,6 +2995,11 @@ unsafe function driver_main(): i32 {
     } else {
         parser::set_cfg_target(0, 0, 0);
     }
+    let tf_mask: i32 = finalize_target_features(target_8086);
+    if (tf_mask < 0) {
+        return 1;
+    }
+    parser::set_cfg_target_features(tf_mask);
 
     /* ADR-0082 / FR-38: hand the copied build-define table to codegen before any
      * module/lowering work (identical triple must reach every compilation unit). */

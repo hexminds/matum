@@ -67,10 +67,24 @@ typedef enum {
 
 typedef enum { CFG_ARCH_X86_64 = 0, CFG_ARCH_X86 } CfgArchKind;
 
+/* ADR-0084 (CM-16 S1): canonical x86-64 target feature bitmask. */
+typedef enum {
+    TARGET_FEAT_SSE2 = 1 << 0,
+    TARGET_FEAT_SSE4_2 = 1 << 1,
+    TARGET_FEAT_POPCNT = 1 << 2,
+    TARGET_FEAT_BMI1 = 1 << 3,
+    TARGET_FEAT_BMI2 = 1 << 4,
+    TARGET_FEAT_LZCNT = 1 << 5,
+    TARGET_FEAT_AVX = 1 << 6,
+    TARGET_FEAT_AVX2 = 1 << 7,
+    TARGET_FEAT_FMA = 1 << 8
+} TargetFeatureBits;
+
 typedef struct {
     int os_id;
     int arch_id;
     int freestanding;
+    int target_features;
 } CfgTargetInfo;
 /* Separator used in MATUM_LIB_PATH and --lib-path values: ';' on Windows,
  * ':' elsewhere. */
