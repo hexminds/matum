@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.216
+version: 0.217
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -14,6 +14,9 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 1. Latest Verified Run (2027-01-02)
 
+- **2027-01-02 `8125fc0` (`BUG-184` + `CM-16` S1–S3 / `TC-0374`–`TC-0376`): Win64 float scalar arg staging fixed & AVX2/FMA full baseline green**:
+  - `8125fc0` fixed `BUG-184` on the L2 Win64 caller path (`compiler/src/codegen_x64.mtm`: track per-slot float type in `win_fty[16]`, store `f32`/`f64` with `movss`/`movsd`, and load register slots `0..3` into `xmm0..xmm3` in both `ac <= 4` and `ac > 4` branches) and re-enabled `avx2_vec/init_scalar_run` on `bootstrap/matumc.exe`.
+  - **Windows** (PowerShell, `python tools/verify.py --bootstrap --force` → `VERIFY OK`, `230.67s`): 9/9 gates PASS (`check_docs` 0/0, `doc_version` 141 locked docs, `version`, `check_copyright` 145 files, `check_drift`, `gen_ai_index`, `check_context_budget`, `docs_site_selftest`, `docs_site`); `build (stage0)` `2.86s`; `bootstrap (stage1→2→3)` 28 modules binary fixed point SHA-256 `3DA9FE03B7E398BC9B63D13293CE3FF0167A48DDB474B93E61A3EB1019350B5B` (`stage1` 44.37s, `stage2` 23.34s, `stage3` 23.32s, `bootstrap total` 91.04s); `test (stage0)` **67 suites | 1273/1273 passed | 0 failed** (`64.07s`; `avx2_vec` 12/12, `compiler_pkg` 44/44); `test (self-hosted)` **67 suites | 993/993 passed | 0 failed** (`64.87s`; `avx2_vec` 3/3, `compiler_pkg` 44/44).
 - **2027-01-02 `TC-0369` / `CM-12` S3a: `convert_masm_to_linux` directive rewriting removed (`normalize_linux_operands`)**:
   - Replaced the last 2 MASM directive literals (`PROC`/`ENDP` in dynamic-trait thunk emission, `compiler/src/codegen_x64.mtm:4551-4555`) with `codegen_target::emit_proc_open_suffix` / `emit_proc_close_sym`; moved `emit_linux_win64_shims` to an explicit call in `codegen_x64.mtm` (`g_linux_x64 != 0 && is_lib == 0`); deleted dead `EXTERN`/`PUBLIC`/`PROC`/`ENDP`/`.data`/`.code`/`END` rewriting branches from `convert_masm_to_linux` and renamed it to `normalize_linux_operands` (`ptr`-strip & `[rel ...]` only, pending S3b replacement of 437 `<size> ptr` sites). Kept `is_linux_shim_sym` intact for `is_darwin_shim_sym` / `is_posix_shim_sym`.
   - **Windows** (PowerShell): `python tools/verify.py --bootstrap` → `VERIFY OK` (`174.19s`), 9/9 gates PASS; fixed point SHA-256 `E5F729A02303BBB35613B641A4F7129347107C00BBBAE30F3B670F8891C81947` (`stage2==stage3`, 28 modules); stage0 **1236/1236** (`65` suites), self-hosted **967/967** (`65` suites). Linux host (`ubuntu`) was not re-run locally (verify `build-linux` CI after push).
