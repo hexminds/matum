@@ -6,7 +6,7 @@
 ## Overview
 
 - **Task cards**: 369 (Done 340, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 308 (latest: [SESSION-20270102-08](sessions/SESSION-20270102-08.md))
+- **Sessions**: 309 (latest: [SESSION-20270102-09](sessions/SESSION-20270102-09.md))
 - **ADRs**: 82
 - **Open bugs**: 0 (none)
 
@@ -28,8 +28,8 @@ None.
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-09](sessions/SESSION-20270102-09.md) | CM-10 Windows PE -g forwarding enabled after tatum TC-538 (dd0763fc) |
 | 2027-01-02 | [SESSION-20270102-08](sessions/SESSION-20270102-08.md) | Tatum ADR 0315/IO003 receipt consumption and CM-12 S3b (TC-0370) |
 | 2027-01-02 | [SESSION-20270102-07](sessions/SESSION-20270102-07.md) | Project status audit, inbox/card cleanup (7e28fa5), tatum LK009/IO003 handoff, CI check, and CM-12… |
 | 2027-01-02 | [SESSION-20270102-06](sessions/SESSION-20270102-06.md) | BUG-178 root cause and fix — C11 implicit struct-to-pointer argument decay (TC-0368) |
 | 2027-01-02 | [SESSION-20270102-05](sessions/SESSION-20270102-05.md) | CM-10 closeout — upstream TC-533 receipt, leading %line marker, GDB .mtm source-line smoke green |
-| 2027-01-02 | [SESSION-20270102-04](sessions/SESSION-20270102-04.md) | CM-10 S3 — Linux -g link forwarding (TC-0363), BUG-173/174 closed, upstream BUG-180 handoff |

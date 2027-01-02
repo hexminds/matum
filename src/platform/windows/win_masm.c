@@ -403,9 +403,9 @@ static int write_tatum_batch_many(const char *bat_file, const char *tatum_exe,
         fprintf(f, "if errorlevel 1 exit /b 1\r\n");
     }
     fprintf(f,
-            "\"%s\" --image-base 0x400000 -e matum_start --subsystem console "
+            "\"%s\"%s --image-base 0x400000 -e matum_start --subsystem console "
             "-o \"%s\"",
-            tatum_link_exe, exe_name);
+            tatum_link_exe, g_debug_info ? " -g" : "", exe_name);
     for (int i = 0; i < count; i++)
         fprintf(f, " \"%s\"", obj_files[i]);
     const char *lib_env = getenv("LIB");

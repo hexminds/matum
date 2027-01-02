@@ -1105,4 +1105,62 @@ if __name__ == "__main__":
         else:
             res["Failed"] = res.get("Failed", 0) + 1
             res.setdefault("Results", []).append({"Name": cm10s3_name, "Status": "FAIL", "Detail": cm10s3_err})
+    # CM-10 Windows PE residual (tatum ADR 0315 / TC-538): Windows-host -g must reach
+    # tatum-link so the hosted PE carries .debug$S/.debug$T alongside -l kernel32.
+    if sys.platform == "win32":
+        def pe_section_names(data: bytes) -> set:
+            pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+            num_sec = struct.unpack_from("<H", data, pe_off + 6)[0]
+            opt_sz = struct.unpack_from("<H", data, pe_off + 20)[0]
+            sec_off = pe_off + 24 + opt_sz
+            names = set()
+            for i in range(num_sec):
+                raw = data[sec_off + i * 40:sec_off + i * 40 + 8]
+                names.add(raw.split(b"\0", 1)[0].decode("ascii", "replace"))
+            return names
+
+        cm10win_name = "ir_ssa/test_cm10_windows_pe_debug_sections"
+        cm10win_ok = False
+        cm10win_err = ""
+        with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+            tmp_src = Path(tmpdir) / "cm10_win_dbg.mtm"
+            tmp_src.write_text(
+                "function main(): i32 {\n"
+                "    let x: i32 = 40;\n"
+                "    let y: i32 = 2;\n"
+                "    return x + y;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            exe_g = Path(tmpdir) / "cm10_win_g.exe"
+            exe_nog = Path(tmpdir) / "cm10_win_nog.exe"
+            c_g = subprocess.run([comp, "-O0", "-g", "-o", str(exe_g), str(tmp_src)],
+                                 capture_output=True, text=True)
+            c_nog = subprocess.run([comp, "-O0", "-o", str(exe_nog), str(tmp_src)],
+                                   capture_output=True, text=True)
+            if c_g.returncode != 0 or c_nog.returncode != 0:
+                cm10win_err = (
+                    f"rc g={c_g.returncode} nog={c_nog.returncode}: "
+                    f"{(c_g.stderr or c_nog.stderr).strip()[:200]}"
+                )
+            else:
+                names_g = pe_section_names(exe_g.read_bytes())
+                names_nog = pe_section_names(exe_nog.read_bytes())
+                r_g = subprocess.run([str(exe_g)], capture_output=True, text=True)
+                r_nog = subprocess.run([str(exe_nog)], capture_output=True, text=True)
+                if r_g.returncode != 42 or r_nog.returncode != 42:
+                    cm10win_err = f"run rc g={r_g.returncode} nog={r_nog.returncode} (expected 42)"
+                elif not {".debug$S", ".debug$T"}.issubset(names_g):
+                    cm10win_err = f"hosted -g PE lacks .debug$S/.debug$T: {sorted(names_g)}"
+                elif {".debug$S", ".debug$T"} & names_nog:
+                    cm10win_err = f"default non-g PE has debug sections: {sorted(names_nog)}"
+                else:
+                    cm10win_ok = True
+        res["Total"] = res.get("Total", 0) + 1
+        if cm10win_ok:
+            res["Passed"] = res.get("Passed", 0) + 1
+            res.setdefault("Results", []).append({"Name": cm10win_name, "Status": "PASS"})
+        else:
+            res["Failed"] = res.get("Failed", 0) + 1
+            res.setdefault("Results", []).append({"Name": cm10win_name, "Status": "FAIL", "Detail": cm10win_err})
     tr.emit_suite_result(res)
