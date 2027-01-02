@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 366 (Confirmed 20, Done 317, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 305 (latest: [SESSION-20270102-05](sessions/SESSION-20270102-05.md))
+- **Task cards**: 367 (Confirmed 20, Done 318, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 306 (latest: [SESSION-20270102-06](sessions/SESSION-20270102-06.md))
 - **ADRs**: 82
-- **Open bugs**: 1 (BUG-178)
+- **Open bugs**: 0 (none)
 
 ## Active Task Cards
 
@@ -29,18 +29,18 @@
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0368](../tracking/task-cards/TC-0368-bug178-c11-struct-to-pointer-arg-decay.md) | Done | L2 | 2027-01-02T09:58:34+08:00 | Fix BUG-178: C11 implicit struct-to-pointer argument address decay |
 | [TC-0367](../tracking/task-cards/TC-0367-cm03-s3-linux-uefi-coff-object-format.md) | Done | L3 | 2027-01-02 | CM-03 S3: align Linux-host L2 UEFI freestanding object format to COFF64 (`-f win64`) |
 | [TC-0366](../tracking/task-cards/TC-0366-build-input-constant-injection-and-version-identity.md) | Done | L3 | 2027-01-02 | Build-input constant injection (`build_const` / `--build-define`) and product version identity (`-V` / `--version`, `tools/version.py` gate) |
 | [TC-0365](../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) | Done | L3 | 2027-01-02 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation |
 | [TC-0364](../tracking/task-cards/TC-0364-matumc-linux-selfhost-suite-bringup.md) | Done | L2 | 2027-01-02 | CM-03 — matumc Linux host self-hosted suite bring-up (dialect for explicit targets, POSIX vtable emission, fixture gaps) |
-| [TC-0363](../tracking/task-cards/TC-0363-cm10-s3-linux-gdb-source-line.md) | Done | L1 | 2027-01-01 | CM-10 S3 — forward -g to tatum-link on Linux and verify GDB source-line debugging |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-06](sessions/SESSION-20270102-06.md) | BUG-178 root cause and fix — C11 implicit struct-to-pointer argument decay (TC-0368) |
 | 2027-01-02 | [SESSION-20270102-05](sessions/SESSION-20270102-05.md) | CM-10 closeout — upstream TC-533 receipt, leading %line marker, GDB .mtm source-line smoke green |
 | 2027-01-02 | [SESSION-20270102-04](sessions/SESSION-20270102-04.md) | CM-10 S3 — Linux -g link forwarding (TC-0363), BUG-173/174 closed, upstream BUG-180 handoff |
 | 2027-01-02 | [SESSION-20270102-03](sessions/SESSION-20270102-03.md) | CM-03 / NP-13 closeout — Linux full language suite green on both frontends (TC-0367) |
 | 2027-01-02 | [SESSION-20270102-02](sessions/SESSION-20270102-02.md) | Build-input constants and product version identity (TC-0366 / ADR-0082 / FR-38) |
-| 2027-01-02 | [SESSION-20270102-01](sessions/SESSION-20270102-01.md) | matumc Linux host self-hosted suite bring-up (TC-0364 / CM-03) |
