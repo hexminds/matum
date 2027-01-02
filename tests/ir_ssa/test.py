@@ -1,5 +1,6 @@
 """tests/ir_ssa/test.py — migrated from tests/ir_ssa/test.ps1 (TC-0181)."""
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -1034,4 +1035,63 @@ if __name__ == "__main__":
     else:
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": cm10s2_name, "Status": "FAIL", "Detail": cm10s2_err})
+    # CM-10 S3 / TC-0363 (BUG-173): Linux-host -g must reach tatum-link so the hosted
+    # ELF carries .debug_line/.symtab; default non-g output stays byte-identical (I-05).
+    if sys.platform.startswith("linux"):
+        def elf64_section_names(data: bytes) -> set:
+            shoff = struct.unpack_from("<Q", data, 0x28)[0]
+            shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x3A)
+            stroff, strsize = struct.unpack_from("<QQ", data, shoff + shstrndx * shentsize + 0x18)
+            shstr = data[stroff:stroff + strsize]
+            names = set()
+            for i in range(shnum):
+                name_off = struct.unpack_from("<I", data, shoff + i * shentsize)[0]
+                end = shstr.find(b"\0", name_off)
+                names.add(shstr[name_off:end].decode("utf-8", "replace"))
+            return names
+
+        cm10s3_name = "ir_ssa/test_cm10_s3_linux_debug_sections"
+        cm10s3_ok = False
+        cm10s3_err = ""
+        with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+            tmp_src = Path(tmpdir) / "cm10_s3_dbg.mtm"
+            tmp_src.write_text(
+                "function main(): i32 {\n"
+                "    let x: i32 = 40;\n"
+                "    let y: i32 = 2;\n"
+                "    return x + y;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            exe_g = Path(tmpdir) / "cm10_s3_g"
+            exe_nog = Path(tmpdir) / "cm10_s3_nog"
+            c_g = subprocess.run([comp, "-O0", "-g", "-o", str(exe_g), str(tmp_src)],
+                                 capture_output=True, text=True)
+            c_nog = subprocess.run([comp, "-O0", "-o", str(exe_nog), str(tmp_src)],
+                                   capture_output=True, text=True)
+            if c_g.returncode != 0 or c_nog.returncode != 0:
+                cm10s3_err = (
+                    f"rc g={c_g.returncode} nog={c_nog.returncode}: "
+                    f"{(c_g.stderr or c_nog.stderr).strip()[:200]}"
+                )
+            else:
+                names_g = elf64_section_names(exe_g.read_bytes())
+                names_nog = elf64_section_names(exe_nog.read_bytes())
+                r_g = subprocess.run([str(exe_g)], capture_output=True, text=True)
+                r_nog = subprocess.run([str(exe_nog)], capture_output=True, text=True)
+                if r_g.returncode != 42 or r_nog.returncode != 42:
+                    cm10s3_err = f"run rc g={r_g.returncode} nog={r_nog.returncode} (expected 42)"
+                elif not {".debug_line", ".symtab"}.issubset(names_g):
+                    cm10s3_err = f"hosted -g ELF lacks .debug_line/.symtab: {sorted(names_g)}"
+                elif {".debug_line", ".symtab"} & names_nog:
+                    cm10s3_err = f"default non-g ELF has debug sections: {sorted(names_nog)}"
+                else:
+                    cm10s3_ok = True
+        res["Total"] = res.get("Total", 0) + 1
+        if cm10s3_ok:
+            res["Passed"] = res.get("Passed", 0) + 1
+            res.setdefault("Results", []).append({"Name": cm10s3_name, "Status": "PASS"})
+        else:
+            res["Failed"] = res.get("Failed", 0) + 1
+            res.setdefault("Results", []).append({"Name": cm10s3_name, "Status": "FAIL", "Detail": cm10s3_err})
     tr.emit_suite_result(res)
