@@ -1577,6 +1577,7 @@ int main(int argc, char **argv) {
                                       &cfg_info.target_features))
             return 1;
         parser_set_cfg_target(cfg_info);
+        codegen_set_target_features(cfg_info.target_features);
     }
     /* ADR-0082 / FR-38: install the build-define table before any lowering. */
     irgen_set_build_consts((const char *const *)g_build_define_name_ptrs,
@@ -2246,6 +2247,7 @@ int main(int argc, char **argv) {
     codegen_set_ssa_codegen(ssa_codegen);
     codegen_set_ssa_regalloc_codegen(ssa_regalloc_codegen);
     codegen_set_debug_info(debug_info);
+    codegen_set_opt_level(opt_level);
     platform_set_debug_info(debug_info);
     codegen_set_source_path(input_file);
     codegen_set_freestanding(target_freestanding, entry_symbol

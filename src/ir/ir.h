@@ -157,7 +157,11 @@ enum {
     /* ADR-0055 S1：原始系统调用内建 __syscall6(nr, a1..a6): i64（追加在末尾，既有编号不变）。
      * 平台无关：只携带 7 个标量操作数；系统调用号与错误惯例由平台实现文件决定，
      * 目标序列由后端按目标发射（POSIX hosted 有效；Windows/freestanding/8086 在语义阶段拒绝）。 */
-    IRI_SYSCALL6
+    IRI_SYSCALL6,
+    /* ADR-0084 S2: compile-time-only bit-manipulation intrinsics (safe, integer -> u64). */
+    IRI_POPCNT,
+    IRI_TZCNT,
+    IRI_LZCNT
 };
 
 typedef struct {

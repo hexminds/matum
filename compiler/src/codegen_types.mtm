@@ -123,6 +123,15 @@ public unsafe function cty_linear_call_kind(src: pointer(byte), off: i32, len: i
     return 0;
 }
 
+/* ADR-0084 S2: compile-time-only safe bit-manipulation intrinsics. */
+public unsafe function cty_bit_call_kind(src: pointer(byte), off: i32, len: i32): i32 {
+    if (len <= 0) { return 0; }
+    if (tokens::buf_eq_lit(src, off, len, "popcnt") != 0) { return 1; }
+    if (tokens::buf_eq_lit(src, off, len, "tzcnt") != 0) { return 2; }
+    if (tokens::buf_eq_lit(src, off, len, "lzcnt") != 0) { return 3; }
+    return 0;
+}
+
 /* ADR-0066 S2：判断名字是否为匿名元组结构体 "__tuple_..." */
 public unsafe function cty_tup_name_is_tuple(buf: pointer(byte), len: i32): i32 {
     if (buf == null || len < 8) { return 0; }

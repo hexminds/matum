@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 373 张：Done 344、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 374 张：Done 345、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（344）
+### Done（345）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -354,6 +354,7 @@
 | TC-0372 | CM-12 S3c — Remove convert_masm_to_darwin, emit_line_strip_ptr, and is_linux_shim_sym | L3 | 2027-01-02 | [TC-0372-cm12-s3c-remove-convert-masm-to-darwin.md](TC-0372-cm12-s3c-remove-convert-masm-to-darwin.md) |
 | TC-0373 | CM-22 S1+S2 — #[interrupt] signature validation, cld prologue, and L2 #[naked] body check parity | L2 | 2027-01-02T12:32:00+08:00 | [TC-0373-cm22-s1-s2-interrupt-contract-and-cld.md](TC-0373-cm22-s1-s2-interrupt-contract-and-cld.md) |
 | TC-0374 | CM-16 S1 — Fine-grained --target-feature flags, validation, and #[cfg(target_feature = "...")] | L2 | 2027-01-02T13:15:00+08:00 | [TC-0374-cm16-s1-target-feature-flags-and-cfg.md](TC-0374-cm16-s1-target-feature-flags-and-cfg.md) |
+| TC-0375 | CM-16 S2 — Compile-time popcnt/tzcnt/lzcnt intrinsics and opportunistic -O1 cmov* | L2 | 2027-01-02T13:35:00+08:00 | [TC-0375-cm16-s2-bit-intrinsics-and-cmov.md](TC-0375-cm16-s2-bit-intrinsics-and-cmov.md) |
 
 ### Completed（2）
 

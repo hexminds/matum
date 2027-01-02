@@ -795,7 +795,8 @@ static int is_intrinsic(const char *name) {
            strcmp(name, "atomic_fetch_add") == 0 || strcmp(name, "atomic_exchange") == 0 ||
            strcmp(name, "atomic_compare_exchange") == 0 || strcmp(name, "memory_barrier") == 0 ||
            strcmp(name, "linear_into_raw") == 0 || strcmp(name, "linear_from_raw") == 0 ||
-           strcmp(name, "panic") == 0 || strcmp(name, "__syscall6") == 0;
+           strcmp(name, "panic") == 0 || strcmp(name, "__syscall6") == 0 ||
+           strcmp(name, "popcnt") == 0 || strcmp(name, "tzcnt") == 0 || strcmp(name, "lzcnt") == 0;
 }
 
 /* unsafe intrinsics (ADR-0032 decision 2): volatile/atomic/memory_barrier require unsafe context */
@@ -2095,6 +2096,9 @@ static VarType expr_type_cx(GenCtx *cx, ASTNode *node) {
             return TYPE_NEVER;
         if (strcmp(node->call_name, "cstr::from_ptr") == 0)
             return TYPE_CSTR;
+        if (strcmp(node->call_name, "popcnt") == 0 || strcmp(node->call_name, "tzcnt") == 0 ||
+            strcmp(node->call_name, "lzcnt") == 0)
+            return TYPE_U64;
         ASTNode *decl = resolve_function_call(cx, node);
         return decl ? decl->func_ret_type : TYPE_INT;
     }
@@ -4524,6 +4528,12 @@ static const char *intrinsic_ssa_name(int id) {
         return "file_write";
     case IRI_SYSCALL6:
         return "syscall6";
+    case IRI_POPCNT:
+        return "popcnt";
+    case IRI_TZCNT:
+        return "tzcnt";
+    case IRI_LZCNT:
+        return "lzcnt";
     default:
         return "intrinsic";
     }
@@ -4550,6 +4560,8 @@ static IrOperand lower_intrinsic(GenCtx *cx, ASTNode *node, int id) {
         rt = TYPE_STRING;
     else if (id == IRI_SYSCALL6)
         rt = TYPE_I64;
+    else if (id == IRI_POPCNT || id == IRI_TZCNT || id == IRI_LZCNT)
+        rt = TYPE_U64;
     IrOperand dst = ir_new_temp(cx->fn, rt);
     IrInstr *in = ir_emit(cx->fn, IR_INTRINSIC);
     in->dst = dst;
@@ -5236,6 +5248,29 @@ static IrOperand lower_call_expr(GenCtx *cx, ASTNode *node) {
         return lower_as_dynamic_to_slot(cx, node);
     }
 
+    if (strcmp(name, "popcnt") == 0 || strcmp(name, "tzcnt") == 0 || strcmp(name, "lzcnt") == 0) {
+        if (node->arg_count != 1) {
+            char msg[128];
+            snprintf(msg, sizeof(msg), "%s() requires 1 argument", name);
+            irgen_error_at(node, msg);
+            return ir_imm(0, TYPE_U64);
+        }
+        VarType at = type_strip_const(expr_type_cx(cx, node->args[0]));
+        if (!type_is_integer(at) || at == TYPE_BOOL || at == TYPE_CHAR || at == TYPE_I128 ||
+            at == TYPE_U128) {
+            char msg[128];
+            snprintf(msg, sizeof(msg), "%s() requires an integer argument", name);
+            irgen_error_at(node, msg);
+            return ir_imm(0, TYPE_U64);
+        }
+        int id = strcmp(name, "popcnt") == 0  ? IRI_POPCNT
+                 : strcmp(name, "tzcnt") == 0 ? IRI_TZCNT
+                                              : IRI_LZCNT;
+        IrOperand res = lower_intrinsic(cx, node, id);
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_invalid();
+        return res;
+    }
     if (strcmp(name, "__write_cp") == 0 && node->arg_count == 1)
         return lower_intrinsic(cx, node, IRI_WRITE_CP);
     if (strcmp(name, "__read_byte") == 0 && node->arg_count == 0)

@@ -69,4 +69,8 @@ void codegen_set_user_program(int enabled);
 /* Debug info (-g / --debug-info, ADR-0071): emit Tatum %line markers when enabled. */
 void codegen_set_debug_info(int enabled);
 
+/* Target feature mask (ADR-0084) and optimization level (-O0/-O1). */
+void codegen_set_target_features(int mask);
+void codegen_set_opt_level(int level);
+
 #endif

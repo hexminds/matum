@@ -47,6 +47,10 @@ void codegen_set_user_program(int enabled) { x64_emit_set_user_program(enabled);
 
 void codegen_set_debug_info(int enabled) { x64_emit_set_debug_info(enabled); }
 
+void codegen_set_target_features(int mask) { x64_emit_set_target_features(mask); }
+
+void codegen_set_opt_level(int level) { x64_emit_set_opt_level(level); }
+
 void codegen_set_win64_tatum(int enabled) {
     g_win64_tatum = enabled ? 1 : 0;
     x64_emit_set_win64_tatum(enabled);

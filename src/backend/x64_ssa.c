@@ -1363,6 +1363,77 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
             buf_appendf(out, "    jmp matum_L%d\n", block_label_id(&cx, blk->term.jump_block));
             break;
         case SSA_TERM_BRANCH: {
+            /* ADR-0084 S2: opportunistic baseline x86-64 cmovne for single-value
+             * scalar diamond selects (direct or through an empty forwarding block). */
+            int tb = blk->term.then_block;
+            int eb = blk->term.else_block;
+            int merge = -1;
+            const SsaValue *t_val = NULL;
+            const SsaValue *e_val = NULL;
+            if (tb == eb && blk->term.then_arg_count == 1 && blk->term.else_arg_count == 1) {
+                merge = tb;
+                t_val = &blk->term.then_args[0];
+                e_val = &blk->term.else_args[0];
+            } else if (tb >= 0 && tb < sf->block_count && eb >= 0 && eb < sf->block_count) {
+                const SsaBlock *tblk = &sf->blocks[tb];
+                const SsaBlock *eblk = &sf->blocks[eb];
+                if (tblk->term.kind == SSA_TERM_JUMP && tblk->term.jump_block == eb &&
+                    tblk->term.jump_arg_count == 1 && blk->term.else_arg_count == 1) {
+                    int ok_fwd = 1;
+                    int cur_id = tblk->term.jump_args[0].id;
+                    for (int k = tblk->instr_count - 1; k >= 0; k--) {
+                        const SsaInstr *si = &tblk->instrs[k];
+                        if ((si->op == IR_MOVE || si->op == IR_CAST || si->op == IR_STORE ||
+                             si->op == IR_LOAD) &&
+                            si->has_result && si->result.id == cur_id && !is_float_type(si->type) &&
+                            !is_float_type(si->lhs.type) &&
+                            type_size(si->type) == type_size(si->lhs.type)) {
+                            cur_id = si->lhs.id;
+                        } else if (si->has_result && si->result.id == cur_id) {
+                            ok_fwd = 0;
+                            break;
+                        }
+                    }
+                    if (ok_fwd) {
+                        if (tblk->param_count == 1 && blk->term.then_arg_count == 1 &&
+                            cur_id == tblk->params[0].value_id) {
+                            merge = eb;
+                            t_val = &blk->term.then_args[0];
+                            e_val = &blk->term.else_args[0];
+                        } else if (tblk->instr_count == 0 && tblk->param_count == 0) {
+                            merge = eb;
+                            t_val = &tblk->term.jump_args[0];
+                            e_val = &blk->term.else_args[0];
+                        }
+                    }
+                } else if (eblk->instr_count == 0 && eblk->term.kind == SSA_TERM_JUMP &&
+                           eblk->term.jump_block == tb && eblk->term.jump_arg_count == 1 &&
+                           blk->term.then_arg_count == 1 && eblk->param_count == 0) {
+                    merge = tb;
+                    t_val = &blk->term.then_args[0];
+                    e_val = &eblk->term.jump_args[0];
+                }
+            }
+            if (merge >= 0 && merge < sf->block_count && t_val && e_val &&
+                sf->blocks[merge].param_count == 1 &&
+                !is_float_type(sf->blocks[merge].params[0].type) &&
+                !is_float_type(blk->term.cond.type) && !is_float_type(t_val->type) &&
+                !is_float_type(e_val->type)) {
+                buf_append(out, "    sub rsp, 16\n");
+                emit_load_rax(out, &cx, e_val);
+                buf_append(out, "    mov qword ptr [rsp], rax\n");
+                emit_load_rax(out, &cx, t_val);
+                buf_append(out, "    mov qword ptr [rsp + 8], rax\n");
+                emit_load_rax(out, &cx, &blk->term.cond);
+                buf_append(out, "    test rax, rax\n");
+                buf_append(out, "    mov rax, qword ptr [rsp]\n");
+                buf_append(out, "    mov r11, qword ptr [rsp + 8]\n");
+                buf_append(out, "    cmovne rax, r11\n");
+                buf_append(out, "    add rsp, 16\n");
+                emit_store_from_rax(out, &cx, sf->blocks[merge].params[0].value_id);
+                buf_appendf(out, "    jmp matum_L%d\n", block_label_id(&cx, merge));
+                break;
+            }
             int else_copy_lbl = (*io_label_counter)++;
             emit_load_rax(out, &cx, &blk->term.cond);
             buf_append(out, "    test rax, rax\n");

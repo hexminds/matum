@@ -2458,3 +2458,12 @@
 - **现象**：ubuntu `matumc-stage0 -O0 -g -o app_g app.mtm` 产出含 DWARF 的 ELF，`readelf --debug-dump=decodedline` 显示 `%line` 行号 2/3/4 但文件名为 `/tmp/matum_<pid>_0.s`（链接后已删除的临时汇编）；`gdb 17.1 -batch -ex "break app.mtm:3"` 报 `No source file named app.mtm.` / `No stack.`；`break /tmp/matum_564655_0.s:3` 可停在 `%line 3` 对应指令（`main () at /tmp/matum_564655_0.s:3`，`bt` 为 `#0 main ()`，`info line` 可解析地址区间），但无法显示 `.mtm` 源码文本。
 - **判定**：外部依赖 `tatum` 的 DWARF 源文件名字段缺陷（`ADR-0071` §背景 2/正例假设 `%line` 中的 `foo.mtm` 成为 `.debug_line` 文件名，与 tatum 实现不符）。matum `BUG-173` 修复后行号映射已正确，按红线 11 不改 tatum，通过交接单请求在 `emit_line`/`emit_info` 中优先采用 `%line` 携带的文件名。
 - **关联**：`TC-0363`、`CM-10`、`BUG-173`、`ADR-0071`、交接单 `2027-01-02-matum-dwarf-line-file-from-srcmark.md` 与回执 `TATUM-20270102-dwarf-line-file-from-srcmark-receipt.md`、tatum `TC-533` / `BUG-094` / `e0585079`
+
+### BUG-181 L2 `matumc` compiling `let m: u64 = 9223372036854775808;` fails with `error: tatum assemble failed`
+
+- **Status**: Open
+- **Discovered**: 2027-01-02 during `CM-16 S2` (`TC-0375`) while running `tests/bit_ops/test.py` on self-hosted `bootstrap/matumc.exe`.
+- **Symptom**: `function main(): void { let m: u64 = 9223372036854775808; println(popcnt(m)); }` exits `1` with `error: tatum assemble failed` and stderr `The system cannot find the path specified.`. By contrast, `let z: u64 = 0;`, `let a: u64 = 18446744073709551615;`, and `let m: u64 = 1; m = m << 63;` all compile and run cleanly on L2.
+- **Location**: `compiler/src/` integer literal emission / Tatum driver path (not investigated further to keep `TC-0375` scope focused).
+- **Workaround in tests**: `tests/bit_ops/test.py` constructs `msb` via `let msb: u64 = 1; msb = msb << 63;`.
+- **Suggested fix**: Inspect the emitted assembly for `9223372036854775808` in L2 `codegen_x64.mtm` and fix `u64` literal emission at `2^63` boundary.

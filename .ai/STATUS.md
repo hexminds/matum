@@ -5,10 +5,10 @@
 
 ## Overview
 
-- **Task cards**: 373 (Done 344, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 313 (latest: [SESSION-20270102-13](sessions/SESSION-20270102-13.md))
+- **Task cards**: 374 (Done 345, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 314 (latest: [SESSION-20270102-14](sessions/SESSION-20270102-14.md))
 - **ADRs**: 84
-- **Open bugs**: 0 (none)
+- **Open bugs**: 1 (BUG-181)
 
 ## Active Task Cards
 
@@ -18,18 +18,18 @@ None.
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0375](../tracking/task-cards/TC-0375-cm16-s2-bit-intrinsics-and-cmov.md) | Done | L2 | 2027-01-02T13:35:00+08:00 | CM-16 S2 — Compile-time popcnt/tzcnt/lzcnt intrinsics and opportunistic -O1 cmov* |
 | [TC-0374](../tracking/task-cards/TC-0374-cm16-s1-target-feature-flags-and-cfg.md) | Done | L2 | 2027-01-02T13:15:00+08:00 | CM-16 S1 — Fine-grained --target-feature flags, validation, and #[cfg(target_feature = "...")] |
 | [TC-0373](../tracking/task-cards/TC-0373-cm22-s1-s2-interrupt-contract-and-cld.md) | Done | L2 | 2027-01-02T12:32:00+08:00 | CM-22 S1+S2 — #[interrupt] signature validation, cld prologue, and L2 #[naked] body check parity |
 | [TC-0372](../tracking/task-cards/TC-0372-cm12-s3c-remove-convert-masm-to-darwin.md) | Done | L3 | 2027-01-02 | CM-12 S3c — Remove convert_masm_to_darwin, emit_line_strip_ptr, and is_linux_shim_sym |
 | [TC-0371](../tracking/task-cards/TC-0371-cm12-s2b-darwin-sysv-default-abi.md) | Done | L3 | 2027-01-02 | CM-12 S2b — matumc native SysV default ABI on darwin-x64 and port emit_darwin_win64_shims |
-| [TC-0370](../tracking/task-cards/TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md) | Done | L3 | 2027-01-02 | CM-12 S3b — Replace remaining 437 `<size> ptr` literals and delete `normalize_linux_operands` |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-14](sessions/SESSION-20270102-14.md) | CM-16 S2 (ADR-0084 / TC-0375) — popcnt/tzcnt/lzcnt compile-time intrinsics and -O1 cmovne |
 | 2027-01-02 | [SESSION-20270102-13](sessions/SESSION-20270102-13.md) | CM-16 S1 (ADR-0084 / TC-0374) — --target-feature flags and #[cfg(target_feature = "...")] |
 | 2027-01-02 | [SESSION-20270102-12](sessions/SESSION-20270102-12.md) | CM-22 (ADR-0083 / TC-0373) — #[naked]/#[interrupt] contract, cld prologue, and SMP guarantees |
 | 2027-01-02 | [SESSION-20270102-11](sessions/SESSION-20270102-11.md) | CM-12 S3c (TC-0372) — remove convert_masm_to_darwin, emit_line_strip_ptr, and is_linux_shim_sym |
 | 2027-01-02 | [SESSION-20270102-10](sessions/SESSION-20270102-10.md) | CM-12 S2b (TC-0371) — matumc native SysV default ABI on darwin-x64 verified on silverfox and Windows |
-| 2027-01-02 | [SESSION-20270102-09](sessions/SESSION-20270102-09.md) | CM-10 Windows PE -g forwarding enabled after tatum TC-538 (dd0763fc) |

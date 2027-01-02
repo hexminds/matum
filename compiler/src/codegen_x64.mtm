@@ -115,6 +115,9 @@ let g_bdef_val_offs: pointer(i32) = null;
 let g_bdef_val_lens: pointer(i32) = null;
 let g_bdef_count: i32 = 0;
 
+let g_target_features: i32 = 1;
+public unsafe function set_target_features(mask: i32): void { g_target_features = mask; }
+
 public unsafe function set_build_defines(names_buf: pointer(byte), names_len: i32,
                                          name_offs: pointer(i32), name_lens: pointer(i32),
                                          vals_buf: pointer(byte), vals_len: i32,
@@ -771,6 +774,7 @@ unsafe function fn_type_ret_tag(cg: pointer(codegen_ctx::CodegenCtx), ftp: point
 unsafe function volatile_call_kind(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_volatile_call_kind(cg.src, off, len); }
 unsafe function atomic_call_kind(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_atomic_call_kind(cg.src, off, len); }
 unsafe function linear_call_kind(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_linear_call_kind(cg.src, off, len); }
+unsafe function bit_call_kind(cg: pointer(codegen_ctx::CodegenCtx), off: i32, len: i32): i32 { return codegen_types::cty_bit_call_kind(cg.src, off, len); }
 unsafe function tag_from_size(sz: i32): i32 { return codegen_types::cty_tag_from_size(sz); }
 unsafe function ty_is_integer(t: i32): i32 { return codegen_types::cty_is_integer(t); }
 unsafe function ty_is_signed_int(t: i32): i32 { return codegen_types::cty_is_signed_int(t); }
@@ -5623,6 +5627,8 @@ unsafe function expr_type_tag(cg: pointer(codegen_ctx::CodegenCtx), idx: i32, ou
                 if (np.child_head >= 0) { return expr_base_type_tag(cg, np.child_head); }
                 return TY_I32();
             }
+            let bk: i32 = bit_call_kind(cg, vcallee.text_off, vcallee.text_len);
+            if (bk != 0) { return TY_U64(); }
         }
         let rfi: i32 = resolve_func_call(cg, idx, 0);
         if (rfi >= 0) {
@@ -6776,6 +6782,116 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
     emit_expr(cg, arg_idx);
     ab_str(ab, "    mov rcx, rax\n    call __mtm_w64_print_i64\n");
     ab_str(ab, "    call __matum_print_nl\n");
+}
+
+/* ADR-0084 S2: compile-time-only popcnt/tzcnt/lzcnt (hardware vs branchless 64-bit SWAR). */
+unsafe function emit_bit_intrinsic_call(cg: pointer(codegen_ctx::CodegenCtx), call_idx: i32, bk: i32): void {
+    let ab: pointer(asm_buf::AsmBuf) = cg.ab;
+    let call: pointer(ast::AstNode) = ast::ast_get(cg.pool, call_idx);
+    if (call.child_count != 1) {
+        if (bk == 1) { diag::diag_error(call.line, 0, "popcnt() requires 1 argument"); }
+        else {
+            if (bk == 2) { diag::diag_error(call.line, 0, "tzcnt() requires 1 argument"); }
+            else { diag::diag_error(call.line, 0, "lzcnt() requires 1 argument"); }
+        }
+        return;
+    }
+    let arg0: i32 = call.child_head;
+    let at: i32 = expr_type_tag(cg, arg0, null);
+    if (expr_ptr_depth(cg, arg0) != 0 || expr_struct_idx(cg, arg0) >= 0 ||
+        ty_is_integer(at) == 0 || at == TY_BOOL() || at == TY_CHAR() ||
+        at == TY_I128() || at == TY_U128()) {
+        if (bk == 1) { diag::diag_error(call.line, 0, "popcnt() requires an integer argument"); }
+        else {
+            if (bk == 2) { diag::diag_error(call.line, 0, "tzcnt() requires an integer argument"); }
+            else { diag::diag_error(call.line, 0, "lzcnt() requires an integer argument"); }
+        }
+        return;
+    }
+    let sz: i32 = ty_size(at);
+    emit_expr(cg, arg0);
+    if (sz == 1) { ab_str(ab, "    movzx eax, al\n"); }
+    else {
+        if (sz == 2) { ab_str(ab, "    movzx eax, ax\n"); }
+        else {
+            if (sz == 4) { ab_str(ab, "    mov eax, eax\n"); }
+        }
+    }
+
+    let use_swar_popcnt: i32 = 0;
+    if (bk == 1) {
+        if ((g_target_features & 4) != 0) {
+            ab_str(ab, "    popcnt rax, rax\n");
+        } else {
+            use_swar_popcnt = 1;
+        }
+    } else {
+        if (bk == 2) {
+            if ((g_target_features & 8) != 0) {
+                ab_str(ab, "    tzcnt rax, rax\n");
+            } else {
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    neg rcx\n");
+                ab_str(ab, "    and rax, rcx\n");
+                ab_str(ab, "    dec rax\n");
+                if ((g_target_features & 4) != 0) {
+                    ab_str(ab, "    popcnt rax, rax\n");
+                } else {
+                    use_swar_popcnt = 1;
+                }
+            }
+        } else {
+            if ((g_target_features & 32) != 0) {
+                ab_str(ab, "    lzcnt rax, rax\n");
+            } else {
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    shr rcx, 1\n");
+                ab_str(ab, "    or rax, rcx\n");
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    shr rcx, 2\n");
+                ab_str(ab, "    or rax, rcx\n");
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    shr rcx, 4\n");
+                ab_str(ab, "    or rax, rcx\n");
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    shr rcx, 8\n");
+                ab_str(ab, "    or rax, rcx\n");
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    shr rcx, 16\n");
+                ab_str(ab, "    or rax, rcx\n");
+                ab_str(ab, "    mov rcx, rax\n");
+                ab_str(ab, "    shr rcx, 32\n");
+                ab_str(ab, "    or rax, rcx\n");
+                ab_str(ab, "    not rax\n");
+                if ((g_target_features & 4) != 0) {
+                    ab_str(ab, "    popcnt rax, rax\n");
+                } else {
+                    use_swar_popcnt = 1;
+                }
+            }
+        }
+    }
+    if (use_swar_popcnt != 0) {
+        ab_str(ab, "    mov rcx, rax\n");
+        ab_str(ab, "    shr rcx, 1\n");
+        ab_str(ab, "    mov rdx, 6148914691236517205\n");
+        ab_str(ab, "    and rcx, rdx\n");
+        ab_str(ab, "    sub rax, rcx\n");
+        ab_str(ab, "    mov rdx, 3689348814741910323\n");
+        ab_str(ab, "    mov rcx, rax\n");
+        ab_str(ab, "    and rax, rdx\n");
+        ab_str(ab, "    shr rcx, 2\n");
+        ab_str(ab, "    and rcx, rdx\n");
+        ab_str(ab, "    add rax, rcx\n");
+        ab_str(ab, "    mov rcx, rax\n");
+        ab_str(ab, "    shr rcx, 4\n");
+        ab_str(ab, "    add rax, rcx\n");
+        ab_str(ab, "    mov rdx, 1085102592571150095\n");
+        ab_str(ab, "    and rax, rdx\n");
+        ab_str(ab, "    mov rdx, 72340172838076673\n");
+        ab_str(ab, "    imul rax, rdx\n");
+        ab_str(ab, "    shr rax, 56\n");
+    }
 }
 
 unsafe function volatile_check_ptr(cg: pointer(codegen_ctx::CodegenCtx), line: i32, arg_idx: i32, is_write: i32): i32 {
@@ -9578,6 +9694,11 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     asm_buf::asm_buf_free(address(usb_a));
                 }
                 emit_atomic_call(cg, idx, ak_call);
+                return;
+            }
+            let bk_call: i32 = bit_call_kind(cg, cname_off, cname_len);
+            if (bk_call != 0) {
+                emit_bit_intrinsic_call(cg, idx, bk_call);
                 return;
             }
             let lk_call: i32 = linear_call_kind(cg, cname_off, cname_len);

@@ -1,0 +1,11 @@
+{
+  "zh-Hans-CN": {
+    "name": "位操作内建与 cmov*（ADR-0084 S2）",
+    "description": "ADR-0084 / TC-0375：popcnt / tzcnt / lzcnt 编译期硬件指令与确定性 SWAR 回退、零 CPUID、诊断契约与 -O1 cmovne（C11/L2 双前端）"
+  },
+  "en": {
+    "name": "Bit-manipulation intrinsics and cmov* (ADR-0084 S2)",
+    "description": "ADR-0084 / TC-0375: compile-time popcnt / tzcnt / lzcnt hardware vs deterministic SWAR fallback, zero CPUID, diagnostics, and -O1 cmovne (C11/L2 dual-frontend)"
+  },
+  "order": 66
+}

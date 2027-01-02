@@ -3000,6 +3000,7 @@ unsafe function driver_main(): i32 {
         return 1;
     }
     parser::set_cfg_target_features(tf_mask);
+    codegen_x64::set_target_features(tf_mask);
 
     /* ADR-0082 / FR-38: hand the copied build-define table to codegen before any
      * module/lowering work (identical triple must reach every compilation unit). */

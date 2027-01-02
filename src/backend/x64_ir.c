@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../ir/ir.h"
+#include "../platform/platform.h"
 #include "../utils.h"
 #include "backend.h"
 #include "inline_asm.h"
@@ -30,9 +31,13 @@ static int g_freestanding = 0;
 static int g_win64_tatum = 0;
 static int g_user_program = 0;
 static int g_debug_info = 0;
+static int g_target_features = TARGET_FEAT_SSE2;
+static int g_opt_level = 1;
 static const SsaProgram *g_ssa_regalloc_prog = NULL;
 void x64_emit_set_user_program(int enabled) { g_user_program = enabled; }
 void x64_emit_set_debug_info(int enabled) { g_debug_info = enabled ? 1 : 0; }
+void x64_emit_set_target_features(int mask) { g_target_features = mask; }
+void x64_emit_set_opt_level(int level) { g_opt_level = level; }
 void x64_emit_set_ssa_regalloc_program(const SsaProgram *ssa) { g_ssa_regalloc_prog = ssa; }
 
 void x64_emit_set_win64_tatum(int enabled) { g_win64_tatum = enabled; }
@@ -1941,6 +1946,97 @@ static void emit_intrinsic(EmitCtx *cx, const IrInstr *in) {
         }
         break;
     }
+    case IRI_POPCNT:
+    case IRI_TZCNT:
+    case IRI_LZCNT: {
+        /* ADR-0084 S2: compile-time-only hardware vs deterministic branchless SWAR fallback.
+         * Zero runtime CPUID probes or dispatch stubs. */
+        VarType at = args[0].pass_type;
+        int sz = type_size(at);
+        emit_load_scalar(cx, args[0].op);
+        if (sz == 1)
+            buf_append(cb, "    movzx eax, al\n");
+        else if (sz == 2)
+            buf_append(cb, "    movzx eax, ax\n");
+        else if (sz == 4)
+            buf_append(cb, "    mov eax, eax\n");
+
+        int use_swar_popcnt = 0;
+        if (in->intrinsic == IRI_POPCNT) {
+            if (g_target_features & TARGET_FEAT_POPCNT) {
+                buf_append(cb, "    popcnt rax, rax\n");
+            } else {
+                use_swar_popcnt = 1;
+            }
+        } else if (in->intrinsic == IRI_TZCNT) {
+            if (g_target_features & TARGET_FEAT_BMI1) {
+                buf_append(cb, "    tzcnt rax, rax\n");
+            } else {
+                /* (x & -x) - 1 has k trailing 1s; for x == 0 it is 0xFFFFFFFFFFFFFFFF (64). */
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    neg rcx\n");
+                buf_append(cb, "    and rax, rcx\n");
+                buf_append(cb, "    dec rax\n");
+                if (g_target_features & TARGET_FEAT_POPCNT)
+                    buf_append(cb, "    popcnt rax, rax\n");
+                else
+                    use_swar_popcnt = 1;
+            }
+        } else {
+            if (g_target_features & TARGET_FEAT_LZCNT) {
+                buf_append(cb, "    lzcnt rax, rax\n");
+            } else {
+                /* ~smear(x) has leading-zero count of 1-bits; for x == 0 it is all 1s (64). */
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    shr rcx, 1\n");
+                buf_append(cb, "    or rax, rcx\n");
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    shr rcx, 2\n");
+                buf_append(cb, "    or rax, rcx\n");
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    shr rcx, 4\n");
+                buf_append(cb, "    or rax, rcx\n");
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    shr rcx, 8\n");
+                buf_append(cb, "    or rax, rcx\n");
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    shr rcx, 16\n");
+                buf_append(cb, "    or rax, rcx\n");
+                buf_append(cb, "    mov rcx, rax\n");
+                buf_append(cb, "    shr rcx, 32\n");
+                buf_append(cb, "    or rax, rcx\n");
+                buf_append(cb, "    not rax\n");
+                if (g_target_features & TARGET_FEAT_POPCNT)
+                    buf_append(cb, "    popcnt rax, rax\n");
+                else
+                    use_swar_popcnt = 1;
+            }
+        }
+        if (use_swar_popcnt) {
+            /* Branchless 64-bit SWAR popcount using positive 63-bit decimal constants
+             * (valid identically in MASM, Tatum, NASM, and GAS Intel syntax). */
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    shr rcx, 1\n");
+            buf_append(cb, "    mov rdx, 6148914691236517205\n");
+            buf_append(cb, "    and rcx, rdx\n");
+            buf_append(cb, "    sub rax, rcx\n");
+            buf_append(cb, "    mov rdx, 3689348814741910323\n");
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    and rax, rdx\n");
+            buf_append(cb, "    shr rcx, 2\n");
+            buf_append(cb, "    and rcx, rdx\n");
+            buf_append(cb, "    add rax, rcx\n");
+            buf_append(cb, "    mov rcx, rax\n");
+            buf_append(cb, "    shr rcx, 4\n");
+            buf_append(cb, "    add rax, rcx\n");
+            buf_append(cb, "    mov rdx, 1085102592571150095\n");
+            buf_append(cb, "    and rax, rdx\n");
+            buf_append(cb, "    mov rdx, 72340172838076673\n");
+            buf_append(cb, "    imul rax, rdx\n");
+            buf_append(cb, "    shr rax, 56\n");
+        }
+        break;
+    }
     default:
         break;
     }
@@ -2759,7 +2855,9 @@ static void emit_instr(EmitCtx *cx, const IrInstr *in) {
             emit_trap(cx);
             break;
         }
-        if (g_user_program && in->intrinsic != IRI_STR_LEN && in->intrinsic != IRI_STR_SLICE) {
+        if (g_user_program && in->intrinsic != IRI_STR_LEN && in->intrinsic != IRI_STR_SLICE &&
+            in->intrinsic != IRI_POPCNT && in->intrinsic != IRI_TZCNT &&
+            in->intrinsic != IRI_LZCNT) {
             diag_error(g_emit_path, in->line, 0,
                        "host I/O intrinsics are not supported in static user programs");
             g_emit_error = 1;
@@ -3325,8 +3423,43 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
     cx->cb = &body;
     emit_params(cx, fn, &body);
 
-    for (int i = 0; i < fn->code_count; i++)
+    for (int i = 0; i < fn->code_count; i++) {
+        /* ADR-0084 S2: opportunistic baseline x86-64 cmovne at -O1 for simple
+         * branchless `if (cond) { local = scalar; }`. Keep IR_LABEL emitted next. */
+        if (g_opt_level >= 1 && i + 2 < fn->code_count && fn->code[i].op == IR_JZ &&
+            fn->code[i + 1].op == IR_STORE && fn->code[i + 2].op == IR_LABEL &&
+            fn->code[i + 2].label == fn->code[i].label) {
+            const IrInstr *jz = &fn->code[i];
+            const IrInstr *st = &fn->code[i + 1];
+            VarType ct = jz->a.type;
+            VarType dt = st->dst.type;
+            VarType vt = st->a.type;
+            int dsz = type_size(dt);
+            int ok = !jz->a.is_string && !is_float_type(ct) && ct != TYPE_I128 && ct != TYPE_U128 &&
+                     st->dst.kind == IRV_LOCAL && !st->dst.is_array && !st->dst.is_string &&
+                     !is_float_type(dt) && dt != TYPE_I128 && dt != TYPE_U128 &&
+                     (dsz == 4 || dsz == 8) && (st->a.kind == IRV_IMM || st->a.kind == IRV_LOCAL) &&
+                     !st->a.is_array && !st->a.is_string && !is_float_type(vt) && vt != TYPE_I128 &&
+                     vt != TYPE_U128 && !(st->flags & (IRF_VOLATILE | IRF_ATOMIC));
+            if (ok) {
+                emit_load_scalar(cx, st->dst);
+                buf_append(&body, "    mov rdx, rax\n");
+                emit_load_scalar(cx, st->a);
+                buf_append(&body, "    mov rcx, rax\n");
+                emit_load_scalar(cx, jz->a);
+                if (type_size(ct) <= 4)
+                    buf_append(&body, "    test eax, eax\n");
+                else
+                    buf_append(&body, "    test rax, rax\n");
+                buf_append(&body, "    cmovne rdx, rcx\n");
+                buf_append(&body, "    mov rax, rdx\n");
+                emit_store_scalar(cx, st->dst);
+                i += 1;
+                continue;
+            }
+        }
         emit_instr(cx, &fn->code[i]);
+    }
 
     cx->cb = out;
     emit_stack_alloc(out, frame);
