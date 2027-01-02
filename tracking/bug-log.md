@@ -2480,9 +2480,10 @@
 
 ### BUG-183 L2 `backend_8086.mtm` `gate_lit` double-negates negative literals `>= 2147483648` in diagnostic message
 
-- **Status**: Open
+- **Status**: Fixed (2027-01-02, pending commit)
 - **Discovered**: 2027-01-02 while verifying `BUG-182`.
 - **Symptom**: Compiling `function main(): void { let x: i16 = -2147483648; }` with `bootstrap/matumc.exe --target=8086-rom` emits `error: integer literal --2147483648 does not fit in 16 bits on target 8086-rom (minimum is -32768)` (double minus sign).
 - **Location**: `compiler/src/backend_8086.mtm:462-463` (`gate_lit` prints `"integer literal -"` and then passes `cast(i32, val)` to `b86_write_int`).
 - **Impact**: Low — diagnostic text formatting only; compilation still fails with the expected error on out-of-range 8086 literals.
-- **Suggested fix**: Mirror the positive branch (`val <= cast(u64, 2147483647)` -> `b86_write_int`, else `"overflow"`), or add a `u64` formatter helper so values `> 2147483647` never wrap through `cast(i32, val)`.
+- **Fix**: Mirrored the positive branch in `gate_lit`: only call `b86_write_int(-12, cast(i32, val))` when `val <= cast(u64, 2147483647)`, otherwise emit `"overflow"`.
+- **Verification**: `python tools/verify.py --bootstrap` passed (`180.67s`, `matumc-stage2.exe == matumc-stage3.exe` SHA256 `8A77AEE1BF46A287211BC21ADF96BC7811A1435BA9E53F5F1081F97FB56863BD`, stage0 `1261/1261`, self-hosted `990/990`). Repro confirmed: `-2147483648` emits `integer literal -overflow does not fit in 16 bits on target 8086-rom (minimum is -32768)`; `-40000` emits `integer literal -40000 does not fit in 16 bits on target 8086-rom (minimum is -32768)`.

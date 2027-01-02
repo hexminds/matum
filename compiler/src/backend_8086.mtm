@@ -464,7 +464,11 @@ unsafe function gate_lit(g: pointer(GateCtx), val: u64, neg: i32, line: i32): i3
         if (val > cast(u64, 32768)) {
             b86_diag_prefix(g.path, line);
             b86_write_lit(-12, "integer literal -");
-            b86_write_int(-12, cast(i32, val));
+            if (val <= cast(u64, 2147483647)) {
+                b86_write_int(-12, cast(i32, val));
+            } else {
+                b86_write_lit(-12, "overflow");
+            }
             b86_write_lit(-12, " does not fit in 16 bits on target 8086-rom (minimum is -32768)\n");
             g.failed = 1;
             return -1;
