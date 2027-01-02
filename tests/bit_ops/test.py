@@ -161,8 +161,7 @@ def main() -> int:
 
     cmov_src = write_src("cmov", CMOV_SRC)
     run_prog("cmov_run", cmov_src, CMOV_EXPECTED, ["-O1"])
-    if not is_l2:
-        check_asm("cmov_o1_asm", cmov_src, ["cmovne"], [], ["-O1"])
+    check_asm("cmov_o1_asm", cmov_src, ["cmovne"], [], ["-O1"])
 
     try:
         return tr.emit_suite_result(res)

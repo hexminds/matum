@@ -796,6 +796,57 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
             }
         }
 
+        /* Rule 15 (ADR-0084 S2): jz <L1>; mov rax, <safe_src>; mov <dst_reg64>, rax; jmp <L2>; <L1>:; <L2>:
+         * -> mov rax, <safe_src>; cmovne <dst_reg64>, rax; <L1>:; <L2>:
+         * mov preserves RFLAGS (ZF from preceding test/cmp); both labels are kept. */
+        if (i + 5 < count &&
+            ph_starts_lit(buf, o0, l0, "jz ") != 0 &&
+            l0 > 3) {
+            let l1_o: i32 = o0 + 3;
+            let l1_l: i32 = l0 - 3;
+            let o1: i32 = dereference(t_offs + (i + 1));
+            let l1: i32 = dereference(t_lens + (i + 1));
+            let o2: i32 = dereference(t_offs + (i + 2));
+            let l2: i32 = dereference(t_lens + (i + 2));
+            let o3: i32 = dereference(t_offs + (i + 3));
+            let l3: i32 = dereference(t_lens + (i + 3));
+            let o4: i32 = dereference(t_offs + (i + 4));
+            let l4: i32 = dereference(t_lens + (i + 4));
+            let o5: i32 = dereference(t_offs + (i + 5));
+            let l5: i32 = dereference(t_lens + (i + 5));
+            if (ph_starts_lit(buf, o1, l1, "mov rax, ") != 0 && l1 > 9 &&
+                ph_starts_lit(buf, o2, l2, "mov ") != 0 && l2 > 9 &&
+                tokens::buf_eq_lit(buf, o2 + (l2 - 5), 5, ", rax") != 0 &&
+                ph_starts_lit(buf, o3, l3, "jmp ") != 0 && l3 > 4 &&
+                l4 == l1_l + 1 &&
+                cast(i32, dereference(buf + (o4 + l1_l))) == 58 &&
+                ph_span_eq(buf, o4, l1_l, l1_o, l1_l) != 0) {
+                let l2_o: i32 = o3 + 4;
+                let l2_l: i32 = l3 - 4;
+                let src_o: i32 = o1 + 9;
+                let src_l: i32 = l1 - 9;
+                let dst_o: i32 = o2 + 4;
+                let dst_l: i32 = l2 - 9;
+                if (l5 == l2_l + 1 &&
+                    cast(i32, dereference(buf + (o5 + l2_l))) == 58 &&
+                    ph_span_eq(buf, o5, l2_l, l2_o, l2_l) != 0 &&
+                    ph_is_cmov_dst_reg(buf, dst_o, dst_l) != 0 &&
+                    ph_is_safe_cmov_src(buf, src_o, src_l) != 0) {
+                    asm_buf::buf_str(dst, "    mov rax, ");
+                    asm_buf::buf_span(dst, buf, src_o, src_l);
+                    asm_buf::buf_ch(dst, 10);
+                    asm_buf::buf_str(dst, "    cmovne ");
+                    asm_buf::buf_span(dst, buf, dst_o, dst_l);
+                    asm_buf::buf_str(dst, ", rax\n");
+                    ph_emit_raw_line(dst, buf, dereference(r_offs + (i + 4)), dereference(r_lens + (i + 4)));
+                    ph_emit_raw_line(dst, buf, dereference(r_offs + (i + 5)), dereference(r_lens + (i + 5)));
+                    changed = 1;
+                    i = i + 6;
+                    continue;
+                }
+            }
+        }
+
         ph_emit_raw_line(dst, buf, dereference(r_offs + i), dereference(r_lens + i));
         i = i + 1;
     }
@@ -805,6 +856,37 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
     free(cast(pointer(byte), t_offs));
     free(cast(pointer(byte), t_lens));
     return changed;
+}
+
+/* Return 1 if [off, off+len) is a 64-bit GP register suitable as cmovne dst (excludes rax/rsp/rbp). */
+unsafe function ph_is_cmov_dst_reg(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (tokens::buf_eq_lit(buf, off, len, "rcx") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "rdx") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "rbx") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "rsi") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "rdi") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r8") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r9") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r10") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r11") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r12") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r13") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r14") != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "r15") != 0) { return 1; }
+    return 0;
+}
+
+/* Return 1 if [off, off+len) cannot fault when loaded speculatively for cmovne. */
+unsafe function ph_is_safe_cmov_src(buf: pointer(byte), off: i32, len: i32): i32 {
+    if (ph_is_cmov_dst_reg(buf, off, len) != 0) { return 1; }
+    if (tokens::buf_eq_lit(buf, off, len, "rax") != 0) { return 1; }
+    if (ph_is_small_dec_imm(buf, off, len) != 0) { return 1; }
+    if (len > 0 && cast(i32, dereference(buf + (off + len - 1))) == 93) {
+        if (ph_starts_lit(buf, off, len, "qword ptr [rbp - ") != 0) { return 1; }
+        if (ph_starts_lit(buf, off, len, "qword [rbp - ") != 0) { return 1; }
+        if (ph_starts_lit(buf, off, len, "[rbp - ") != 0) { return 1; }
+    }
+    return 0;
 }
 
 /* Return 1 if [off, off+len) is a small signed decimal immediate fitting in imm32. */

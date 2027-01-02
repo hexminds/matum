@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.70
+version: 0.71
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -73,7 +73,7 @@ Original baseline `f1d0392` had **39** `cx->ssa_func->incomplete = 1` fallbacks 
 - **CM-13 (Done)**: Restricted `comptime` and enhanced `static_assert`.
 - **CM-14 (Done)**: Hardware packed bitfields (`packed struct` bitfields).
 - **CM-15 (Done)**: Zero-heap `dyn Trait` (`{ data_ptr, vtable_ptr }`).
-- **CM-16 (Done)**: CPU feature gating (`--target-feature`), modern scalar instructions (`popcnt`/`tzcnt`/`lzcnt`/`cmovne`), and C11 SSA AVX2/FMA auto-vectorization (`ADR-0084`, `TC-0374`–`TC-0376`).
+- **CM-16 (Done)**: CPU feature gating (`--target-feature`), modern scalar instructions (`popcnt`/`tzcnt`/`lzcnt`/`cmovne` — L2 `-O1` `cmovne` parity closed in `TC-0377`), and C11 SSA AVX2/FMA auto-vectorization (`ADR-0084`, `TC-0374`–`TC-0377`).
 
 ---
 
