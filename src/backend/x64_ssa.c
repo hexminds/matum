@@ -117,7 +117,7 @@ static int ssa_op_supported(const SsaInstr *in) {
         if (in->has_result && !type_is_supported_scalar(in->type))
             return 0;
         for (int i = 0; i < in->arg_count; i++) {
-            if (!type_is_supported_scalar(in->args[i].type))
+            if (!type_is_supported_scalar(in->args[i].type) || in->args[i].is_array)
                 return 0;
             if (in->args[i].kind != IRV_TEMP && in->args[i].kind != IRV_IMM &&
                 in->args[i].kind != IRV_LOCAL && in->args[i].kind != IRV_FLOAT)
@@ -131,6 +131,8 @@ static int ssa_op_supported(const SsaInstr *in) {
 
 static int ssa_val_operand_supported(const SsaValue *v) {
     if (!type_is_supported_scalar(v->type))
+        return 0;
+    if (v->is_array)
         return 0;
     return v->kind == IRV_TEMP || v->kind == IRV_IMM || v->kind == IRV_LOCAL ||
            v->kind == IRV_FLOAT;

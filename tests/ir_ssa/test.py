@@ -1448,4 +1448,71 @@ if __name__ == "__main__":
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": tc0382_name, "Status": "FAIL", "Detail": tc0382_err})
 
+    # TC-0383: local arrays emit SSA IR_LOAD(is_array=1) so ptr_add and array-param
+    # calls stay complete in SSA IR (x64_ssa delegates is_array operands to x64_ir).
+    tc0383_name = "ir_ssa/test_tc0383_ssa_local_array_param"
+    tc0383_ok = False
+    tc0383_err = ""
+    tc0383_base = Path(__file__).resolve().parent.parent.parent / "build"
+    tc0383_base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="matum_tc0383_", dir=str(tc0383_base)) as tmpdir:
+        tmp_src = Path(tmpdir) / "tc0383.mtm"
+        tmp_src.write_text(
+            "function sum_arr(a: i32[], n: i32): i32 {\n"
+            "    let s: i32 = 0;\n"
+            "    let i: i32 = 0;\n"
+            "    while (i < n) {\n"
+            "        s = s + a[i];\n"
+            "        i = i + 1;\n"
+            "    }\n"
+            "    return s;\n"
+            "}\n"
+            "function caller_arr(): i32 {\n"
+            "    let buf: i32[4];\n"
+            "    buf[0] = 10;\n"
+            "    buf[1] = 20;\n"
+            "    buf[2] = 7;\n"
+            "    buf[3] = 5;\n"
+            "    let p: pointer(i32) = buf + 1;\n"
+            "    let second: i32 = 0;\n"
+            "    unsafe {\n"
+            "        second = dereference(p);\n"
+            "    }\n"
+            "    return sum_arr(buf, 4) + (second - 20);\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return caller_arr();\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe_out = Path(tmpdir) / ("tc0383.exe" if sys.platform == "win32" else "tc0383")
+        c_stats = subprocess.run([comp, "-O1", "--ssa-stats", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_lower = subprocess.run([comp, "-O1", "--ssa-lower", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "-O1", "--ssa-codegen", "-o", str(exe_out), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_stats.returncode != 0 or c_lower.returncode != 0 or c_exe.returncode != 0:
+            tc0383_err = (
+                f"rc stats={c_stats.returncode} lower={c_lower.returncode} exe={c_exe.returncode}: "
+                f"{(c_stats.stderr or c_lower.stderr or c_exe.stderr).strip()[:240]}"
+            )
+        else:
+            r_exe = subprocess.run([str(exe_out)], capture_output=True, text=True)
+            if r_exe.returncode != 42:
+                tc0383_err = f"run rc={r_exe.returncode} (expected 42)"
+            elif "func @caller_arr " not in c_stats.stdout:
+                tc0383_err = f"caller_arr was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+            elif "func @caller_arr" not in c_lower.stdout:
+                tc0383_err = f"caller_arr missing from --ssa-lower: {c_lower.stdout.strip()[:240]}"
+            else:
+                tc0383_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if tc0383_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0383_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0383_name, "Status": "FAIL", "Detail": tc0383_err})
+
     tr.emit_suite_result(res)

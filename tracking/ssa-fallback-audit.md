@@ -245,3 +245,25 @@ Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zer
 - `python tools/build.py -c release`: **OK**
 - `python tools/test.py -c ir_ssa`: **80/80 PASS** (including new `ir_ssa/test_tc0382_ssa_sret_call`)
 - Full 28-module `ssa_validate_program`: **0 errors** (exited at final `tatum` assemble step due to long scratch path `IO003`, identical to prior runs).
+
+## 12. `TC-0383` (Local-Array SSA `IR_LOAD` + `array_param` Call-Arg Forwarding)
+
+- **Root cause**: All 4 remaining non-param incomplete functions (`driver_main`, `sema_mem__di_check_match`, `sema_mem__di_check_stmt`, `codegen_mono__mono_expand`) shared the same gap:
+  - `codegen_mono__mono_expand`, `sema_mem__di_check_match`, and `sema_mem__di_check_stmt` all first hit `L4028` (`ptr_add l=0 r=1 lt=25 rt=25`), where `lt=25` is `AST_IDENT` for a local array because `lower_ident` skipped updating `cx->ssa_last` when `v->is_array == 1`.
+  - `driver_main` first hit `L3668` (`callee=m27__sys_argv`, `ssa_ok=0`) because `build_call_args` unconditionally cleared `*ssa_ok = 0` on `array_param` arguments.
+- **Method**:
+  - `src/ir/irgen.c`: in `lower_ident`, emit `IR_LOAD` with `ssa_value_local(g_ssa_prog, v->type, v->name, 1, v->is_param, v->is_string)` and result type `type_make_pointer(v->type)` (matching the existing `is_global_array` branch), and clear `cx->ssa_last = ssa_invalid()` when `!ssa_scalar_ok(v->type)`. In `build_call_args`, forward `ssa_args[i] = cx->ssa_last;` on `expr_is_array_argument`.
+  - `src/backend/x64_ssa.c`: guard `!v->is_array` in `ssa_val_operand_supported` and `!in->args[i].is_array` in `ssa_op_supported` (`IR_CALL`) so `x64_ssa` cleanly delegates local-array operands to `x64_ir`.
+- **Regression test**: `ir_ssa/test_tc0383_ssa_local_array_param` in `tests/ir_ssa/test.py` (local array + `ptr_add` + `array_param` call, runtime exit `42`).
+
+### 12.1 Full 28-Module Progression (`compiler/matum.toml`, braced instrumentation with `--build-define`)
+
+| Metric | After `TC-0378` | After `TC-0379` | After `TC-0380` | After `TC-0381` | After `TC-0382` | After `TC-0383` | Cumulative Delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | 244 | 217 | 217 | 183 | 155 | **2** (`L11877` only) | **-242 (-99.2%)** |
+| **Unique incomplete funcs (body)** | 36 | 30 | 30 | 16 | 4 | **0** | **-36 (-100.0%)** |
+| **Unique incomplete funcs (incl. `L11877` param)** | 38 | 32 | 32 | 18 | 6 | **2** (`m27__sys_argv`, `m29__read_line`) | **-36 (-94.7%)** |
+| `driver_main` hits | — | — | — | — | 93 | **0** | **-93 (-100.0%)** |
+| `sema_mem__di_check_stmt` hits | — | — | — | — | 36 | **0** | **-36 (-100.0%)** |
+| `sema_mem__di_check_match` hits | — | — | — | — | 14 | **0** | **-14 (-100.0%)** |
+| `codegen_mono__mono_expand` hits | — | — | — | — | 12 | **0** | **-12 (-100.0%)** |

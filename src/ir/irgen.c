@@ -3528,10 +3528,13 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             }
         } else if (expr_is_array_argument(cx, arg) && decl && decl->is_array_param &&
                    pidx < decl->param_count && decl->is_array_param[pidx]) {
-            /* 数组实参传给数组形参：传地址（64 位指针），不做数值转换 */
+            /* 数组实参传给数组形参：传地址（64 位指针），不做数值转换；
+             * TC-0383：保留到 SSA IR，由 x64_ssa 安全回退到 x64_ir */
             IrOperand val = lower_expr(cx, arg);
             arglist_add(out, val, val.type, IR_ARG_GP);
-            if (ssa_ok)
+            if (ssa_args)
+                ssa_args[i] = cx->ssa_last;
+            if (ssa_ok && !ssa_value_valid(cx->ssa_last))
                 *ssa_ok = 0;
         } else if (pass_in_xmm) {
             IrOperand val = lower_expr(cx, arg);
@@ -3751,8 +3754,23 @@ static IrOperand lower_ident(GenCtx *cx, ASTNode *node) {
 
     GenLocal *v = gen_find_local(cx, name);
     if (v) {
-        if (cx->ssa_on && !v->is_array && ssa_scalar_ok(v->type))
-            cx->ssa_last = ssa_env_get(cx, v->name);
+        if (cx->ssa_on) {
+            if (v->is_array) {
+                /* TC-0383：局部数组标识发射 IR_LOAD(local is_array=1) 产出指针，
+                 * 与下方 global array 分支一致，避免 ptr_add / array_param 失去 SSA 值 */
+                VarType pt = type_make_pointer(v->type);
+                SsaValue sv =
+                    ssa_value_local(g_ssa_prog, v->type, v->name, 1, v->is_param, v->is_string);
+                SsaValue res = ssa_value_new(g_ssa_prog, pt, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_LOAD, "load", pt, res, 1, sv, ssa_invalid(), 0,
+                                    0, 0);
+                cx->ssa_last = res;
+            } else if (ssa_scalar_ok(v->type)) {
+                cx->ssa_last = ssa_env_get(cx, v->name);
+            } else {
+                cx->ssa_last = ssa_invalid();
+            }
+        }
         IrOperand place = ir_local_op(v->name, v->type, v->is_array, v->is_param, v->is_string);
         VarType val_type = v->is_array ? type_make_pointer(v->type) : v->type;
         IrOperand dst = ir_new_temp(cx->fn, val_type);
