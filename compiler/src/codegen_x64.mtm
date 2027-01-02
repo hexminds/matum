@@ -4547,12 +4547,17 @@ unsafe function dyn_ensure_thunk(cg: pointer(codegen_ctx::CodegenCtx), tr_tok: i
         ab_span(cg.dyn_seen_ab, key.data, 0, key.len);
         /* Win64 thunk: 对于结构体值接收者，L2 函数入口按值接收者也是传入源地址（rcx），直接透传调用即可。 */
         let tb: pointer(asm_buf::AsmBuf) = cg.dyn_thunk_ab;
+        let is_posix_t: i32 = 0;
+        if (g_linux_x64 != 0 || g_darwin_x64 != 0) { is_posix_t = 1; }
         ab_span(tb, nm.data, 0, nm.len);
-        ab_str(tb, " PROC\n    sub rsp, 40\n    call ");
+        codegen_target::emit_proc_open_suffix(tb, is_posix_t);
+        ab_str(tb, "    sub rsp, 40\n    call ");
         ab_fn_sym(cg, tb, impl_fi);
         ab_str(tb, "\n    add rsp, 40\n    ret\n");
-        ab_span(tb, nm.data, 0, nm.len);
-        ab_str(tb, " ENDP\n\n");
+        if (is_posix_t == 0) {
+            ab_span(tb, nm.data, 0, nm.len);
+        }
+        codegen_target::emit_proc_close_sym(tb, is_posix_t);
     }
     asm_buf::asm_buf_free(address(key));
     asm_buf::asm_buf_free(address(nm));
@@ -12920,7 +12925,10 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     } elseif (g_linux_x64 != 0) {
         let nasm_ab: asm_buf::AsmBuf;
         asm_buf::asm_buf_init(address(nasm_ab));
-        codegen_target::convert_masm_to_linux(out_ab, address(nasm_ab), is_lib, g_linux_nasm_compat);
+        codegen_target::normalize_linux_operands(out_ab, address(nasm_ab), g_linux_nasm_compat);
+        if (is_lib == 0) {
+            codegen_target::emit_linux_win64_shims(address(nasm_ab));
+        }
         free(out_ab.data);
         out_ab.data = nasm_ab.data;
         out_ab.len = nasm_ab.len;

@@ -238,7 +238,7 @@ public unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32)
     return 0;
 }
 
-unsafe function emit_linux_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
+public unsafe function emit_linux_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "\nsection .text\n");
     asm_buf::buf_str(ab, "global _start\n");
     asm_buf::buf_str(ab, "global ExitProcess\n");
@@ -1609,7 +1609,11 @@ unsafe function emit_line_strip_ptr(ab: pointer(asm_buf::AsmBuf), buf: pointer(b
     asm_buf::buf_ch(ab, 10);
 }
 
-public unsafe function convert_masm_to_linux(src_ab: pointer(asm_buf::AsmBuf), out_ab: pointer(asm_buf::AsmBuf), is_lib: i32, nasm_compat: i32): void {
+/* CM-12 S3a (TC-0369): directive rewriting (EXTERN/PUBLIC/PROC/ENDP/.data/.code/END)
+ * and emit_linux_win64_shims() have been removed from this pass. What remains is
+ * strictly operand normalization (MASM `<size> ptr` strip and bare `lea reg, sym`
+ * -> `[rel sym]` wrapping) until S3b replaces the remaining 437 `<size> ptr` sites. */
+public unsafe function normalize_linux_operands(src_ab: pointer(asm_buf::AsmBuf), out_ab: pointer(asm_buf::AsmBuf), nasm_compat: i32): void {
     asm_buf::buf_str(out_ab, "bits 64\n");
     if (nasm_compat != 0) {
         asm_buf::buf_str(out_ab, "default rel\n");
@@ -1632,43 +1636,6 @@ public unsafe function convert_masm_to_linux(src_ab: pointer(asm_buf::AsmBuf), o
             asm_buf::buf_ch(out_ab, 10);
             continue;
         }
-        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
-            asm_buf::buf_str(out_ab, "section .data\n");
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
-            asm_buf::buf_str(out_ab, "section .text\n");
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
-            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
-            let sym_len: i32 = llen - 7;
-            if (colon > 7) { sym_len = colon - 7; }
-            if (is_lib == 0 && is_linux_shim_sym(buf, start + 7, sym_len) != 0) {
-                continue;
-            }
-            asm_buf::buf_str(out_ab, "extern ");
-            asm_buf::buf_span(out_ab, buf, start + 7, sym_len);
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
-            asm_buf::buf_str(out_ab, "global ");
-            asm_buf::buf_span(out_ab, buf, start + 7, llen - 7);
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " PROC") != 0) {
-            asm_buf::buf_span(out_ab, buf, start, llen - 5);
-            asm_buf::buf_str(out_ab, ":\n");
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
-            continue;
-        }
         if (line_starts_with(buf, start, llen, "    lea ") != 0) {
             let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
             if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
@@ -1679,34 +1646,7 @@ public unsafe function convert_masm_to_linux(src_ab: pointer(asm_buf::AsmBuf), o
                 continue;
             }
         }
-        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
-        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
-            if (dup_pos > db_pos) {
-                asm_buf::buf_span(out_ab, buf, start, db_pos);
-                asm_buf::buf_str(out_ab, ": times ");
-                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
-                asm_buf::buf_str(out_ab, " db 0\n");
-            } else {
-                asm_buf::buf_span(out_ab, buf, start, db_pos);
-                asm_buf::buf_str(out_ab, ": db ");
-                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
-                asm_buf::buf_ch(out_ab, 10);
-            }
-            continue;
-        }
-        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
-        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            asm_buf::buf_span(out_ab, buf, start, dq_pos);
-            asm_buf::buf_str(out_ab, ": dq ");
-            asm_buf::buf_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
         emit_line_strip_ptr(out_ab, buf, start, llen);
-    }
-    if (is_lib == 0) {
-        emit_linux_win64_shims(out_ab);
     }
 }
 

@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 306 份：当前 50 份，归档 256 份。
+> 收录 307 份：当前 51 份，归档 256 份。
 
-### 2027-01（30 份）
+### 2027-01（31 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-07` | Project status audit, inbox/card cleanup (7e28fa5), tatum LK009/IO003 handoff, CI check, and CM-12… | [SESSION-20270102-07.md](SESSION-20270102-07.md) |
 | 2027-01-02 | `SESSION-20270102-06` | BUG-178 root cause and fix — C11 implicit struct-to-pointer argument decay (TC-0368) | [SESSION-20270102-06.md](SESSION-20270102-06.md) |
 | 2027-01-02 | `SESSION-20270102-05` | CM-10 closeout — upstream TC-533 receipt, leading %line marker, GDB .mtm source-line smoke green | [SESSION-20270102-05.md](SESSION-20270102-05.md) |
 | 2027-01-02 | `SESSION-20270102-04` | CM-10 S3 — Linux -g link forwarding (TC-0363), BUG-173/174 closed, upstream BUG-180 handoff | [SESSION-20270102-04.md](SESSION-20270102-04.md) |

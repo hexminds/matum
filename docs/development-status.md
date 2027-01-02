@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.213
+version: 0.214
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -14,6 +14,9 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 1. Latest Verified Run (2027-01-02)
 
+- **2027-01-02 `TC-0369` / `CM-12` S3a: `convert_masm_to_linux` directive rewriting removed (`normalize_linux_operands`)**:
+  - Replaced the last 2 MASM directive literals (`PROC`/`ENDP` in dynamic-trait thunk emission, `compiler/src/codegen_x64.mtm:4551-4555`) with `codegen_target::emit_proc_open_suffix` / `emit_proc_close_sym`; moved `emit_linux_win64_shims` to an explicit call in `codegen_x64.mtm` (`g_linux_x64 != 0 && is_lib == 0`); deleted dead `EXTERN`/`PUBLIC`/`PROC`/`ENDP`/`.data`/`.code`/`END` rewriting branches from `convert_masm_to_linux` and renamed it to `normalize_linux_operands` (`ptr`-strip & `[rel ...]` only, pending S3b replacement of 437 `<size> ptr` sites). Kept `is_linux_shim_sym` intact for `is_darwin_shim_sym` / `is_posix_shim_sym`.
+  - **Windows** (PowerShell): `python tools/verify.py --bootstrap` → `VERIFY OK` (`174.19s`), 9/9 gates PASS; fixed point SHA-256 `E5F729A02303BBB35613B641A4F7129347107C00BBBAE30F3B670F8891C81947` (`stage2==stage3`, 28 modules); stage0 **1236/1236** (`65` suites), self-hosted **967/967** (`65` suites). Linux host (`ubuntu`) was not re-run locally (verify `build-linux` CI after push).
 - **2027-01-02 `TC-0368`: C11 struct→pointer argument decay fixed (`BUG-178`), stage1 no longer miscompiles `str` parameters**:
   - Root cause: `src/ir/irgen.c` `build_call_args` lacked implicit aggregate-lvalue → `pointer(T)`/`ref(T)` address decay that the L2 frontend already implements (`emit_lvalue_addr`), so `compiler/src/codegen_x64.mtm` implicit `ab_str(fn_ab, ...)` calls were lowered as `IR_LOAD` of the struct's first field (`mov eax, dword ptr [rbp-40]` instead of `lea rax, [rbp-40]`), crashing freshly built `stage1` on any `str`/`i128` parameter program. Fix adds the decay branch (with nominal type check) plus matching `resolve_overload` allowance; no IR/ABI/CLI contract change.
   - Red/green: `tests/refs` 23/24 → 24/24 (`test_struct_arg_decay`, expects `13\n4\n3`), `tests/compiler_pkg` 43/44 → 44/44 (`bug178_stage1_str_param` `exit=3221225477` → `exit=0`), `sp_min.mtm` `rc=139` → `rc=0` on rebuilt stage1.

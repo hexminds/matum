@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 367 张：Done 338、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 368 张：Done 339、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（338）
+### Done（339）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -348,6 +348,7 @@
 | TC-0366 | Build-input constant injection (`build_const` / `--build-define`) and product version identity (`-V` / `--version`, `tools/version.py` gate) | L3 | 2027-01-02 | [TC-0366-build-input-constant-injection-and-version-identity.md](TC-0366-build-input-constant-injection-and-version-identity.md) |
 | TC-0367 | CM-03 S3: align Linux-host L2 UEFI freestanding object format to COFF64 (`-f win64`) | L3 | 2027-01-02 | [TC-0367-cm03-s3-linux-uefi-coff-object-format.md](TC-0367-cm03-s3-linux-uefi-coff-object-format.md) |
 | TC-0368 | Fix BUG-178: C11 implicit struct-to-pointer argument address decay | L2 | 2027-01-02T09:58:34+08:00 | [TC-0368-bug178-c11-struct-to-pointer-arg-decay.md](TC-0368-bug178-c11-struct-to-pointer-arg-decay.md) |
+| TC-0369 | CM-12 S3 — Phase out convert_masm_to_linux shim (remove directive rewriting & isolate remaining ptr-strip) | L3 | 2027-01-02 | [TC-0369-cm12-s3-remove-convert-masm-to-linux.md](TC-0369-cm12-s3-remove-convert-masm-to-linux.md) |
 
 ### Completed（2）
 
