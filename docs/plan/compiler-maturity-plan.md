@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.65
+version: 0.66
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -43,7 +43,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 | P3 | **CM-15** | Zero-heap `dyn Trait` (`{ data_ptr, vtable_ptr }`) | Review ADR-0028/0034 | **Done** (`ADR-0077` Accepted; S1 `TC-0347`, S2 `TC-0349` Done) | [ADR-0077](../adr/0077-zero-heap-dyn-trait.md), [TC-0347](../../tracking/task-cards/TC-0347-cm15-s1-dynamic-trait-parse-validate.md), [TC-0349](../../tracking/task-cards/TC-0349-cm15-s2-dynamic-trait-vtable-dispatch.md) |
 | P3 | **CM-16** | CPU feature gating (`-march`), modern scalar ops (`cmov*`/`popcnt`/`tzcnt`/`lzcnt`), explicit SIMD/AVX2-FMA | CM-09b, ADR approved | Pending (**T3 long-term**) | ADR TBD |
 | P3 | **CM-21** | Contextual literal typing + built-in `cstr`/`c"..."` literals | ADR approved | **Done** (**S1 `TC-0352` Done**; **S2 `TC-0355` Done**; [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md) `Accepted` 0.2) | [ADR-0079](../adr/0079-contextual-literal-typing-and-extern-str-interop.md), [TC-0352](../../tracking/task-cards/TC-0352-cm21-s1-contextual-literal-typing.md), [TC-0355](../../tracking/task-cards/TC-0355-cm21-s2-cstr-literals.md) |
-| P3 | **CM-22** | Kernel naked/interrupt attributes (`#[naked]`/`#[interrupt]`) & SMP constraints + L2 `dereference(pointer(u8))` write-width audit | ADR approved | In Progress (write-width audit **T0 Done** via `TC-0342` / `BUG-159`; `#[interrupt]` GP save/restore fixed via `TC-0359` / `BUG-168`; attrs/SMP **T2** pending ADR) | [TC-0342](../../tracking/task-cards/TC-0342-fix-bug159-l2-u8-ptr-store-width.md), [TC-0359](../../tracking/task-cards/TC-0359-interrupt-save-gp-regs.md), ADR TBD |
+| P3 | **CM-22** | Kernel naked/interrupt attributes (`#[naked]`/`#[interrupt]`) & SMP constraints + L2 `dereference(pointer(u8))` write-width audit | ADR approved | **Done** (`ADR-0083` Accepted 1A+2A; write-width audit via `TC-0342` / `BUG-159`; `#[interrupt]` GP save/restore via `TC-0359` / `BUG-168`; S1–S3 via `TC-0373`: dual-frontend 0-arg/`void|()|never` check, `cld` prologue, LLD §13 SMP contract) | [ADR-0083](../adr/0083-naked-interrupt-and-smp-constraints.md), [TC-0342](../../tracking/task-cards/TC-0342-fix-bug159-l2-u8-ptr-store-width.md), [TC-0359](../../tracking/task-cards/TC-0359-interrupt-save-gp-regs.md), [TC-0373](../../tracking/task-cards/TC-0373-cm22-s1-s2-interrupt-contract-and-cld.md) |
 
 ---
 

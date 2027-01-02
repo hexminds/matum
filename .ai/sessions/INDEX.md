@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 311 份：当前 55 份，归档 256 份。
+> 收录 312 份：当前 56 份，归档 256 份。
 
-### 2027-01（35 份）
+### 2027-01（36 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-12` | CM-22 (ADR-0083 / TC-0373) — #[naked]/#[interrupt] contract, cld prologue, and SMP guarantees | [SESSION-20270102-12.md](SESSION-20270102-12.md) |
 | 2027-01-02 | `SESSION-20270102-11` | CM-12 S3c (TC-0372) — remove convert_masm_to_darwin, emit_line_strip_ptr, and is_linux_shim_sym | [SESSION-20270102-11.md](SESSION-20270102-11.md) |
 | 2027-01-02 | `SESSION-20270102-10` | CM-12 S2b (TC-0371) — matumc native SysV default ABI on darwin-x64 verified on silverfox and Windows | [SESSION-20270102-10.md](SESSION-20270102-10.md) |
 | 2027-01-02 | `SESSION-20270102-09` | CM-10 Windows PE -g forwarding enabled after tatum TC-538 (dd0763fc) | [SESSION-20270102-09.md](SESSION-20270102-09.md) |

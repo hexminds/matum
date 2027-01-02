@@ -1,7 +1,7 @@
 ---
 title: 架构决策记录（ADR）索引与规则
 doc_id: ADR-INDEX
-version: 0.83
+version: 0.84
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -129,6 +129,7 @@ Proposed ──▶ Accepted ──▶ Superseded（由新 ADR 明确指向）
 | ADR-0080 | Retire Legacy L1 Single-File Bootstrap and Rename Multi-Module Bootstrap to `stage{1,2,3}` | Accepted（2027-01-01 已批准并实施；实施卡 `TC-0353`） | Bootstrap / tools / CI / tests |
 | ADR-0081 | Unified Compiler Stage Naming (`matumc-stage{0,1,2,3}` and `matumc`) | Accepted（2027-01-01 已批准并实施；实施卡 `TC-0354`） | Build / bootstrap / tools / tests / docs |
 | ADR-0082 | Build-Input Constant Injection and Product Version Identity | Accepted（2027-01-02 用户批准：决策 1 选 A、决策 2 选 3、决策 3 选 B；实施卡 `TC-0366`） | Language / CLI / build / tools / docs |
+| ADR-0083 | Hardened `#[naked]` / `#[interrupt]` Contracts and SMP Constraints（CM-22） | Accepted（2027-01-02 用户批准：1A + 2A） | Language / x64 backend / dual-frontend / freestanding / SMP |
 
 ## 4. 编写规则
 

@@ -282,18 +282,57 @@ with tempfile.TemporaryDirectory(dir=TMP_BASE) as tmp:
         for reg in gp_regs
         if not re.search(rf"\b{op}\s+{reg}\b", irq_save_txt)
     ]
-    ok = (rc == 0) and ("iretq" in irq_save_txt) and not missing
+    has_cld = re.search(r"\bcld\b", irq_save_txt) is not None
+    ok = (rc == 0) and ("iretq" in irq_save_txt) and has_cld and not missing
     record(
         "freestanding/interrupt_saves_gp_regs",
         "freestanding",
-        "exit=0, push/pop all 14 GP regs + iretq",
-        f"exit={rc}, missing={len(missing)}",
+        "exit=0, push/pop all 14 GP regs + cld + iretq",
+        f"exit={rc}, missing={len(missing)}, cld={has_cld}",
         ok,
         dur,
         irq_save_src,
         " ".join(cmd),
         out + ("" if not missing else " missing: " + ", ".join(missing)),
     )
+
+    # 6c. ADR-0083 / TC-0373: #[interrupt] signature checks and #[naked] body check
+    adr83_neg_cases = [
+        (
+            "freestanding/interrupt_rejects_param",
+            "#[interrupt]\nunsafe function bad_irq(code: u64): void {\n    return;\n}\n",
+            "'#[interrupt]' function must take no parameters and return void, (), or never",
+        ),
+        (
+            "freestanding/interrupt_rejects_non_void_return",
+            "#[interrupt]\nunsafe function bad_irq_ret(): i32 {\n    return 0;\n}\n",
+            "'#[interrupt]' function must take no parameters and return void, (), or never",
+        ),
+        (
+            "freestanding/naked_rejects_non_asm_stmt",
+            "#[naked]\nunsafe function bad_naked(): void {\n    let x: i32 = 1;\n}\n",
+            "naked function body may only contain asm blocks",
+        ),
+    ]
+    for cname, src_body, expected_diag in adr83_neg_cases:
+        n_src = os.path.join(tmp, f"{cname.split('/')[-1]}.mtm")
+        n_asm = os.path.join(tmp, f"{cname.split('/')[-1]}.asm")
+        with open(n_src, "w", encoding="utf-8") as f:
+            f.write(src_body)
+        ncmd = [COMPILER, "--target=x64-freestanding", "-S", "-c", n_asm, n_src]
+        nrc, nout, ndur = run_cmd(ncmd)
+        nok = (nrc != 0) and (expected_diag in nout)
+        record(
+            cname,
+            "freestanding",
+            f"exit!=0, diag contains: {expected_diag}",
+            f"exit={nrc}",
+            nok,
+            ndur,
+            n_src,
+            " ".join(ncmd),
+            nout,
+        )
 
     # 7. Heap-hook contract (ADR-0027 / TC-0098): user-provided malloc/realloc/
     # free must emit unmangled PUBLIC symbols (not matum_fn_*), direct calls wire

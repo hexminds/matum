@@ -1,7 +1,7 @@
 ---
 title: Matum Low-Level Design (Contract Index)
 doc_id: LLD
-version: 0.87
+version: 0.88
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -340,3 +340,13 @@ Any change to the IR instruction set, calling conventions, type layout, naming r
 | `extern let` L2 state | Uses `AST_EXTERN_LET_DECL` (kind 45) with `EF_IMMUT=65536` / `EF_LINKER_SYM=131072` and side-tables `el_glob_is_*` / `el_alias_*` |
 | `extern "<abi>"` L2 state | Uses `AstNode.call_abi` (`0=DEFAULT`, `1=C`, `2=WIN64`, `3=SYSV64`, `4=EFIAPI`) and single module-level `g_default_abi` (Win64 by default; `driver.mtm` flips it to SysV on `linux-x64` / Linux host default per `TC-0365` and on `darwin-x64` / macOS host default per `TC-0371`, closing ADR-0053 Decision 11 deviation on both POSIX hosted targets) |
 | Build-input constants L2 state | `AST_BUILD_CONST` (kind 54) stores the raw key token as `text_off`/`text_len` (with quotes) and `tok_idx`, decoded by `tokens::decode_string_span` to mirror C11; the define table lives in `codegen_x64.mtm` globals `g_bdef_*` installed by `set_build_defines` (byte copies per `BUG-043`, max 64×65/257) and `CodegenCtx.bdef_*`; injected values enter the string pool as raw entries (`str_is_raw`) emitted byte-by-byte in `.rdata`; `--build-define`/`-V`/`--version` argument strings come from `sys::argv` (strict UTF-8) and must match C11's Windows UTF-8 argv path (`win_utf8_argv` in `src/main.c`) |
+
+## 13. `#[naked]` / `#[interrupt]` and SMP Contracts (`ADR-0083` / `CM-22`)
+
+| Contract | Convention |
+| --- | --- |
+| `#[naked]` rules (both frontends) | Must be `unsafe function`, cannot combine with `#[interrupt]` or `#[panic_handler]`, body statements must be `asm { ... }` only (`naked function body may only contain asm blocks`), no prologue/epilogue/frame probe/implicit `ret` |
+| `#[interrupt]` signature (both frontends) | Must be `unsafe function`, **0 parameters**, return type **`void`, `()`, or `never`** (`'#[interrupt]' function must take no parameters and return void, (), or never`); enforced in `src/parser.c` and `compiler/src/parser.mtm` |
+| `#[interrupt]` x64 frame contract | Strictly **no-error-code** interrupt/trap gate entry (`rsp % 16 == 8`); prologue pushes all 14 GP registers (`rax`–`r15`, 112B), emits `cld` (so `RFLAGS.DF == 0` for body/callees), then `push rbp; mov rbp, rsp` (`rsp % 16 == 0`); epilogue pops `rbp`, pops 14 GP regs in reverse, and executes `iretq` (restoring `RFLAGS`, including caller's original `DF` and `IF`). Error-code exceptions (`#DF`/`#PF`/`#GP`/...) must use a `#[naked]` or `tatum` `isr_common_stub` (`ADR-0023`) |
+| Vector / FPU state | Not implicitly saved (`fxsave64`/`xsave` omitted to avoid `#UD` when `CR4.OSFXSR == 0` and 512B+ frame bloat); callers using SSE/AVX inside interrupts must save vector state in a stub or disable SSE in the kernel target |
+| Compiler SMP guarantees | No hidden global mutable scratch state in generated prologues, epilogues, stack probes, `#[interrupt]`/`#[naked]` code, or `core` helpers; `volatile_read`/`volatile_write` (`ADR-0024`) provide **no** cross-CPU ordering (use `atomic_*` + `Ordering::*`, `ADR-0063`); `cli`/`sti` only masks local-CPU IRQs; no implicit `swapgs` or `gs:`/`fs:` access (ring-conditional `swapgs` and per-CPU storage stay explicit `unsafe` kernel code) |

@@ -3885,9 +3885,12 @@ ASTNode *parser_parse_program(Parser *p) {
                         has_pending_naked = 0;
                     }
                     if (has_pending_interrupt) {
-                        if (func->func_ret_type != TYPE_VOID) {
+                        if (func->param_count != 0 ||
+                            (func->func_ret_type != TYPE_VOID && func->func_ret_type != TYPE_UNIT &&
+                             func->func_ret_type != TYPE_NEVER)) {
                             diag_error(p->path, pending_interrupt_line, 0,
-                                       "interrupt attribute requires void return type");
+                                       "'#[interrupt]' function must take no parameters and return "
+                                       "void, (), or never");
                             p->had_error = 1;
                         }
                         func->is_interrupt = 1;
@@ -4231,9 +4234,12 @@ ASTNode *parser_parse_program(Parser *p) {
                     has_pending_naked = 0;
                 }
                 if (has_pending_interrupt) {
-                    if (func->func_ret_type != TYPE_VOID) {
+                    if (func->param_count != 0 ||
+                        (func->func_ret_type != TYPE_VOID && func->func_ret_type != TYPE_UNIT &&
+                         func->func_ret_type != TYPE_NEVER)) {
                         diag_error(p->path, pending_interrupt_line, 0,
-                                   "interrupt attribute requires void return type");
+                                   "'#[interrupt]' function must take no parameters and return "
+                                   "void, (), or never");
                         p->had_error = 1;
                     }
                     func->is_interrupt = 1;

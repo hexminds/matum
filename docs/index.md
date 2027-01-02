@@ -1,7 +1,7 @@
 ---
 title: Matum Documentation Index
 doc_id: INDEX
-version: 0.100
+version: 0.101
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -132,6 +132,7 @@ Core slot numbers `01`–`09` are fixed; no vacant slots remain.
 | [ADR-0080](./adr/0080-retire-l1-single-file-bootstrap.md) | Retire legacy L1 single-file bootstrap and rename multi-module bootstrap to `stage{1,2,3}` (Accepted, `TC-0353`) |
 | [ADR-0081](./adr/0081-unified-compiler-stage-naming.md) | Unified compiler stage naming (`matumc-stage{0,1,2,3}` and `matumc`, Accepted, `TC-0354`) |
 | [ADR-0082](./adr/0082-build-input-constants-and-version-identity.md) | Build-input constant injection (`build_const("KEY")`) and product version identity (`matumc <X.Y.Z>+g<sha>[.dirty]`, Accepted, `TC-0366` / `FR-38`) |
+| [ADR-0083](./adr/0083-naked-interrupt-and-smp-constraints.md) | Hardened `#[naked]` / `#[interrupt]` contracts and SMP constraints (CM-22, Accepted: 1A + 2A) |
 
 ### 3.2 Plans & Status
 

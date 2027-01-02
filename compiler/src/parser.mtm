@@ -3097,14 +3097,35 @@ public unsafe function parse_program(p: pointer(Parser)): i32 {
                     diag::diag_error(ln, cl, "naked and interrupt attributes cannot be combined");
                 }
                 if (pending_naked != 0 || pending_interrupt != 0) {
-                    let is_void_ret: i32 = 1;
-                    if (fp.ptr_depth > 0) { is_void_ret = 0; }
-                    elseif (fp.type_tok >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "void") == 0) {
-                        is_void_ret = 0;
+                    if (pending_naked != 0) {
+                        let is_void_ret: i32 = 1;
+                        if (fp.ptr_depth > 0) { is_void_ret = 0; }
+                        elseif (fp.type_tok >= 0 && tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "void") == 0) {
+                            is_void_ret = 0;
+                        }
+                        if (is_void_ret == 0) {
+                            diag::diag_error(ln, cl, "naked attribute requires void return type");
+                        }
                     }
-                    if (is_void_ret == 0) {
-                        if (pending_naked != 0) { diag::diag_error(ln, cl, "naked attribute requires void return type"); }
-                        else { diag::diag_error(ln, cl, "interrupt attribute requires void return type"); }
+                    if (pending_interrupt != 0) {
+                        let irq_params: i32 = 0;
+                        let irq_cur: i32 = fp.child_head;
+                        while (irq_cur >= 0) {
+                            let irqp: pointer(ast::AstNode) = ast::ast_get(p.pool, irq_cur);
+                            if (irqp.kind == ast::AST_PARAM()) { irq_params = irq_params + 1; }
+                            irq_cur = irqp.next;
+                        }
+                        let irq_ret_ok: i32 = 1;
+                        if (fp.ptr_depth > 0) { irq_ret_ok = 0; }
+                        elseif (fp.type_tok >= 0 &&
+                                tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "void") == 0 &&
+                                tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "(") == 0 &&
+                                tokens::buf_eq_lit(p.src, dereference(p.tl.offs + fp.type_tok), dereference(p.tl.lens + fp.type_tok), "never") == 0) {
+                            irq_ret_ok = 0;
+                        }
+                        if (irq_params != 0 || irq_ret_ok == 0) {
+                            diag::diag_error(ln, cl, "'#[interrupt]' function must take no parameters and return void, (), or never");
+                        }
                     }
                     if (pending_naked != 0 && fp.a >= 0) {
                         let bp: pointer(ast::AstNode) = ast::ast_get(p.pool, fp.a);

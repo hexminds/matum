@@ -3301,7 +3301,7 @@ static void emit_function(EmitCtx *cx, IrFunc *fn) {
         buf_append(out, "    push rax\n    push rbx\n    push rcx\n    push rdx\n"
                         "    push rsi\n    push rdi\n    push r8\n    push r9\n"
                         "    push r10\n    push r11\n    push r12\n    push r13\n"
-                        "    push r14\n    push r15\n");
+                        "    push r14\n    push r15\n    cld\n");
     buf_append(out, "    push rbp\n    mov rbp, rsp\n");
 
     memset(cx->slots, 0, sizeof(Slot) * cx->cap);
