@@ -2450,9 +2450,9 @@
 
 ### BUG-180 外部 tatum DWARF `.debug_line` 文件名取汇编输入名而非 `%line` 源文件名，GDB 无法按 `.mtm` 源码行下断点
 
-- **状态**：Open（2027-01-02T09:12:40+08:00 登记；已向本地 `tatum/.ai/inbox/2027-01-02-matum-dwarf-line-file-from-srcmark.md` 发五段式交接单，`CM-10` 因此保持 In Progress；2027-01-02T09:20+08:00 只读观察：tatum 本地已据此开 `TC-533` / `BUG-094`（Confirmed，实现中），待其提交并在 ubuntu 重建 `tatum -g` 后复验 GDB `.mtm` 断点）
+- **状态**：Fixed（2027-01-02T09:36:34+08:00 双平台 VERIFY OK 后关闭）。上游 tatum `e0585079`（`TC-533` / `BUG-094`）使 DWARF `DW_AT_name`/`file_names` 跟随 `%line` 文件名；此外 matum `src/backend/x64_ir.c`（`TC-0363` 附录）在宿主 `emit_code_header` 前补 `%line 1 "<source>"`，使首个产出字节的 `.text` span 受源文件标记管辖（tatum `ADR-0099` D2/D3 单表契约）。ubuntu 实测 `matumc-stage0 -O0 -g -o app_g app.mtm` → `gdb -batch -ex "break app.mtm:3"` 停在 `main () at app.mtm:3`，`list` 打印 `.mtm` 源码、`bt`/`info line` 正确；`-O1 -g` 非折叠程序停在 `calc () at app_o1.mtm:3` 且 `bt` 显示 `calc`→`main` 帧。红阶段 74/75（`.debug_line file name is not cm10_s3_dbg.mtm: ['CU: /tmp/matum_583515_0.s:']`）→ 绿 75/75；无 `-g` 产物 SHA 不变。
 - **发现时间**：2027-01-02T09:11:00+08:00
 - **位置**：外部 `tatum` `src/lang_run.c:315,518` 将汇编输入路径 `name` 传给 `dwarf_emit_elf`；`tatum/src/dwarf.c:243-276`（`emit_line`）以 `put_cstr(b, name)` 写唯一 `file_names` 表项（`emit_info` 的 `DW_AT_name` 同），而 `src_line` 走 `lang_ir_debug_line` 取 `%line` 行号
 - **现象**：ubuntu `matumc-stage0 -O0 -g -o app_g app.mtm` 产出含 DWARF 的 ELF，`readelf --debug-dump=decodedline` 显示 `%line` 行号 2/3/4 但文件名为 `/tmp/matum_<pid>_0.s`（链接后已删除的临时汇编）；`gdb 17.1 -batch -ex "break app.mtm:3"` 报 `No source file named app.mtm.` / `No stack.`；`break /tmp/matum_564655_0.s:3` 可停在 `%line 3` 对应指令（`main () at /tmp/matum_564655_0.s:3`，`bt` 为 `#0 main ()`，`info line` 可解析地址区间），但无法显示 `.mtm` 源码文本。
 - **判定**：外部依赖 `tatum` 的 DWARF 源文件名字段缺陷（`ADR-0071` §背景 2/正例假设 `%line` 中的 `foo.mtm` 成为 `.debug_line` 文件名，与 tatum 实现不符）。matum `BUG-173` 修复后行号映射已正确，按红线 11 不改 tatum，通过交接单请求在 `emit_line`/`emit_info` 中优先采用 `%line` 携带的文件名。
-- **关联**：`TC-0363`、`CM-10`、`BUG-173`、`ADR-0071`、交接单 `2027-01-02-matum-dwarf-line-file-from-srcmark.md`、tatum `TC-533` / `BUG-094`
+- **关联**：`TC-0363`、`CM-10`、`BUG-173`、`ADR-0071`、交接单 `2027-01-02-matum-dwarf-line-file-from-srcmark.md` 与回执 `TATUM-20270102-dwarf-line-file-from-srcmark-receipt.md`、tatum `TC-533` / `BUG-094` / `e0585079`
