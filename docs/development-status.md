@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.214
+version: 0.215
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -72,9 +72,9 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 2. Unverified Surfaces & Open Items
 
-- **Linux host full language suite (`RISK-02` / `NP-13`)**: **Closed (2027-01-02, `TC-0367`)** — both frontends 0 failed on ubuntu (`stage0` 1193/1193, self-hosted 941/941, `VERIFY OK` 79.36s; measured numbers and fixed point in §1). macOS dynamic-vtable POSIX emission and `CM-12` S2b macOS ABI flip remain unverified without a macOS host.
+- **Linux host full language suite (`RISK-02` / `NP-13`)**: **Closed (2027-01-02, `TC-0367`)** — both frontends 0 failed on ubuntu (`stage0` 1193/1193, self-hosted 941/941, `VERIFY OK` 79.36s; measured numbers and fixed point in §1). `CM-12` S2b (`darwin-x64` SysV default ABI flip) is **Closed (2027-01-02, `TC-0371`)** on `silverfox` (`Darwin 20.6.0 x86_64`). macOS dynamic-vtable POSIX emission remains unverified.
 - **CM-10 Linux DWARF `.debug_line` / GDB source-line debugging Closed (2027-01-02 `TC-0363`, tatum `5e8939b8`, `gdb 17.1`, `readelf 2.46`)**: `BUG-174` fixed upstream (`04f381bf`); `src/platform/linux/linux_asm.c` forwards `-g` to `tatum-link` (`BUG-173` Fixed); upstream `e0585079` (`TC-533` / `BUG-094`) makes DWARF `DW_AT_name`/`file_names` follow `%line`'s file name; matum `src/backend/x64_ir.c` emits `%line 1 "<source>"` before the hosted `_start` prologue so tatum's single `file_names` entry resolves to `.mtm` (`BUG-180` Fixed). `ir_ssa/test_cm10_s3_linux_debug_sections` asserts both DWARF sections and `.mtm` CU name (`75/75` PASS); non-`-g` output SHA-256 `995bb1f0d2bbef33435902e31eca6b1d04028b85bb47d0c399abf00ca4da26b1` unchanged (I-05). GDB smoke on ubuntu: `-O0 -g` `break app.mtm:3` stops at `main () at app.mtm:3` with `.mtm` source listing and `bt`/`info line`; `-O1 -g` non-folded `break app_o1.mtm:3` stops at `calc () at app_o1.mtm:3` with `calc`→`main` frames. Residual (out of card): Windows `write_tatum_batch_many` still omits `-g` on `tatum-link`.
-- **`matumc` macOS default ABI flip (ADR-0072 Part 2 S2b, deferred)**: `TC-0365` flipped `linux-x64` to SysV and closed ADR-0053 decision 11 deviation; `darwin-x64`/`macos-x64` stays on the Win64 model pending a real macOS host verification card (S2b).
+- **`matumc` macOS default ABI flip (`ADR-0072` Part 2 S2b)**: **Closed (2027-01-02, `TC-0371`)** — `darwin-x64` / macOS host default flipped to SysV AMD64 with `emit_darwin_win64_shims()` ported to SysV and `__matum_syscall6` Darwin CF=1 errno normalization added; verified on `silverfox` (`Darwin 20.6.0 x86_64`, fixed point `5D8B4789…`, 65/65 self-hosted suites 968/968 passed). `convert_masm_to_darwin()` / `emit_line_strip_ptr()` / `is_linux_shim_sym()` cleanup deferred to S3c.
 - **SSA fallback paths**: `src/ir/irgen.c` retains 62 `ssa_func->incomplete = 1` sites on paths not expressible in SSA (e.g. 128-bit↔float casts), which fall back to non-SSA lowering. SSA register allocation is wired (`--ssa-regalloc-codegen`, default at `-O1`).
 - **Post-push CI**: commits through `afb72ad` are pushed to `origin/master`; the GitHub Actions `build-macos` result on `macos-latest` for them has not been observed locally yet.
 

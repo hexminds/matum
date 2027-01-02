@@ -1416,10 +1416,9 @@ def main() -> int:
                 rc_r0, _ = run_s([str(cm18s2_exe0)])
                 rc_r1, _ = run_s([str(cm18s2_exe1)])
                 det_ok = (a1a == a1b)
-                # BUG-172: hosted -S 产物按宿主语法分档——Windows 发射 MASM
-                # （PROC/ENDP、Win64 寄存器形态），Linux 发射 Tatum 语法（`name:`、
-                # SysV 寄存器形态，实测 shl rax,/shr rax,/sar rax,/and rax,）。
-                if is_linux:
+                # BUG-172 / TC-0371: hosted -S syntax & ABI split: Windows emits MASM
+                # (PROC/ENDP, Win64); POSIX (Linux & Darwin) emits Tatum (name:, SysV).
+                if is_posix:
                     u_start = a1a.find("test_i32:")
                     u_end = a1a.find("main:", u_start) if u_start >= 0 else -1
                 else:
@@ -1429,7 +1428,7 @@ def main() -> int:
                 no_idiv = (len(u_body) > 0 and "idiv rcx" not in u_body)
                 no_div = (len(u_body) > 0 and "\n    div rcx" not in u_body)
                 no_imul = (len(u_body) > 0 and "imul rax, rcx" not in u_body)
-                if is_linux:
+                if is_posix:
                     has_shifts = ("shl rax," in u_body and "shr rax," in u_body
                                   and "sar rax," in u_body and "and rax," in u_body)
                 else:
@@ -1500,7 +1499,7 @@ def main() -> int:
                 # BUG-172: Linux Tatum 语法无 PROC/ENDP（`name:` 标签）；
                 # Linux 循环标签为 matum_L*，`__L1:` 找不到时 l_body 自然回退
                 # 整函数体（实测 Ubuntu O1：无 sub rsp, 16 / push rax，r8/r9/xmm2 齐）。
-                if is_linux:
+                if is_posix:
                     f_start = a1a.find("leaf_loop:")
                     f_end = a1a.find("add_via_ptr:", f_start) if f_start >= 0 else -1
                 else:
@@ -1512,9 +1511,9 @@ def main() -> int:
                 l_body = f_body[l_start:l_end] if (l_start >= 0 and l_end > l_start) else f_body
                 no_fp_push = (len(l_body) > 0 and "sub rsp, 16" not in l_body)
                 no_addr_push = (len(l_body) > 0 and "push rax" not in l_body)
-                # BUG-172: Win64 O1 把标量缓存进 r8/r9；SysV（Linux）O1 循环体实测
-                # 仅占 xmm0-xmm4（标量留内存、xmm 缓存存在），r8/r9 缓存不适用。
-                if is_linux:
+                # BUG-172 / TC-0371: Win64 O1 caches scalars in r8/r9; SysV (Linux & Darwin)
+                # O1 loop uses xmm0-xmm4 only.
+                if is_posix:
                     has_reg_cache = ("xmm2" in l_body)
                 else:
                     has_reg_cache = ("r8" in l_body and "r9" in l_body and "xmm2" in l_body)
@@ -1579,7 +1578,7 @@ def main() -> int:
                 # movdqu 序列在 Linux 不应存在）；Linux 循环内尚有 [rbp - 16]
                 # spill（SysV 分配器质量差距，BUG-172 残项跟踪），no_rbp_loop
                 # 仅 Windows 分档要求。
-                if is_linux:
+                if is_posix:
                     f_start = a1a.find("leaf_fp_many:")
                     f_end = a1a.find("main:", f_start) if f_start >= 0 else -1
                 else:
@@ -1593,11 +1592,9 @@ def main() -> int:
                 has_save = ("movdqu [rsp + 0], xmm6" in f_body)
                 has_restore = ("movdqu xmm6, [rsp + 0]" in f_body)
                 no_rbp_loop = (len(l_body) > 0 and "[rbp - " not in l_body)
-                if is_linux:
-                    # BUG-172: SysV ABI 下 xmm0-xmm15 全部 caller-saved，分配器实测
-                    # 只占易失寄存器（xmm6 不出现），无须 callee-saved 保存/恢复
-                    # 序列——断言产物中无 movdqu 保存序列；循环内 [rbp - 16] spill
-                    # 为 SysV 分配器已知质量差距，随 Win64 分档一并跟踪。
+                if is_posix:
+                    # BUG-172 / TC-0371: SysV ABI (Linux & Darwin) xmm0-xmm15 are caller-saved,
+                    # so no movdqu callee-saved prologue/epilogue should be emitted.
                     ok_19s2 = (rc_r0 == 42 and rc_r1 == 42 and det_ok and "movdqu" not in f_body)
                 else:
                     ok_19s2 = (rc_r0 == 42 and rc_r1 == 42 and det_ok and has_xmm6 and has_save and has_restore and no_rbp_loop)

@@ -212,17 +212,17 @@ def main() -> int:
             "multi": "F1F6CB946B90DEFB763F30B9094F21A5BC7BBB84326624A03A738A46D50DCC98"
                      if host_os == "windows" else "A9423FA6FEDE384C04CDAA5DDA788597E9D5D1DF851C27AAC37EA3CDDC2C8567",
         },
-        True: {  # L2 (full file; Windows MASM vs POSIX Tatum; POSIX 基线随 BUG-102 LF 换行及 TC-0238 Darwin .bss 恢复重算)
+        True: {  # L2 (full file; Windows MASM vs POSIX Tatum; Darwin updated for TC-0371 SysV flip)
             "hw": "338AF9183EF0D2764FAE5E764E980E4B33601F04856294078A8111341C1635DC"
                   if host_os == "windows"
                   else "2CA4C84F63C47477C0E09260F382AC91E5597350DA4E62FC975192D0467083DE"
                   if host_os == "linux"
-                  else "74A89D654306524F88A85A7CE93A3E79C653D66942DE25A2D602FD7126C4658D",
+                  else "098DE6074D070C8AD2D04AE0940F04B096BF7BB52B61D65FCD5EF97365231011",
             "multi": "90235DF386E18ABB530CE044F5867A63902AD2932E8BB1C4EC720577A73DDBA0"
                      if host_os == "windows"
                      else "57BBBB837DF16E605970F66FBBC6C2BFE7859DD674DC955871F4B82FAE1CD939"
                      if host_os == "linux"
-                     else "5E15848E9CFBDC4C5EB55FB019CA9D3A1DA6429B9B407671BA813E7C03D6E938",
+                     else "FE001F20BC21A23D2EEB92FCF3E4990875CDB57D75041DD58C7796DED043CCCA",
         },
     }
     user_procs = {

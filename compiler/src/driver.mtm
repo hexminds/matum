@@ -2769,6 +2769,9 @@ unsafe function driver_main(): i32 {
             } elseif (tokens::buf_eq_lit(address(arg_buf[0]), 9, alen - 9, "darwin-x64") != 0) {
                 g_target_darwin = 1;
                 codegen_x64::set_darwin_x64(1);
+                /* TC-0371 / CM-12 S2b: flip darwin-x64 default ABI to SysV AMD64
+                 * (ADR-0072 Part 2 S2). Explicit extern "win64"/"sysv64" still overrides. */
+                codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64());
                 ai = ai + 1;
                 continue;
             } else {
@@ -2857,6 +2860,9 @@ unsafe function driver_main(): i32 {
     }
     if (target_explicit == 0 && g_host_darwin != 0) {
         g_target_darwin = 1;
+        /* TC-0371 / CM-12 S2b: macOS host default target darwin-x64 uses SysV AMD64
+         * (explicit freestanding/uefi targets keep Win64 model). */
+        codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64());
     }
     if (target_explicit == 0 && g_host_linux != 0) {
         g_target_linux = 1;

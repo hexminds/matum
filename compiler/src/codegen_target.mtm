@@ -1704,9 +1704,8 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 0x2000001\n");
     asm_buf::buf_str(ab, "    syscall\n\n");
 
-    /* ExitProcess(ecx) */
+    /* ExitProcess(edi) */
     asm_buf::buf_str(ab, "ExitProcess:\n");
-    asm_buf::buf_str(ab, "    mov edi, ecx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000001\n");
     asm_buf::buf_str(ab, "    syscall\n");
     asm_buf::buf_str(ab, "    ret\n\n");
@@ -1716,12 +1715,12 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* HeapAlloc(rcx=heap, edx=flags, r8=size) via Darwin mmap(197) + 16B header */
+    /* HeapAlloc(rdi=heap, esi=flags, rdx=size) via Darwin mmap(197) + 16B header */
     asm_buf::buf_str(ab, "HeapAlloc:\n");
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push rdi\n");
     asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    mov rbx, r8\n");
+    asm_buf::buf_str(ab, "    mov rbx, rdx\n");
     asm_buf::buf_str(ab, "    add rbx, 31\n");
     asm_buf::buf_str(ab, "    and rbx, -16\n");
     asm_buf::buf_str(ab, "    xor edi, edi\n");
@@ -1747,18 +1746,18 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* HeapReAlloc(rcx=heap, edx=flags, r8=ptr, r9=new_size) */
+    /* HeapReAlloc(rdi=heap, esi=flags, rdx=ptr, rcx=new_size) */
     asm_buf::buf_str(ab, "HeapReAlloc:\n");
     asm_buf::buf_str(ab, "    push rdi\n");
     asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push r12\n");
     asm_buf::buf_str(ab, "    push r13\n");
-    asm_buf::buf_str(ab, "    mov r12, r8\n");
-    asm_buf::buf_str(ab, "    mov rbx, r9\n");
-    asm_buf::buf_str(ab, "    mov r13, rcx\n");
-    asm_buf::buf_str(ab, "    mov rcx, r13\n");
-    asm_buf::buf_str(ab, "    mov r8, rbx\n");
+    asm_buf::buf_str(ab, "    mov r12, rdx\n");
+    asm_buf::buf_str(ab, "    mov rbx, rcx\n");
+    asm_buf::buf_str(ab, "    mov r13, rdi\n");
+    asm_buf::buf_str(ab, "    mov rdi, r13\n");
+    asm_buf::buf_str(ab, "    mov rdx, rbx\n");
     asm_buf::buf_str(ab, "    call HeapAlloc\n");
     asm_buf::buf_str(ab, "    test r12, r12\n");
     asm_buf::buf_str(ab, "    jz __mtm_dhr_done\n");
@@ -1789,11 +1788,11 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* GetStdHandle(ecx): -10->0, -12->2, else 1 */
+    /* GetStdHandle(edi): -10->0, -12->2, else 1 */
     asm_buf::buf_str(ab, "GetStdHandle:\n");
-    asm_buf::buf_str(ab, "    cmp ecx, -10\n");
+    asm_buf::buf_str(ab, "    cmp edi, -10\n");
     asm_buf::buf_str(ab, "    je __mtm_dgsh_in\n");
-    asm_buf::buf_str(ab, "    cmp ecx, -12\n");
+    asm_buf::buf_str(ab, "    cmp edi, -12\n");
     asm_buf::buf_str(ab, "    je __mtm_dgsh_err\n");
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n");
@@ -1804,17 +1803,16 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 2\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* CreateFileA(rcx=path, edx=access, ...) via Darwin open(5) */
+    /* CreateFileA(rdi=path, esi=access, ...) via Darwin open(5) */
     asm_buf::buf_str(ab, "CreateFileA:\n");
     asm_buf::buf_str(ab, "    push rdi\n");
     asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    mov eax, edx\n");
+    asm_buf::buf_str(ab, "    mov eax, esi\n");
     asm_buf::buf_str(ab, "    xor esi, esi\n");
     asm_buf::buf_str(ab, "    test eax, 0x40000000\n");
     asm_buf::buf_str(ab, "    jz __mtm_dcfa_rd\n");
     asm_buf::buf_str(ab, "    mov esi, 0x601\n");
     asm_buf::buf_str(ab, "__mtm_dcfa_rd:\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov edx, 0x1A4\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000005\n");
     asm_buf::buf_str(ab, "    syscall\n");
@@ -1825,23 +1823,16 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* ReadFile(rcx=fd, rdx=buf, r8d=count, r9=&nread) */
+    /* ReadFile(rdi=fd, rsi=buf, edx=count, rcx=&nread) */
     asm_buf::buf_str(ab, "ReadFile:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    push r9\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
-    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
-    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    push rcx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000003\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop r9\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rcx\n");
     asm_buf::buf_str(ab, "    jc __mtm_drf_err\n");
-    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __mtm_drf_ok\n");
-    asm_buf::buf_str(ab, "    mov dword [r9], eax\n");
+    asm_buf::buf_str(ab, "    mov dword [rcx], eax\n");
     asm_buf::buf_str(ab, "__mtm_drf_ok:\n");
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n");
@@ -1849,23 +1840,16 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* WriteFile(rcx=fd, rdx=buf, r8d=count, r9=&nwritten) */
+    /* WriteFile(rdi=fd, rsi=buf, edx=count, rcx=&nwritten) */
     asm_buf::buf_str(ab, "WriteFile:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    push r9\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
-    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
-    asm_buf::buf_str(ab, "    mov edx, r8d\n");
+    asm_buf::buf_str(ab, "    push rcx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000004\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop r9\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
+    asm_buf::buf_str(ab, "    pop rcx\n");
     asm_buf::buf_str(ab, "    jc __mtm_dwf_err\n");
-    asm_buf::buf_str(ab, "    test r9, r9\n");
+    asm_buf::buf_str(ab, "    test rcx, rcx\n");
     asm_buf::buf_str(ab, "    jz __mtm_dwf_ok\n");
-    asm_buf::buf_str(ab, "    mov dword [r9], eax\n");
+    asm_buf::buf_str(ab, "    mov dword [rcx], eax\n");
     asm_buf::buf_str(ab, "__mtm_dwf_ok:\n");
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n");
@@ -1873,15 +1857,12 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* CloseHandle(rcx=fd) */
+    /* CloseHandle(rdi=fd) */
     asm_buf::buf_str(ab, "CloseHandle:\n");
-    asm_buf::buf_str(ab, "    cmp rcx, 3\n");
+    asm_buf::buf_str(ab, "    cmp rdi, 3\n");
     asm_buf::buf_str(ab, "    jl __mtm_dch_ok\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000006\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "__mtm_dch_ok:\n");
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
@@ -1925,15 +1906,10 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* TC-0201 / BUG-083：Win64 环境垫片转接 Darwin 环境覆写表（对齐 C11 backend_darwin）。 */
+    /* TC-0371 / CM-12 S2b: SysV env shims directly tail-call Darwin helpers. */
     asm_buf::buf_str(ab, "GetEnvironmentVariableA:\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
-    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
-    asm_buf::buf_str(ab, "    mov edx, r8d\n");
     asm_buf::buf_str(ab, "    jmp __mtm_denv_get\n\n");
     asm_buf::buf_str(ab, "SetEnvironmentVariableA:\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
-    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
     asm_buf::buf_str(ab, "    jmp __mtm_denv_set\n\n");
     asm_buf::buf_str(ab, "__mtm_denv_slot_find:\n");
     asm_buf::buf_str(ab, "    mov r8, rdi\n");
@@ -1974,7 +1950,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    inc r12\n");
     asm_buf::buf_str(ab, "    jmp __mtm_denv_ed_len\n");
     asm_buf::buf_str(ab, "__mtm_denv_ed_len_done:\n");
-    asm_buf::buf_str(ab, "    lea rcx, [r12 + 1]\n");
+    asm_buf::buf_str(ab, "    lea rdi, [r12 + 1]\n");
     asm_buf::buf_str(ab, "    call malloc\n");
     asm_buf::buf_str(ab, "    test rax, rax\n");
     asm_buf::buf_str(ab, "    jz __mtm_denv_ed_done\n");
@@ -2043,7 +2019,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    add rax, r13\n");
     asm_buf::buf_str(ab, "    inc rax\n");
     asm_buf::buf_str(ab, "    shl rax, 3\n");
-    asm_buf::buf_str(ab, "    mov rcx, rax\n");
+    asm_buf::buf_str(ab, "    mov rdi, rax\n");
     asm_buf::buf_str(ab, "    call malloc\n");
     asm_buf::buf_str(ab, "    test rax, rax\n");
     asm_buf::buf_str(ab, "    jz __mtm_denv_ce_fail\n");
@@ -2114,7 +2090,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    inc r15\n");
     asm_buf::buf_str(ab, "    jmp __mtm_denv_ce_len_val\n");
     asm_buf::buf_str(ab, "__mtm_denv_ce_len_val_done:\n");
-    asm_buf::buf_str(ab, "    lea rcx, [r13 + r15 + 2]\n");
+    asm_buf::buf_str(ab, "    lea rdi, [r13 + r15 + 2]\n");
     asm_buf::buf_str(ab, "    call malloc\n");
     asm_buf::buf_str(ab, "    test rax, rax\n");
     asm_buf::buf_str(ab, "    jz __mtm_denv_ce_fail\n");
@@ -2459,11 +2435,11 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    push r13\n");
     asm_buf::buf_str(ab, "    push r14\n");
     asm_buf::buf_str(ab, "    push r15\n");
-    asm_buf::buf_str(ab, "    sub rsp, 56\n");
-    asm_buf::buf_str(ab, "    mov r12, rdx\n");
-    asm_buf::buf_str(ab, "    mov r13, [rsp + 184]\n");
-    asm_buf::buf_str(ab, "    mov r14, [rsp + 176]\n");
-    asm_buf::buf_str(ab, "    mov r15, [rsp + 168]\n");
+    asm_buf::buf_str(ab, "    sub rsp, 72\n");
+    asm_buf::buf_str(ab, "    mov r12, rsi\n");
+    asm_buf::buf_str(ab, "    mov r13, [rsp + 152]\n");
+    asm_buf::buf_str(ab, "    mov r14, [rsp + 144]\n");
+    asm_buf::buf_str(ab, "    mov r15, [rsp + 136]\n");
     asm_buf::buf_str(ab, "    mov rdi, r12\n");
     asm_buf::buf_str(ab, "    call __mtm_dcmd_exists\n");
     asm_buf::buf_str(ab, "    test eax, eax\n");
@@ -2552,7 +2528,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "__mtm_dcp_fail:\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "__mtm_dcp_ret:\n");
-    asm_buf::buf_str(ab, "    add rsp, 56\n");
+    asm_buf::buf_str(ab, "    add rsp, 72\n");
     asm_buf::buf_str(ab, "    pop r15\n");
     asm_buf::buf_str(ab, "    pop r14\n");
     asm_buf::buf_str(ab, "    pop r13\n");
@@ -2561,13 +2537,10 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* WaitForSingleObject(rcx=pid, edx=ms) via Darwin wait4(7) */
+    /* WaitForSingleObject(rdi=pid, esi=ms) via Darwin wait4(7) */
     asm_buf::buf_str(ab, "WaitForSingleObject:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    sub rsp, 16\n");
     asm_buf::buf_str(ab, "    mov dword [rsp], 0\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov rsi, rsp\n");
     asm_buf::buf_str(ab, "    xor edx, edx\n");
     asm_buf::buf_str(ab, "    xor r10d, r10d\n");
@@ -2578,29 +2551,24 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    and eax, 255\n");
     asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_exit], eax\n");
     asm_buf::buf_str(ab, "    add rsp, 16\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* GetExitCodeProcess(rcx=pid, rdx=&code) */
+    /* GetExitCodeProcess(rdi=pid, rsi=&code) */
     asm_buf::buf_str(ab, "GetExitCodeProcess:\n");
     asm_buf::buf_str(ab, "    mov eax, dword [rel __mtm_last_exit]\n");
-    asm_buf::buf_str(ab, "    test rdx, rdx\n");
+    asm_buf::buf_str(ab, "    test rsi, rsi\n");
     asm_buf::buf_str(ab, "    jz __mtm_dgec_ok\n");
-    asm_buf::buf_str(ab, "    mov dword [rdx], eax\n");
+    asm_buf::buf_str(ab, "    mov dword [rsi], eax\n");
     asm_buf::buf_str(ab, "__mtm_dgec_ok:\n");
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* GetFileAttributesA(rcx=path)：Darwin stat64(338) 取 64 位 inode 布局，
+    /* GetFileAttributesA(rdi=path)：Darwin stat64(338) 取 64 位 inode 布局，
      * st_mode 在 stat 缓冲偏移 4（16 位）。不用 stat(188)：macOS 11 上该号结构布局
      * 不同（st_mode 偏移处非 mode），会把目录误判为普通文件（BUG-078）。 */
     asm_buf::buf_str(ab, "GetFileAttributesA:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    sub rsp, 160\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov rsi, rsp\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000152\n");
     asm_buf::buf_str(ab, "    syscall\n");
@@ -2618,17 +2586,12 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov rax, -1\n");
     asm_buf::buf_str(ab, "__mtm_dgfa_ret:\n");
     asm_buf::buf_str(ab, "    add rsp, 160\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* DeleteFileA(rcx=path) via unlink(10) */
+    /* DeleteFileA(rdi=path) via unlink(10) */
     asm_buf::buf_str(ab, "DeleteFileA:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x200000A\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    jnc __mtm_ddfa_ok\n");
     asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
@@ -2638,16 +2601,11 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* CreateDirectoryA(rcx=path, edx=mode ignored) via mkdir(136)，EEXIST->183 */
+    /* CreateDirectoryA(rdi=path, esi=mode ignored) via mkdir(136)，EEXIST->183 */
     asm_buf::buf_str(ab, "CreateDirectoryA:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov esi, 0x1ED\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000088\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    jnc __mtm_dcda_ok\n");
     asm_buf::buf_str(ab, "    cmp eax, 17\n");
     asm_buf::buf_str(ab, "    jne __mtm_dcda_store\n");
@@ -2661,13 +2619,10 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* RemoveDirectoryA(rcx=path) via rmdir(137)，ENOTEMPTY(66)->145 */
+    /* RemoveDirectoryA(rdi=path) via rmdir(137)，ENOTEMPTY(66)->145 */
     asm_buf::buf_str(ab, "RemoveDirectoryA:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000089\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    jnc __mtm_drda_ok\n");
     asm_buf::buf_str(ab, "    cmp eax, 66\n");
     asm_buf::buf_str(ab, "    jne __mtm_drda_store\n");
@@ -2681,16 +2636,10 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 1\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* MoveFileA(rcx=old, rdx=new) via rename(128) */
+    /* MoveFileA(rdi=old, rsi=new) via rename(128) */
     asm_buf::buf_str(ab, "MoveFileA:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    mov rdi, rcx\n");
-    asm_buf::buf_str(ab, "    mov rsi, rdx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000080\n");
     asm_buf::buf_str(ab, "    syscall\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    jnc __mtm_dmva_ok\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "    ret\n");
@@ -2707,9 +2656,9 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    push r14\n");
     asm_buf::buf_str(ab, "    push r15\n");
     asm_buf::buf_str(ab, "    sub rsp, 4112\n");
-    asm_buf::buf_str(ab, "    mov r12, rcx\n");
-    asm_buf::buf_str(ab, "    mov r13, rdx\n");
-    asm_buf::buf_str(ab, "    mov r14d, r8d\n");
+    asm_buf::buf_str(ab, "    mov r12, rdi\n");
+    asm_buf::buf_str(ab, "    mov r13, rsi\n");
+    asm_buf::buf_str(ab, "    mov r14d, edx\n");
     asm_buf::buf_str(ab, "    mov rdi, r12\n");
     asm_buf::buf_str(ab, "    xor esi, esi\n");
     asm_buf::buf_str(ab, "    xor edx, edx\n");
@@ -2783,14 +2732,12 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    syscall\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* Sleep(ecx=ms) via select(93) */
+    /* Sleep(edi=ms) via select(93) */
     asm_buf::buf_str(ab, "Sleep:\n");
-    asm_buf::buf_str(ab, "    test ecx, ecx\n");
+    asm_buf::buf_str(ab, "    test edi, edi\n");
     asm_buf::buf_str(ab, "    jz __mtm_dsl_done\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    sub rsp, 16\n");
-    asm_buf::buf_str(ab, "    mov eax, ecx\n");
+    asm_buf::buf_str(ab, "    mov eax, edi\n");
     asm_buf::buf_str(ab, "    xor edx, edx\n");
     asm_buf::buf_str(ab, "    mov ecx, 1000\n");
     asm_buf::buf_str(ab, "    div ecx\n");
@@ -2805,8 +2752,6 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    mov eax, 0x200005D\n");
     asm_buf::buf_str(ab, "    syscall\n");
     asm_buf::buf_str(ab, "    add rsp, 16\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "__mtm_dsl_done:\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
@@ -2948,7 +2893,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* FindFirstFileA(rcx=<dir>/*, rdx=&WIN32_FIND_DATAA) -> slot+1 / -1 */
+    /* FindFirstFileA(rdi=<dir>/*, rsi=&WIN32_FIND_DATAA) -> slot+1 / -1 */
     asm_buf::buf_str(ab, "FindFirstFileA:\n");
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push r12\n");
@@ -2956,8 +2901,8 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    push r14\n");
     asm_buf::buf_str(ab, "    push r15\n");
     asm_buf::buf_str(ab, "    sub rsp, 1040\n");
-    asm_buf::buf_str(ab, "    mov r12, rcx\n");
-    asm_buf::buf_str(ab, "    mov r13, rdx\n");
+    asm_buf::buf_str(ab, "    mov r12, rdi\n");
+    asm_buf::buf_str(ab, "    mov r13, rsi\n");
     asm_buf::buf_str(ab, "    xor r14d, r14d\n");
     asm_buf::buf_str(ab, "__mtm_dff_len:\n");
     asm_buf::buf_str(ab, "    mov al, byte [r12 + r14]\n");
@@ -3035,8 +2980,8 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "FindNextFileA:\n");
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push r12\n");
-    asm_buf::buf_str(ab, "    mov r12, rdx\n");
-    asm_buf::buf_str(ab, "    mov eax, ecx\n");
+    asm_buf::buf_str(ab, "    mov r12, rsi\n");
+    asm_buf::buf_str(ab, "    mov eax, edi\n");
     asm_buf::buf_str(ab, "    dec eax\n");
     asm_buf::buf_str(ab, "    cmp eax, 16\n");
     asm_buf::buf_str(ab, "    jae __mtm_dfn_fail\n");
@@ -3052,7 +2997,7 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    ret\n\n");
     asm_buf::buf_str(ab, "FindClose:\n");
     asm_buf::buf_str(ab, "    push rbx\n");
-    asm_buf::buf_str(ab, "    mov eax, ecx\n");
+    asm_buf::buf_str(ab, "    mov eax, edi\n");
     asm_buf::buf_str(ab, "    dec eax\n");
     asm_buf::buf_str(ab, "    cmp eax, 16\n");
     asm_buf::buf_str(ab, "    jae __mtm_dfc_fail\n");
@@ -3075,15 +3020,15 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    pop rbx\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
-    /* CreatePipe(rcx=phRead, rdx=phWrite) -> Darwin pipe(42)：XNU 双返回值约定
+    /* CreatePipe(rdi=phRead, rsi=phWrite) -> Darwin pipe(42)：XNU 双返回值约定
      * 两个 fd 分别经 rax / rdx 返回（不写用户缓冲区）。 */
     asm_buf::buf_str(ab, "CreatePipe:\n");
     asm_buf::buf_str(ab, "    push rbx\n");
     asm_buf::buf_str(ab, "    push r12\n");
     asm_buf::buf_str(ab, "    push r13\n");
     asm_buf::buf_str(ab, "    sub rsp, 16\n");
-    asm_buf::buf_str(ab, "    mov r12, rcx\n");
-    asm_buf::buf_str(ab, "    mov r13, rdx\n");
+    asm_buf::buf_str(ab, "    mov r12, rdi\n");
+    asm_buf::buf_str(ab, "    mov r13, rsi\n");
     asm_buf::buf_str(ab, "    mov eax, 0x200002A\n");
     asm_buf::buf_str(ab, "    syscall\n");
     asm_buf::buf_str(ab, "    jc __mtm_dcpipe_fail\n");
@@ -3102,13 +3047,10 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     /* TC-0208 / BUG-077：Darwin SetHandleInformation -> fcntl(92) 映射
      * HANDLE_FLAG_INHERIT(1) <-> FD_CLOEXEC(1)（互逆）；失败记 __mtm_last_error。 */
     asm_buf::buf_str(ab, "SetHandleInformation:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
     asm_buf::buf_str(ab, "    push rbx\n");
-    asm_buf::buf_str(ab, "    test edx, 1\n");
+    asm_buf::buf_str(ab, "    test esi, 1\n");
     asm_buf::buf_str(ab, "    jz __mtm_dshi_ok\n");
-    asm_buf::buf_str(ab, "    mov ebx, r8d\n");
-    asm_buf::buf_str(ab, "    mov edi, ecx\n");
+    asm_buf::buf_str(ab, "    mov ebx, edx\n");
     asm_buf::buf_str(ab, "    mov esi, 1\n");
     asm_buf::buf_str(ab, "    xor edx, edx\n");
     asm_buf::buf_str(ab, "    mov eax, 0x200005C\n");
@@ -3134,27 +3076,18 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "    xor eax, eax\n");
     asm_buf::buf_str(ab, "__mtm_dshi_ret:\n");
     asm_buf::buf_str(ab, "    pop rbx\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n\n");
     /* TC-0208 / BUG-077：TerminateProcess -> kill(pid, SIGKILL=9)（Darwin kill=37） */
     asm_buf::buf_str(ab, "TerminateProcess:\n");
-    asm_buf::buf_str(ab, "    push rdi\n");
-    asm_buf::buf_str(ab, "    push rsi\n");
-    asm_buf::buf_str(ab, "    mov edi, ecx\n");
     asm_buf::buf_str(ab, "    mov esi, 9\n");
     asm_buf::buf_str(ab, "    mov eax, 0x2000025\n");
     asm_buf::buf_str(ab, "    syscall\n");
     asm_buf::buf_str(ab, "    jc __mtm_dtp_err\n");
     asm_buf::buf_str(ab, "    mov eax, 1\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n");
     asm_buf::buf_str(ab, "__mtm_dtp_err:\n");
     asm_buf::buf_str(ab, "    mov dword [rel __mtm_last_error], eax\n");
     asm_buf::buf_str(ab, "    xor eax, eax\n");
-    asm_buf::buf_str(ab, "    pop rsi\n");
-    asm_buf::buf_str(ab, "    pop rdi\n");
     asm_buf::buf_str(ab, "    ret\n\n");
 
     asm_buf::buf_str(ab, "section .data\n");

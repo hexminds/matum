@@ -1385,6 +1385,11 @@ public unsafe function rt_emit_helpers(ab: pointer(asm_buf::AsmBuf), linux_x64: 
         asm_buf::buf_str(ab, "    mov r8, r9\n");
         asm_buf::buf_str(ab, "    mov r9, "); asm_buf::buf_str(ab, codegen_target::mem_qword(is_posix)); asm_buf::buf_str(ab, "[rsp + 8]\n");
         asm_buf::buf_str(ab, "    syscall\n");
+        if (darwin_x64 != 0) {
+            asm_buf::buf_str(ab, "    jnc __mtm_sys6_ok\n");
+            asm_buf::buf_str(ab, "    neg rax\n");
+            asm_buf::buf_str(ab, "__mtm_sys6_ok:\n");
+        }
         asm_buf::buf_str(ab, "    ret\n");
         codegen_target::emit_proc_close_lit(ab, "__matum_syscall6", is_posix);
     } else {

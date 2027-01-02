@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 309 份：当前 53 份，归档 256 份。
+> 收录 310 份：当前 54 份，归档 256 份。
 
-### 2027-01（33 份）
+### 2027-01（34 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-10` | CM-12 S2b (TC-0371) — matumc native SysV default ABI on darwin-x64 verified on silverfox and Windows | [SESSION-20270102-10.md](SESSION-20270102-10.md) |
 | 2027-01-02 | `SESSION-20270102-09` | CM-10 Windows PE -g forwarding enabled after tatum TC-538 (dd0763fc) | [SESSION-20270102-09.md](SESSION-20270102-09.md) |
 | 2027-01-02 | `SESSION-20270102-08` | Tatum ADR 0315/IO003 receipt consumption and CM-12 S3b (TC-0370) | [SESSION-20270102-08.md](SESSION-20270102-08.md) |
 | 2027-01-02 | `SESSION-20270102-07` | Project status audit, inbox/card cleanup (7e28fa5), tatum LK009/IO003 handoff, CI check, and CM-12… | [SESSION-20270102-07.md](SESSION-20270102-07.md) |

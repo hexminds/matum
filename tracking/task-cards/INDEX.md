@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 369 张：Done 340、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 370 张：Done 341、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（340）
+### Done（341）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -350,6 +350,7 @@
 | TC-0368 | Fix BUG-178: C11 implicit struct-to-pointer argument address decay | L2 | 2027-01-02T09:58:34+08:00 | [TC-0368-bug178-c11-struct-to-pointer-arg-decay.md](TC-0368-bug178-c11-struct-to-pointer-arg-decay.md) |
 | TC-0369 | CM-12 S3 — Phase out convert_masm_to_linux shim (remove directive rewriting & isolate remaining ptr-strip) | L3 | 2027-01-02 | [TC-0369-cm12-s3-remove-convert-masm-to-linux.md](TC-0369-cm12-s3-remove-convert-masm-to-linux.md) |
 | TC-0370 | CM-12 S3b — Replace remaining 437 `<size> ptr` literals and delete `normalize_linux_operands` | L3 | 2027-01-02 | [TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md](TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md) |
+| TC-0371 | CM-12 S2b — matumc native SysV default ABI on darwin-x64 and port emit_darwin_win64_shims | L3 | 2027-01-02 | [TC-0371-cm12-s2b-darwin-sysv-default-abi.md](TC-0371-cm12-s2b-darwin-sysv-default-abi.md) |
 
 ### Completed（2）
 
