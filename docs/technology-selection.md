@@ -1,7 +1,7 @@
 ---
 title: Matum Technology Selection
 doc_id: TECH
-version: 0.26
+version: 0.27
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -44,6 +44,7 @@ This document records **selection decisions**: what we use, why, and what we exp
 | Allocation & global state | **A1 explicit `Allocator` + 4-tier pyramid (Arena-1/2) + N1 `NonBlockingAllocator` (N-B) + G1–G3 global isolation + `MaybeUninit(T)`** | Implicit global heap (`new`/`delete`) / runtime `AllocFlags` / safe bare mutable globals | Implicit heap splits stdlib; runtime flags miss IRQ deadlocks at compile time (`ADR-0060`–`0064`) |
 | Product version identity & build inputs (`ADR-0082`) | **Manual release bump + every git build carries `+g<rev12>[.dirty]`; identity injected through `--build-define` / `build_const("KEY")`; one format across matum/tatum/atalanta** | Auto `X.Y.(Z+1)-dev.<n>` counter / per-commit PATCH bump; generated `version.mtm` source / sidecar JSON | Dev counters need tags and full history and yield environment-dependent strings; per-commit bump erases MINOR semantics; generated source dirties the tree; sidecar loses identity when a binary is copied (§10) |
 | Interrupt & SMP compiler boundary (`ADR-0083`) | **1A minimal safe `#[interrupt]` (no-error-code, 0-arg, `void`/`()`/`never`, GP-only, `cld`) + 2A zero-magic SMP contract** | Auto `fxsave64`/`xsave` + `#[interrupt(error_code)]`; leave unconstrained; compiler-managed `#[per_cpu]` / locks / `swapgs` | `fxsave64` `#UD`s in early boot & bloats frames 512B+; `xsave` is CPUID-sized; `volatile`/`cli` are not SMP locks; implicit `swapgs` crashes ring 0→0 (§11) |
+| CPU feature gating, scalar bit ops & SIMD (`ADR-0084`, `CM-16`) | **1B fine-grained `--target-feature=+feat,-feat` + 2A compile-time-only `popcnt`/`tzcnt`/`lzcnt` (zero runtime overhead) + 3C SSA auto-vectorization + 4A dual-frontend S1→S3** | 1A psABI presets (`-march=x86-64*`); 1C default `v3`/`-march=native`; 2B hard compile error without feature; 3A explicit `f64x4`/`f32x8` types; 3B inline-asm wrappers; 4B C11-only | User chose maximum fine-grained control (1B), zero runtime `cpuid`/dispatch overhead with portable compile-time fallbacks (2A), automatic vectorization for scalar loops (3C), and dual-frontend phased parity (4A); `native` violates `I-05`, default `v3` `#UD`s early boot (§12) |
 
 ## 3. Runtime and Build Dependencies
 
@@ -446,3 +447,159 @@ unsafe function enqueue_bad(): void {
 }
 // Conceptual kernel fix: pushfq; cli -> atomic SpinLock acquire -> mutate -> release -> popfq
 ```
+
+## 12. CPU Feature Gating (`--target-feature`), Modern Scalar Ops, and SSA Auto-Vectorization (`ADR-0084`, `CM-16`)
+
+### 12.1 Background and Problem
+
+1. **Scalar floating-point ceiling (`benchmarks/pi`).** After `CM-19` (`TC-0317`), `l2_stage3 -O1` already keeps all 7 FP locals resident in `xmm6`–`xmm12` with zero stack-slot accesses inside the hot loop, yet still measures `959.98ms` compared with C `/O2` (`88.40ms`) and Rust `-O3` (`89.77ms`). Closing the remaining ~10× gap requires breaking serial FP dependency chains and utilizing packed SIMD / FMA instructions (`vaddpd`, `vdivpd`, `vfmadd213pd`).
+2. **Kernel bit-manipulation ergonomics (`atalanta`).** Physical memory manager (PMM) bitmaps, scheduler runqueues, and capability masks routinely need `popcnt` (count set bits), `tzcnt` (find lowest set bit), and `lzcnt` (find highest set bit). Without compiler intrinsics, users fall back to branchy software loops or inline `asm { ... }`.
+3. **Why new instructions cannot be enabled unconditionally:**
+   - **Older CPUs and minimal VMs:** unconditionally emitting `popcnt` or AVX2 crashes on CPUs lacking those `CPUID` bits.
+   - **Early-boot freestanding kernels (`--target=x64-freestanding`):** executing any VEX/AVX `v*` instruction before `CR4.OSXSAVE == 1` and `XCR0[2:1] == 0b11` triggers an immediate `#UD` (invalid opcode) trap.
+   - **Build determinism (`I-05` / `NFR-01`):** host-sniffing `-march=native` / `+native` produces different binaries for the same source depending on the build machine, violating reproducible builds.
+   - **Pre-BMI1 silent UB:** on older CPUs lacking BMI1/ABM, `tzcnt`/`lzcnt` decode as `rep bsf`/`rep bsr`, which return *undefined* values for input `0` instead of bit width `64`.
+4. **Upstream assembler readiness (verified read-only).** Inspecting sibling `tatum` confirms `src/lang_cpu_tables.c` already defines `popcnt`, `bmi1`, `bmi2`, `fma`, and `avx2`, and `src/lang_insn_tables.c` already contains encoding entries for `popcnt`, `lzcnt`, `tzcnt` (r16/r32/r64), `vmovupd`, `vaddpd`, and `vfmadd132pd`/`vfmadd213pd` (AVX/AVX2 and AVX-512). No upstream assembler blocker is known for `CM-16`.
+
+### 12.2 Quadrant Trade-Off Views
+
+#### Quadrant 1 — Compatibility / Determinism vs Performance / Hardware Instruction Use
+
+Vertical axis = **Compatibility & Safety** (older CPUs, early-boot kernels, reproducible builds); horizontal axis = **Performance & Modern Instruction Utilization**.
+
+| | Lower Performance / Conservative | Higher Performance / Modern Instructions |
+| --- | --- | --- |
+| **High Compatibility / Deterministic** | **Quadrant II (prior status quo):** always emit baseline SSE2 only and write bit-manipulation loops by hand. Safe everywhere, but leaves hardware instructions unused. | **Quadrant I (baseline + opt-in + compile-time fallback):** keep default `x86-64` (`sse2`) safe; gate newer instructions explicitly with `--target-feature` and `#[cfg(target_feature = "...")]`; emit hardware `popcnt`/`tzcnt`/`lzcnt` when enabled and deterministic software fallback when disabled (**zero runtime `cpuid` dispatch**). |
+| **Low Compatibility / Fragile** | **Quadrant IV (Option 2B):** calling `popcnt`/`tzcnt`/`lzcnt` without the feature flag is a hard compile error with no fallback. Forces `#[cfg]` boilerplate everywhere without speeding up defaults. | **Quadrant III (Option 1C):** default to `x86-64-v3` or allow `native` host sniffing. Fast on developer laptops, but `#UD`-crashes older CPUs / early-boot kernels and breaks `I-05` determinism. |
+
+#### Quadrant 2 — Benefit / Expressiveness vs Implementation Complexity / Risk
+
+Vertical axis = **Benefit / Expressiveness**; horizontal axis = **Implementation Complexity & Risk**.
+
+| | Lower Complexity / Lower Risk | Higher Complexity / Higher Risk |
+| --- | --- | --- |
+| **High Benefit / Expressiveness** | **Quadrant I (Option 3A):** explicit fixed-width vector types/intrinsics (`f64x4`/`f32x8`) gated behind `+avx2`/`+fma`. Predictable and tightly scoped, but users must rewrite loops explicitly. | **Quadrant III (Option 3C — user-selected):** **SSA automatic loop vectorization**. Accelerates existing scalar loops without source rewrites, at higher complexity (trip-count, reduction, alias safety, tail loop; L2 retains scalar codegen per `ADR-0073` Option A unless Option B is triggered). |
+| **Lower Benefit / Narrow** | **Quadrant II (Option 3B):** library-only inline `asm { ... }` wrappers. Zero compiler changes, but invisible to register allocation / constant folding and fragile across Win64 vs SysV ABIs. | **Quadrant IV (Option 1B — user-selected):** fine-grained `--target-feature=+avx2,+fma,-bmi2` toggles. Maximum per-feature flexibility, requiring a closed table with implication/contradiction checks to contain the dual-frontend test matrix. |
+
+### 12.3 All Alternatives Considered (Decisions 1–4)
+
+#### Decision 1 — CLI & Feature-Gating Surface
+
+| Option | Description | Pros | Cons | Verdict |
+| --- | --- | --- | --- | --- |
+| **1A** | Standard x86-64 psABI presets: `-march=x86-64` (default SSE2), `-march=x86-64-v2` (adds `POPCNT`/SSE4.2), `-march=x86-64-v3` (adds AVX/AVX2/FMA/BMI1/BMI2/`LZCNT`), rejecting `native`, plus `#[cfg(target_feature = "...")]` | Small state space (3 presets); easy to audit; aligns with GCC/Clang psABI levels; preserves `I-05` determinism | Cannot enable a single isolated feature (e.g. `+popcnt` without `sse4.2`) | Rejected |
+| **1B** | Fine-grained LLVM-style `--target-feature=+feat,-feat` (repeatable, comma-separated, explicit implication & contradiction checks, rejecting `native`) + `#[cfg(target_feature = "...")]` | Maximum control per instruction family; enables exact flags like `+popcnt` or `+avx2,+fma` for kernels and benchmarks | Larger validation/test matrix across both frontends; invalid combinations must be rejected explicitly (mitigated by a closed 9-feature table) | **Accepted (user decision `1B`)** |
+| **1C** | Upgrade default target to `x86-64-v3` or allow `-march=native` / `+native` host sniffing | Zero-flag speedups on modern development machines | Breaks older CPUs / minimal VMs; triggers `#UD` in early-boot freestanding kernels; breaks `I-05` reproducible builds | Rejected |
+
+#### Decision 2 — Modern Scalar Operations (`cmov*`, `popcnt`, `tzcnt`, `lzcnt`)
+
+(`cmov*` is baseline `x86-64` and requires no feature flag.)
+
+| Option | Description | Pros | Cons | Verdict |
+| --- | --- | --- | --- | --- |
+| **2A** | Explicit built-in intrinsics (`popcnt`, `tzcnt`, `lzcnt`) with **compile-time-only** dispatch: single hardware instruction when the feature is enabled, deterministic branchless SWAR fallback when disabled (preserving `tzcnt(0) == 64` / `lzcnt(0) == 64`); **zero runtime `cpuid` probes or indirect dispatch overhead**; opportunistic baseline `cmov*` at `-O1` | Zero runtime overhead; portable across all `--target-feature` combinations; eliminates pre-BMI1 `rep bsf`/`rep bsr` zero-input UB | Software fallback is slower than hardware when the feature is disabled; fallback and hardware paths must both be tested | **Accepted (user decision `2A`, compile-time only)** |
+| **2B** | Hard compile error when calling `popcnt`/`tzcnt`/`lzcnt` without the corresponding `--target-feature` flag | Simpler compiler backend (no fallback codegen to maintain) | Forces callers to wrap every call site in `#[cfg(target_feature = "...")]`, hurting ergonomics in portable `core` code | Rejected |
+
+#### Decision 3 — SIMD / Vectorization Strategy
+
+| Option | Description | Pros | Cons | Verdict |
+| --- | --- | --- | --- | --- |
+| **3A** | Explicit fixed-width vector types/intrinsics (`f64x4`, `f32x8` with load/store/splat/add/sub/mul/div/fma/hadd) gated behind `+avx2`/`+fma` | Predictable codegen, bounded scope, unblocks manual kernel tuning immediately | Users must rewrite loops explicitly using vector types | Rejected |
+| **3B** | Library-only inline `asm { ... }` wrappers in `core` | Zero compiler IR/type changes | Cannot participate in register allocation or constant folding; fragile across Win64 vs SysV ABIs | Rejected |
+| **3C** | **SSA automatic loop vectorization** (C11 `src/ir/ssa.c` + backend lowering behind `+avx2`, optional `+fma`) | Accelerates existing scalar loops (e.g., `benchmarks/pi` and numeric kernels) without source rewrites | High compiler complexity (trip-count, reductions, alias proof, scalar tail loop); L2 lacks SSA (`ADR-0073`), so L2 emits equivalent scalar code unless Option B is later triggered | **Accepted (user decision `3C`)** |
+
+#### Decision 4 — Dual-Frontend Scope & Phasing
+
+| Option | Description | Pros | Cons | Verdict |
+| --- | --- | --- | --- | --- |
+| **4A** | Keep `I-06` dual-frontend parity across three incremental slices: **S1** (`--target-feature` CLI + validation + `#[cfg(target_feature = "...")]`), **S2** (`popcnt`/`tzcnt`/`lzcnt` compile-time hardware/fallback + `-O1` `cmov*`), **S3** (C11 SSA loop auto-vectorization behind `+avx2`/`+fma`; L2 keeps semantically identical scalar output per `ADR-0073` Option A) | Independently testable, reviewable, and reversible slices; keeps C11 and `matumc` in lockstep for user-facing flags, predicates, and semantics | More effort than C11-only; S3 auto-vectorization speedup applies to C11 SSA backend first | **Accepted (user decision `4A`)** |
+| **4B** | Implement in C11 frontend only | Faster initial prototype | Violates `I-06` dual-frontend parity | Rejected |
+
+### 12.4 Choice Summary & Rationale
+
+Selected combination: **`1B + 2A (compile-time only, zero runtime cost) + 3C + 4A`** (`ADR-0084` Accepted, 2027-01-02):
+- **`1B`** gives fine-grained control over individual x86-64 features (such as enabling only `+popcnt` without pulling in `sse4.2`) while keeping a closed 9-feature table and rejecting `native` so builds remain deterministic (`I-05`).
+- **`2A` (compile-time only)** ensures portable bit-manipulation code with zero runtime burden — no `cpuid`, no global feature cache, and no indirect jump tables are ever emitted.
+- **`3C`** targets automatic acceleration of existing scalar loops via the C11 SSA pipeline rather than forcing manual vector rewrites.
+- **`4A`** preserves dual-frontend parity and keeps each slice small, verifiable, and reversible.
+
+Canonical 9-feature table and implication closure (`S1`, implemented in `TC-0374`):
+
+| Feature | Implies | Notes |
+| --- | --- | --- |
+| `sse2` | — | Always enabled on `x86-64` baseline; `-sse2` on x64 is rejected |
+| `sse4.2` | `sse2` | SSE4.2 |
+| `popcnt` | — | `POPCNT` instruction (`CPUID.01H:ECX.POPCNT`) |
+| `bmi1` | — | `TZCNT`, `ANDN`, `BLSI`, `BLSR`, `BLSMSK` |
+| `bmi2` | `bmi1` | `PDEP`, `PEXT`, `SHLX`/`SARX`/`SHRX` |
+| `lzcnt` | — | `LZCNT` instruction (`ABM`) |
+| `avx` | `sse4.2` | 256-bit VEX baseline (requires OS `CR4.OSXSAVE` + `XCR0[AVX]`) |
+| `avx2` | `avx` | 256-bit integer/float AVX2 |
+| `fma` | `avx` | FMA3 (`vfmadd*`) |
+
+### 12.5 Complete Positive and Negative Examples
+
+```sh
+# Default: baseline x86-64 (sse2 only), identical to prior behavior
+matumc app.mtm -o app.exe
+
+# Fine-grained opt-in: enable only POPCNT, BMI1, and LZCNT (no AVX/SSE4.2)
+matumc --target-feature=+popcnt,+bmi1,+lzcnt kernel.mtm -o kernel.obj
+
+# Enable AVX2 + FMA (implicitly enables avx -> sse4.2 -> sse2)
+matumc --target-feature=+avx2,+fma bench.mtm -o bench.exe
+
+# Repeatable override for the same feature (last flag wins: popcnt is disabled)
+matumc --target-feature=+popcnt --target-feature=-popcnt app.mtm -o app.exe
+
+# Negative: host sniffing forbidden (I-05 determinism)
+matumc --target-feature=+native app.mtm
+# error: unknown target feature 'native'
+
+# Negative: missing +/- prefix
+matumc --target-feature=avx2 app.mtm
+# error: invalid target feature specifier 'avx2' (expected +<feature> or -<feature>)
+
+# Negative: contradictory implication
+matumc --target-feature=+avx2,-avx app.mtm
+# error: conflicting target feature flags: 'avx' is required by 'avx2'
+
+# Negative: disabling baseline x86-64 feature
+matumc --target-feature=-sse2 app.mtm
+# error: cannot disable baseline target feature 'sse2' on x86-64
+```
+
+```matum
+// Compile-time gating via #[cfg(target_feature = "...")] (S1, live after TC-0374)
+#[cfg(target_feature = "popcnt")]
+function has_hw_popcnt(): i32 {
+    return 1;
+}
+
+#[cfg(not(target_feature = "popcnt"))]
+function has_hw_popcnt(): i32 {
+    return 0;
+}
+
+// Target behavior for S2 (compile-time only, zero runtime cpuid/dispatch):
+//   Quadrant I (2A): single call site works everywhere; returns 64 when mask == 0.
+//     --target-feature=+bmi1 -> emits single `tzcnt` instruction.
+//     default flags          -> emits deterministic branchless SWAR fallback.
+//   Quadrant III (1C): raw unguarded tzcnt on pre-BMI1 decodes as `rep bsf` (UB on 0).
+//   Quadrant IV (2B): fails to compile without --target-feature=+bmi1.
+function first_set_bit(mask: u64): u64 {
+    return tzcnt(mask);
+}
+
+// Illustrative contrast for Decision 3 (saxpy4: a * x + y):
+//   Quadrant I (3A, rejected): explicit f64x4_fma(va, vx, vy) behind +avx2/+fma.
+//   Quadrant II (3B, rejected): hand-written inline asm across Win64/SysV ABIs.
+//   Quadrant III (3C, accepted for S3): ordinary scalar loop auto-vectorized by C11 SSA
+//     when compiled with -O1 --target-feature=+avx2 (and +fma if enabled).
+```
+
+### 12.6 Phasing & Current Status
+
+- **S1 (`TC-0374`, Done — commit `5b60712`)**: `--target-feature=<list>` CLI parsing, implication closure, conflict/baseline/`native` validation, and `#[cfg(target_feature = "...")]` on both C11 and `matumc` frontends (`tests/cfg/test.py` `55/55` on both frontends).
+- **S2 (Pending)**: `popcnt` / `tzcnt` / `lzcnt` compile-time-only hardware vs deterministic SWAR fallback, plus opportunistic `-O1` baseline `cmov*`.
+- **S3 (Pending)**: C11 SSA automatic loop vectorization behind `+avx2` (optional `+fma`); L2 (`matumc`) preserves equivalent scalar semantics per `ADR-0073` Option A.
