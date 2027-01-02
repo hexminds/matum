@@ -7032,20 +7032,32 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
         return lower_question_expr(cx, node);
     case AST_CAST:
         return lower_cast(cx, node);
-    case AST_SIZEOF:
+    case AST_SIZEOF: {
         validate_dynamic_trait_type(node->var_type, node);
-        return ir_imm(
-            (long long)type_size_named(node->var_type, type_aggregate_name(node->var_type)),
-            TYPE_USIZE);
-    case AST_ALIGNOF:
+        long long sz =
+            (long long)type_size_named(node->var_type, type_aggregate_name(node->var_type));
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_USIZE, sz, NULL);
+        return ir_imm(sz, TYPE_USIZE);
+    }
+    case AST_ALIGNOF: {
         validate_dynamic_trait_type(node->var_type, node);
-        return ir_imm(type_align_named(node->var_type, type_aggregate_name(node->var_type)),
-                      TYPE_USIZE);
-    case AST_OFFSETOF:
-        return ir_imm(eval_offset_of(node), TYPE_USIZE);
+        long long al = type_align_named(node->var_type, type_aggregate_name(node->var_type));
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_USIZE, al, NULL);
+        return ir_imm(al, TYPE_USIZE);
+    }
+    case AST_OFFSETOF: {
+        long long off = eval_offset_of(node);
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_USIZE, off, NULL);
+        return ir_imm(off, TYPE_USIZE);
+    }
     case AST_COMPTIME_BLOCK: {
         long long val = 0;
         ct_eval_root(node, &val);
+        if (cx->ssa_on)
+            cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_I64, val, NULL);
         return ir_imm(val, TYPE_I64);
     }
     case AST_BINARY:

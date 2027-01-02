@@ -1342,4 +1342,53 @@ if __name__ == "__main__":
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": tc0380_name, "Status": "FAIL", "Detail": tc0380_err})
 
+    # TC-0381: size_of/align_of/offset_of/comptime emit SSA immediates without marking caller incomplete.
+    tc0381_name = "ir_ssa/test_tc0381_ssa_const_queries"
+    tc0381_ok = False
+    tc0381_err = ""
+    tc0381_base = Path(__file__).resolve().parent.parent.parent / "build"
+    tc0381_base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="matum_tc0381_", dir=str(tc0381_base)) as tmpdir:
+        tmp_src = Path(tmpdir) / "tc0381.mtm"
+        tmp_src.write_text(
+            "struct S381 { a: i32; b: i64; }\n"
+            "function use_queries(n: i32): i32 {\n"
+            "    let sz: usize = size_of(S381);\n"
+            "    let al: usize = align_of(S381);\n"
+            "    let off: usize = offset_of(S381, b);\n"
+            "    let ct: i64 = comptime { return 5 + 5; };\n"
+            "    return n + cast(i32, sz + al + off) + cast(i32, ct);\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return use_queries(1);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe_out = Path(tmpdir) / ("tc0381.exe" if sys.platform == "win32" else "tc0381")
+        c_stats = subprocess.run([comp, "-O1", "--ssa-stats", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "-O1", "--ssa-codegen", "-o", str(exe_out), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_stats.returncode != 0 or c_exe.returncode != 0:
+            tc0381_err = (
+                f"rc stats={c_stats.returncode} exe={c_exe.returncode}: "
+                f"{(c_stats.stderr or c_exe.stderr).strip()[:240]}"
+            )
+        else:
+            r_exe = subprocess.run([str(exe_out)], capture_output=True, text=True)
+            # n=1, sizeof(S381)=16, alignof(S381)=8, offsetof(S381,b)=8, comptime=10 => 43
+            if r_exe.returncode != 43:
+                tc0381_err = f"run rc={r_exe.returncode} (expected 43)"
+            elif "func @use_queries " not in c_stats.stdout:
+                tc0381_err = f"use_queries was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+            else:
+                tc0381_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if tc0381_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0381_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0381_name, "Status": "FAIL", "Detail": tc0381_err})
+
     tr.emit_suite_result(res)

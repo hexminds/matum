@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 379 张：Done 350、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 380 张：Done 351、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（350）
+### Done（351）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -360,6 +360,7 @@
 | TC-0378 | Forward call metadata (sym_plain_extern, sym_export_name, call_abi) in C11 SSA IR | L2 | 2027-01-02T21:33:00+08:00 | [TC-0378-ssa-call-metadata-forwarding.md](TC-0378-ssa-call-metadata-forwarding.md) |
 | TC-0379 | Keep str-to-pointer call arguments in C11 SSA IR (BUG-158 parity) | L2 | 2027-01-02T21:46:00+08:00 | [TC-0379-ssa-str-to-ptr-call-args.md](TC-0379-ssa-str-to-ptr-call-args.md) |
 | TC-0380 | Keep aggregate-to-pointer decay call arguments in C11 SSA IR (BUG-178 parity) | L2 | 2027-01-02T21:53:00+08:00 | [TC-0380-ssa-decay-agg-ptr-call-args.md](TC-0380-ssa-decay-agg-ptr-call-args.md) |
+| TC-0381 | Emit SSA immediate values for AST_SIZEOF, AST_ALIGNOF, AST_OFFSETOF, and AST_COMPTIME_BLOCK | L2 | 2027-01-02T21:57:00+08:00 | [TC-0381-ssa-const-query-imm.md](TC-0381-ssa-const-query-imm.md) |
 
 ### Completed（2）
 

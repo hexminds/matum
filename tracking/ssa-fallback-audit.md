@@ -186,3 +186,29 @@ Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zer
 - `python tools/format.py --check src/ir/irgen.c`: **OK**
 - `python tools/build.py -c release`: **OK**
 - `python tools/test.py -c ir_ssa`: **78/78 PASS** (including new `ir_ssa/test_tc0380_ssa_decay_agg_ptr_call_arg`)
+
+## 10. `TC-0381` (SSA Immediates for `size_of` / `align_of` / `offset_of` / `comptime`)
+
+- **Root cause**: `src/ir/irgen.c:7035-7050` returned `ir_imm(...)` for `AST_SIZEOF`, `AST_ALIGNOF`, `AST_OFFSETOF`, and `AST_COMPTIME_BLOCK` without updating `cx->ssa_last`, leaving invalid SSA values that cascaded into `lower_binary` (`L4253`), `lower_call` (`L3658`), and `lower_deref_assign` (`L8553`).
+- **Method**: Emit `cx->ssa_last = ssa_value_imm(g_ssa_prog, TYPE_USIZE/TYPE_I64, val, NULL)` in all four cases.
+- **Regression test**: `ir_ssa/test_tc0381_ssa_const_queries` in `tests/ir_ssa/test.py` (`--ssa-stats` + `--ssa-codegen -o` runtime exit `43`).
+
+### 10.1 Full 28-Module Progression (`compiler/matum.toml`, braced instrumentation with `--build-define`)
+
+| Metric | After `TC-0378` (`33d481d`) | After `TC-0379` (`54900be`) | After `TC-0380` (`7154f09`) | After `TC-0381` | Cumulative Delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | 244 | 217 | 217 | **183** | **-61 (-25.0%)** |
+| **Unique incomplete functions** | 36 | 30 | 30 | **16** | **-20 (-55.6%)** |
+| Call emission (`L3650`–`L3658`) | 118 | 91 | 91 | **76** | **-42 (-35.6%)** |
+| `lower_binary` (`L4245`–`L4253`) | 60 | 60 | 60 | **47** | **-13 (-21.7%)** |
+| `lower_binary` ptr add (`L4010`–`L4018`) | 35 | 35 | 35 | **30** | **-5 (-14.3%)** |
+| `str_to_ptr` `ssa_ok=0` | 107 | **0** | 0 | 0 | **-107 (-100.0%)** |
+| `decay_agg_ptr` `ssa_ok=0` | 34 | 34 | **0** | 0 | **-34 (-100.0%)** |
+| `invalid_ssa_val` `ssa_ok=0` | 89 | 89 | 89 | **74** | **-15 (-16.9%)** |
+| `array_param` `ssa_ok=0` | 15 | 15 | 15 | 15 | 0 |
+
+### 10.2 Verification Summary (`TC-0381`)
+
+- `python tools/format.py --check src/ir/irgen.c`: **OK**
+- `python tools/build.py -c release`: **OK**
+- `python tools/test.py -c ir_ssa`: **79/79 PASS** (including new `ir_ssa/test_tc0381_ssa_const_queries`)
