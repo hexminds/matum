@@ -2654,6 +2654,18 @@ static ASTNode *resolve_function_call(GenCtx *cx, const ASTNode *call) {
                 score += 4 + (size_delta < 0 ? -size_delta : size_delta);
                 continue;
             }
+            /* BUG-178 / TC-0368: aggregate lvalue may decay to pointer(T)/ref(T). */
+            if (type_is_pointer(type_strip_const(expected_type)) &&
+                (type_is_struct(type_strip_const(actual_type)) ||
+                 type_is_enum(type_strip_const(actual_type)))) {
+                const char *expected_agg = type_agg_name_deep(expected_type);
+                const char *actual_agg = expr_struct_name_cx(cx, call->args[arg]);
+                if (expected_agg && actual_agg &&
+                    agg_names_equal(TYPE_STRUCT, actual_agg, expected_agg)) {
+                    score += 2;
+                    continue;
+                }
+            }
             exact_match = 0;
             break;
         }
@@ -3426,6 +3438,31 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             }
             IrOperand addr = lower_struct_base(cx, arg);
             arglist_add(out, addr, TYPE_STRUCT, IR_ARG_STRUCT);
+            if (ssa_ok)
+                *ssa_ok = 0;
+            continue;
+        }
+
+        /* BUG-178 / TC-0368: aggregate lvalue passed to pointer(T)/ref(T)/mut ref(T)
+         * parameter decays to its address, matching the L2 frontend's
+         * emit_lvalue_addr behavior. Without this, lower_ident emits IR_LOAD of the
+         * first field and miscompiles stage1 (e.g. ab_str(fn_ab, ...) in
+         * compiler/src/codegen_x64.mtm). */
+        if (decl && pidx >= 0 && pidx < decl->param_count &&
+            type_is_pointer(type_strip_const(expected_type)) &&
+            (type_is_struct(type_strip_const(at)) || type_is_enum(type_strip_const(at)))) {
+            const char *expected_agg = type_agg_name_deep(expected_type);
+            const char *actual_agg = expr_struct_name_cx(cx, arg);
+            if (expected_agg && actual_agg &&
+                !agg_names_equal(TYPE_STRUCT, actual_agg, expected_agg)) {
+                char msg[192];
+                snprintf(msg, sizeof(msg),
+                         "struct type mismatch in argument %d: expected '%s', got '%s'", pidx + 1,
+                         expected_agg, actual_agg);
+                irgen_error_at(arg, msg);
+            }
+            IrOperand addr = lower_struct_base(cx, arg);
+            arglist_add(out, addr, expected_type, IR_ARG_GP);
             if (ssa_ok)
                 *ssa_ok = 0;
             continue;
