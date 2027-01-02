@@ -3467,7 +3467,11 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             }
             IrOperand addr = lower_struct_base(cx, arg);
             arglist_add(out, addr, expected_type, IR_ARG_GP);
-            if (ssa_ok)
+            if (ssa_args) {
+                ssa_args[i] = cx->ssa_last;
+                ssa_args[i].type = expected_type;
+            }
+            if (ssa_ok && !ssa_value_valid(cx->ssa_last))
                 *ssa_ok = 0;
             continue;
         }

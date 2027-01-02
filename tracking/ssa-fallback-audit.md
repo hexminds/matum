@@ -158,6 +158,31 @@ Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zer
 
 ### 8.4 Recommended Next Slices
 
-1. `decay_agg_ptr` in `build_call_args` (**34** `ssa_ok=0` triggers).
-2. `sret=1` in `lower_call` (**16** hits / **12** first-hit unique funcs).
-3. `L4249` `lower_binary` (**60** hits / **12** first-hit unique funcs) and `L4014` `lower_binary` ptr add (**35** hits).
+1. ~~`decay_agg_ptr` in `build_call_args` (**34** `ssa_ok=0` triggers).~~ **Done in §9 (`TC-0380`)**.
+2. `invalid_ssa_val` (**89** `ssa_ok=0` triggers) and `array_param` (**15** triggers) in `build_call_args`.
+3. `sret=1` in `lower_call` (**16** hits / **12** first-hit unique funcs).
+4. `L4253` `lower_binary` (**60** hits / **12** first-hit unique funcs) and `L4018` `lower_binary` ptr add (**35** hits).
+
+## 9. `TC-0380` (`decay_agg_ptr` Call Arg Forwarding)
+
+- **Method**: In `src/ir/irgen.c` (`build_call_args`, BUG-178 aggregate-to-`pointer(T)` decay branch), forward `ssa_args[i] = cx->ssa_last; ssa_args[i].type = expected_type;` instead of unconditionally clearing `*ssa_ok = 0` (still clearing `*ssa_ok = 0` if `!ssa_value_valid(cx->ssa_last)`).
+- **Regression test**: `ir_ssa/test_tc0380_ssa_decay_agg_ptr_call_arg` in `tests/ir_ssa/test.py` (`--ssa-stats`, `--ssa-lower`, `--ssa-codegen -o` runtime exit `42`).
+
+### 9.1 Before / After (`compiler/matum.toml`, all 28 modules with `--build-define`)
+
+| Metric | After `TC-0379` (`54900be`) | After `TC-0380` | Delta |
+| --- | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | **217** | **217** | 0 |
+| **Unique incomplete functions** | **30** | **30** | 0 |
+| Call emission (`L3654` / `L3658`) | 91 | 91 | 0 |
+| `decay_agg_ptr` `ssa_ok=0` triggers | 34 | **0** | **-34 (-100.0%)** |
+| `invalid_ssa_val` `ssa_ok=0` triggers | 89 | 89 | 0 |
+| `array_param` `ssa_ok=0` triggers | 15 | 15 | 0 |
+
+*(Why total hits stayed flat: every `compiler/src/` call site that triggered `decay_agg_ptr` also triggered `invalid_ssa_val` or `array_param` on another argument in the same call. Standalone callers passing aggregate lvalues to `pointer(T)` now stay complete in SSA IR, as locked by `ir_ssa/test_tc0380_ssa_decay_agg_ptr_call_arg`.)*
+
+### 9.2 Verification Summary (`TC-0380`)
+
+- `python tools/format.py --check src/ir/irgen.c`: **OK**
+- `python tools/build.py -c release`: **OK**
+- `python tools/test.py -c ir_ssa`: **78/78 PASS** (including new `ir_ssa/test_tc0380_ssa_decay_agg_ptr_call_arg`)

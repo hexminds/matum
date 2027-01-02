@@ -1285,4 +1285,61 @@ if __name__ == "__main__":
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": tc0379_name, "Status": "FAIL", "Detail": tc0379_err})
 
+    # TC-0380: caller passing aggregate lvalue decaying to pointer(T) stays complete in SSA IR.
+    tc0380_name = "ir_ssa/test_tc0380_ssa_decay_agg_ptr_call_arg"
+    tc0380_ok = False
+    tc0380_err = ""
+    tc0380_base = Path(__file__).resolve().parent.parent.parent / "build"
+    tc0380_base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="matum_tc0380_", dir=str(tc0380_base)) as tmpdir:
+        tmp_src = Path(tmpdir) / "tc0380.mtm"
+        tmp_src.write_text(
+            "struct Pair { a: i32; b: i32; }\n"
+            "unsafe function sum_pair(p: pointer(Pair)): i32 {\n"
+            "    return p.a + p.b;\n"
+            "}\n"
+            "function caller_agg_ptr(): i32 {\n"
+            "    let p: Pair;\n"
+            "    p.a = 19;\n"
+            "    p.b = 23;\n"
+            "    let k: i32 = 1 + 2;\n"
+            "    unsafe {\n"
+            "        return sum_pair(p) + (k - 3);\n"
+            "    }\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return caller_agg_ptr();\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe_out = Path(tmpdir) / ("tc0380.exe" if sys.platform == "win32" else "tc0380")
+        c_stats = subprocess.run([comp, "-O1", "--ssa-stats", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_lower = subprocess.run([comp, "-O1", "--ssa-lower", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "-O1", "--ssa-codegen", "-o", str(exe_out), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_stats.returncode != 0 or c_lower.returncode != 0 or c_exe.returncode != 0:
+            tc0380_err = (
+                f"rc stats={c_stats.returncode} lower={c_lower.returncode} exe={c_exe.returncode}: "
+                f"{(c_stats.stderr or c_lower.stderr or c_exe.stderr).strip()[:240]}"
+            )
+        else:
+            r_exe = subprocess.run([str(exe_out)], capture_output=True, text=True)
+            if r_exe.returncode != 42:
+                tc0380_err = f"run rc={r_exe.returncode} (expected 42)"
+            elif "func @caller_agg_ptr " not in c_stats.stdout:
+                tc0380_err = f"caller_agg_ptr was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+            elif "func @caller_agg_ptr" not in c_lower.stdout:
+                tc0380_err = f"caller_agg_ptr missing from --ssa-lower: {c_lower.stdout.strip()[:240]}"
+            else:
+                tc0380_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if tc0380_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0380_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0380_name, "Status": "FAIL", "Detail": tc0380_err})
+
     tr.emit_suite_result(res)
