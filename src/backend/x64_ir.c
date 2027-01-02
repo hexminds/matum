@@ -36,7 +36,10 @@ static int g_opt_level = 1;
 static const SsaProgram *g_ssa_regalloc_prog = NULL;
 void x64_emit_set_user_program(int enabled) { g_user_program = enabled; }
 void x64_emit_set_debug_info(int enabled) { g_debug_info = enabled ? 1 : 0; }
-void x64_emit_set_target_features(int mask) { g_target_features = mask; }
+void x64_emit_set_target_features(int mask) {
+    g_target_features = mask;
+    x64_ssa_set_target_features(mask);
+}
 void x64_emit_set_opt_level(int level) { g_opt_level = level; }
 void x64_emit_set_ssa_regalloc_program(const SsaProgram *ssa) { g_ssa_regalloc_prog = ssa; }
 

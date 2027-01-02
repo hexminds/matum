@@ -19,6 +19,8 @@
  * Returns 0 without writing anything to `out` if `sf` uses constructs outside
  * the register-allocated subset, allowing x64_ir.c to fall back cleanly.
  */
+void x64_ssa_set_target_features(int mask);
+
 int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
                           const SsaProgram *ssa, const SsaFunc *sf, const Backend *be,
                           const BackendAbi *abi, const char *fname, int *io_label_counter,

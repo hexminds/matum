@@ -1,0 +1,5 @@
+{
+  "name": "avx2_vec",
+  "description": "CM-16 S3 / ADR-0084: C11 SSA automatic loop vectorization behind +avx2 / +fma",
+  "type": "custom_python"
+}

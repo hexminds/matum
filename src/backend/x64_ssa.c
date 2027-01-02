@@ -9,7 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../platform/platform.h"
 #include "x64_common.h"
+
+/* ADR-0084 S3: target feature bitmask forwarded from x64_emit_set_target_features(). */
+static int g_ssa_target_features = TARGET_FEAT_SSE2;
+
+void x64_ssa_set_target_features(int mask) { g_ssa_target_features = mask; }
 
 /*
  * CM-08 / TC-0294: Register-allocated x86-64 emitter driven by
@@ -1222,6 +1228,287 @@ static void emit_params(CodeBuf *cb, const SsaEmitCtx *cx) {
         free(copies);
 }
 
+/* ============================================================
+ * ADR-0084 S3 (TC-0376): 4-wide AVX2 (optional FMA) emitter for
+ * pure counted f64 additive-reduction loops.
+ *
+ * Frame layout anchored at 32-byte aligned `rsp` (original saved in `r12`):
+ *   [rsp + 0   .. 255]  saved xmm0..xmm15 (16 x 16 bytes)
+ *   [rsp + 256]         updated i64 iv
+ *   [rsp + 264]         trip count `bound - iv` (8 bytes)
+ *   [rsp + 272]         scratch f64 (8 bytes)
+ *   [rsp + 288 .. 319]  init iv_vec buffer (4 x f64 = 32 bytes)
+ *   [rsp + 320 .. 320 + 32*inv_count - 1]  broadcast invariant f64 slots
+ *   [rsp + float_base .. float_base + 32*lit_count - 1]  broadcast float literals
+ *   [rsp + ops_base .. ops_base + 32*op_count - 1]  spilled op vector slots
+ *
+ * Register assignment inside the hot 4-wide loop:
+ *   ymm15 = reduction accumulator [acc0, acc1, acc2, acc3]
+ *   ymm14 = induction variable vector [iv, iv+1, iv+2, iv+3]
+ *   ymm13 = step vector [4.0, 4.0, 4.0, 4.0]
+ *   ymm6..ymm12 = first 7 broadcasted invariant f64 values
+ *   ymm0..ymm5  = first 6 vector temp results (ymm0..ymm4 double as staging)
+ * ============================================================ */
+
+static int parse_xmm_reg_index(const char *phys) {
+    if (!phys || phys[0] != 'x' || phys[1] != 'm' || phys[2] != 'm')
+        return -1;
+    int idx = atoi(phys + 3);
+    if (idx >= 0 && idx <= 15)
+        return idx;
+    return -1;
+}
+
+static void vec_format_src_mem_or_reg(const SsaVecLoop *vl, SsaVecSrc src, int inv_base,
+                                      int ops_base, int *out_reg, int *out_off) {
+    *out_reg = -1;
+    *out_off = -1;
+    if (src.kind == SSAVEC_SRC_INV) {
+        if (src.idx < 7)
+            *out_reg = 6 + src.idx;
+        else
+            *out_off = inv_base + src.idx * 32;
+    } else if (src.kind == SSAVEC_SRC_TEMP) {
+        if (vl->op_count <= 6 && src.idx < 6)
+            *out_reg = src.idx;
+        else
+            *out_off = ops_base + src.idx * 32;
+    } else if (src.kind == SSAVEC_SRC_IV) {
+        *out_reg = 14;
+    }
+}
+
+static int vec_find_lit_slot(const int *lits, int lit_count, int lit_idx) {
+    for (int i = 0; i < lit_count; i++) {
+        if (lits[i] == lit_idx)
+            return i;
+    }
+    return -1;
+}
+
+static int vec_load_src_ymm(CodeBuf *out, const SsaVecLoop *vl, SsaVecSrc src, int scratch_reg,
+                            int inv_base, int ops_base, int float_base, const int *lit_ids,
+                            int lit_count) {
+    if (src.kind == SSAVEC_SRC_FLOAT) {
+        int slot = vec_find_lit_slot(lit_ids, lit_count, src.idx);
+        buf_appendf(out, "    vmovapd ymm%d, [rsp + %d]\n", scratch_reg, float_base + slot * 32);
+        return scratch_reg;
+    }
+    int r = -1, off = -1;
+    vec_format_src_mem_or_reg(vl, src, inv_base, ops_base, &r, &off);
+    if (r >= 0)
+        return r;
+    buf_appendf(out, "    vmovapd ymm%d, [rsp + %d]\n", scratch_reg, off);
+    return scratch_reg;
+}
+
+static void emit_f64_vec_loop(CodeBuf *out, const SsaEmitCtx *cx, const SsaVecLoop *vl,
+                              int *io_label_counter) {
+    /* Collect unique float literals used in ops / red_term. */
+    int lit_ids[64];
+    int lit_count = 0;
+    for (int i = 0; i < vl->op_count; i++) {
+        SsaVecSrc srcs[3] = {vl->ops[i].a, vl->ops[i].b, vl->ops[i].c};
+        for (int j = 0; j < 3; j++) {
+            if (srcs[j].kind == SSAVEC_SRC_FLOAT &&
+                vec_find_lit_slot(lit_ids, lit_count, srcs[j].idx) < 0 && lit_count < 64) {
+                lit_ids[lit_count++] = srcs[j].idx;
+            }
+        }
+    }
+    if (vl->red_term.kind == SSAVEC_SRC_FLOAT &&
+        vec_find_lit_slot(lit_ids, lit_count, vl->red_term.idx) < 0 && lit_count < 64) {
+        lit_ids[lit_count++] = vl->red_term.idx;
+    }
+
+    int inv_base = 320;
+    int float_base = inv_base + vl->inv_count * 32;
+    int ops_base = float_base + lit_count * 32;
+    int frame_bytes = ops_base + vl->op_count * 32 + 32;
+    frame_bytes = (frame_bytes + 31) & ~31;
+
+    int lbl_loop = (*io_label_counter)++;
+    int lbl_skip = (*io_label_counter)++;
+
+    /* Load iv -> r10 and bound -> r11 using scalar cx locations before touching rsp/xmm. */
+    SsaValue iv_val;
+    memset(&iv_val, 0, sizeof(iv_val));
+    iv_val.id = vl->iv_value_id;
+    iv_val.type = TYPE_I64;
+    iv_val.kind = IRV_TEMP;
+    emit_load_rax(out, cx, &iv_val);
+    buf_append(out, "    mov r10, rax\n");
+    emit_load_rax(out, cx, &vl->bound);
+    buf_append(out, "    mov r11, rax\n");
+
+    /* Fast skip if trip count < 4 (signed comparison matching `i < bound`). */
+    buf_append(out, "    mov rax, r11\n");
+    buf_append(out, "    sub rax, r10\n");
+    buf_append(out, "    cmp rax, 4\n");
+    buf_appendf(out, "    jl matum_L%d\n", lbl_skip);
+
+    /* Save r12 and establish 32-byte aligned vector scratch area at rsp. */
+    buf_append(out, "    push r12\n");
+    buf_append(out, "    mov r12, rsp\n");
+    buf_appendf(out, "    sub rsp, %d\n", frame_bytes);
+    buf_append(out, "    and rsp, -32\n");
+
+    /* Snapshot all xmm0..xmm15 so scalar live values survive bit-exact. */
+    for (int r = 0; r < 16; r++)
+        buf_appendf(out, "    movdqu [rsp + %d], xmm%d\n", r * 16, r);
+
+    /* Save initial iv in [rsp + 256] and trip count `bound - iv` in [rsp + 264]. */
+    buf_append(out, "    mov [rsp + 256], r10\n");
+    buf_append(out, "    mov [rsp + 264], rax\n");
+
+    /* Broadcast unique float literals via backend dialect helper into [rsp + float_base + ...]. */
+    for (int i = 0; i < lit_count; i++) {
+        int li = lit_ids[i];
+        if (li >= 0 && li < cx->prog->float_count) {
+            const IrLit *lit = &cx->prog->floats[li];
+            cx->be->emit_load_float_literal(out, lit->label, lit->is_f64);
+            if (!lit->is_f64)
+                buf_append(out, "    cvtss2sd xmm0, xmm0\n");
+        } else {
+            buf_append(out, "    pxor xmm0, xmm0\n");
+        }
+        buf_append(out, "    movsd qword ptr [rsp + 272], xmm0\n");
+        buf_append(out, "    vbroadcastsd ymm0, qword ptr [rsp + 272]\n");
+        buf_appendf(out, "    vmovapd [rsp + %d], ymm0\n", float_base + i * 32);
+    }
+
+    /* Broadcast invariant f64 params into ymm6..ymm12 (or stack slots for >= 7). */
+    for (int i = 0; i < vl->inv_count; i++) {
+        const X64SsaRegBinding *b = find_binding(cx, vl->inv_value_ids[i]);
+        int dst_r = (i < 7) ? (6 + i) : 0;
+        if (b && b->phys) {
+            int xr = parse_xmm_reg_index(b->phys);
+            buf_appendf(out, "    vbroadcastsd ymm%d, qword ptr [rsp + %d]\n", dst_r, xr * 16);
+        } else if (b && b->spill_rbp_off > 0) {
+            buf_appendf(out, "    vbroadcastsd ymm%d, qword ptr [rbp - %d]\n", dst_r,
+                        cx->spill_base + b->spill_rbp_off);
+        } else {
+            buf_appendf(out, "    vxorpd ymm%d, ymm%d, ymm%d\n", dst_r, dst_r, dst_r);
+        }
+        if (i >= 7)
+            buf_appendf(out, "    vmovapd [rsp + %d], ymm0\n", inv_base + i * 32);
+    }
+
+    /* Initialize ymm14 = [iv+0.0, iv+1.0, iv+2.0, iv+3.0]. */
+    for (int lane = 0; lane < 4; lane++) {
+        buf_appendf(out, "    lea rax, [r10 + %d]\n", lane);
+        buf_append(out, "    vcvtsi2sd xmm0, xmm0, rax\n");
+        buf_appendf(out, "    vmovsd qword ptr [rsp + %d], xmm0\n", 288 + lane * 8);
+    }
+    buf_append(out, "    vmovapd ymm14, [rsp + 288]\n");
+
+    /* Initialize ymm13 = [4.0, 4.0, 4.0, 4.0] and ymm15 = [0.0, 0.0, 0.0, 0.0]. */
+    buf_append(out, "    mov eax, 4\n");
+    buf_append(out, "    vcvtsi2sd xmm0, xmm0, rax\n");
+    buf_append(out, "    vmovsd qword ptr [rsp + 272], xmm0\n");
+    buf_append(out, "    vbroadcastsd ymm13, qword ptr [rsp + 272]\n");
+    buf_append(out, "    vxorpd ymm15, ymm15, ymm15\n");
+
+    /* Load vector iteration count `rcx = (bound - iv) / 4`, advance `r10 += rcx * 4`. */
+    buf_append(out, "    mov rcx, [rsp + 264]\n");
+    buf_append(out, "    shr rcx, 2\n");
+    buf_append(out, "    lea r10, [r10 + rcx * 4]\n");
+    buf_append(out, "    mov [rsp + 256], r10\n");
+
+    /* Hot 4-wide AVX2 loop. */
+    buf_appendf(out, "matum_L%d:\n", lbl_loop);
+    int use_regs = (vl->op_count <= 6);
+    for (int i = 0; i < vl->op_count; i++) {
+        const SsaVecOp *op = &vl->ops[i];
+        int dst_r = use_regs ? i : 0;
+        switch (op->kind) {
+        case SSAVEC_OP_CAST_IV:
+            buf_appendf(out, "    vmovapd ymm%d, ymm14\n", dst_r);
+            break;
+        case SSAVEC_OP_NEG: {
+            int ar = vec_load_src_ymm(out, vl, op->a, 1, inv_base, ops_base, float_base, lit_ids,
+                                      lit_count);
+            buf_append(out, "    vxorpd ymm2, ymm2, ymm2\n");
+            buf_appendf(out, "    vsubpd ymm%d, ymm2, ymm%d\n", dst_r, ar);
+            break;
+        }
+        case SSAVEC_OP_ADD:
+        case SSAVEC_OP_SUB:
+        case SSAVEC_OP_MUL:
+        case SSAVEC_OP_DIV: {
+            const char *mnem = (op->kind == SSAVEC_OP_ADD)   ? "vaddpd"
+                               : (op->kind == SSAVEC_OP_SUB) ? "vsubpd"
+                               : (op->kind == SSAVEC_OP_MUL) ? "vmulpd"
+                                                             : "vdivpd";
+            int ar = vec_load_src_ymm(out, vl, op->a, 1, inv_base, ops_base, float_base, lit_ids,
+                                      lit_count);
+            int br = vec_load_src_ymm(out, vl, op->b, 2, inv_base, ops_base, float_base, lit_ids,
+                                      lit_count);
+            buf_appendf(out, "    %s ymm%d, ymm%d, ymm%d\n", mnem, dst_r, ar, br);
+            break;
+        }
+        case SSAVEC_OP_FMA: {
+            int ar = vec_load_src_ymm(out, vl, op->a, 1, inv_base, ops_base, float_base, lit_ids,
+                                      lit_count);
+            int br = vec_load_src_ymm(out, vl, op->b, 2, inv_base, ops_base, float_base, lit_ids,
+                                      lit_count);
+            int cr = vec_load_src_ymm(out, vl, op->c, 3, inv_base, ops_base, float_base, lit_ids,
+                                      lit_count);
+            int tr = dst_r;
+            if (tr == br || tr == cr) {
+                buf_appendf(out, "    vmovapd ymm4, ymm%d\n", ar);
+                buf_appendf(out, "    vfmadd213pd ymm4, ymm%d, ymm%d\n", br, cr);
+                buf_appendf(out, "    vmovapd ymm%d, ymm4\n", dst_r);
+            } else {
+                if (tr != ar)
+                    buf_appendf(out, "    vmovapd ymm%d, ymm%d\n", tr, ar);
+                buf_appendf(out, "    vfmadd213pd ymm%d, ymm%d, ymm%d\n", tr, br, cr);
+            }
+            break;
+        }
+        }
+        if (!use_regs)
+            buf_appendf(out, "    vmovapd [rsp + %d], ymm0\n", ops_base + i * 32);
+    }
+
+    int tr = vec_load_src_ymm(out, vl, vl->red_term, 0, inv_base, ops_base, float_base, lit_ids,
+                              lit_count);
+    buf_appendf(out, "    vaddpd ymm15, ymm15, ymm%d\n", tr);
+    buf_append(out, "    vaddpd ymm14, ymm14, ymm13\n");
+    buf_append(out, "    dec rcx\n");
+    buf_appendf(out, "    jnz matum_L%d\n", lbl_loop);
+
+    /* Horizontal reduction of ymm15 -> scalar xmm0, then vzeroupper. */
+    buf_append(out, "    vextractf128 xmm1, ymm15, 1\n");
+    buf_append(out, "    vaddpd xmm0, xmm15, xmm1\n");
+    buf_append(out, "    vunpckhpd xmm1, xmm0, xmm0\n");
+    buf_append(out, "    vaddsd xmm0, xmm0, xmm1\n");
+    buf_append(out, "    vzeroupper\n");
+
+    /* Accumulate horizontal sum into saved scalar reduction location before restoring xmm regs. */
+    const X64SsaRegBinding *rb = find_binding(cx, vl->red_value_id);
+    if (rb && rb->phys) {
+        int rxr = parse_xmm_reg_index(rb->phys);
+        buf_appendf(out, "    addsd xmm0, qword ptr [rsp + %d]\n", rxr * 16);
+        buf_appendf(out, "    movsd qword ptr [rsp + %d], xmm0\n", rxr * 16);
+    } else if (rb && rb->spill_rbp_off > 0) {
+        buf_appendf(out, "    addsd xmm0, qword ptr [rbp - %d]\n",
+                    cx->spill_base + rb->spill_rbp_off);
+        buf_appendf(out, "    movsd qword ptr [rbp - %d], xmm0\n",
+                    cx->spill_base + rb->spill_rbp_off);
+    }
+
+    /* Restore xmm0..xmm15, write updated iv, and unwind aligned stack area. */
+    for (int r = 0; r < 16; r++)
+        buf_appendf(out, "    movdqu xmm%d, [rsp + %d]\n", r, r * 16);
+    buf_append(out, "    mov rax, [rsp + 256]\n");
+    emit_store_from_rax(out, cx, vl->iv_value_id);
+    buf_append(out, "    mov rsp, r12\n");
+    buf_append(out, "    pop r12\n");
+
+    buf_appendf(out, "matum_L%d:\n", lbl_skip);
+}
+
 int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
                           const SsaProgram *ssa, const SsaFunc *sf, const Backend *be,
                           const BackendAbi *abi, const char *fname, int *io_label_counter,
@@ -1296,6 +1583,15 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
 
     emit_params(out, &cx);
 
+    /* ADR-0084 S3: analyze pure counted f64 reduction loop when +avx2 is enabled. */
+    SsaVecLoop vec_loop;
+    memset(&vec_loop, 0, sizeof(vec_loop));
+    int has_vec_loop = 0;
+    if (g_ssa_target_features & TARGET_FEAT_AVX2) {
+        int enable_fma = (g_ssa_target_features & TARGET_FEAT_FMA) ? 1 : 0;
+        has_vec_loop = ssa_analyze_f64_vec_loop(sf, enable_fma, &vec_loop);
+    }
+
     for (int b = 0; b < sf->block_count; b++) {
         const SsaBlock *blk = &sf->blocks[b];
         if (b > 0)
@@ -1360,6 +1656,10 @@ int x64_ssa_try_emit_func(CodeBuf *out, const IrProgram *prog, const IrFunc *fn,
         case SSA_TERM_JUMP:
             emit_edge_copies(out, &cx, blk->term.jump_block, blk->term.jump_args,
                              blk->term.jump_arg_count);
+            if (has_vec_loop && b == vec_loop.preheader_idx &&
+                blk->term.jump_block == vec_loop.hdr_id) {
+                emit_f64_vec_loop(out, &cx, &vec_loop, io_label_counter);
+            }
             buf_appendf(out, "    jmp matum_L%d\n", block_label_id(&cx, blk->term.jump_block));
             break;
         case SSA_TERM_BRANCH: {

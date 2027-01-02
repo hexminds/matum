@@ -2487,3 +2487,13 @@
 - **Impact**: Low — diagnostic text formatting only; compilation still fails with the expected error on out-of-range 8086 literals.
 - **Fix**: Mirrored the positive branch in `gate_lit`: only call `b86_write_int(-12, cast(i32, val))` when `val <= cast(u64, 2147483647)`, otherwise emit `"overflow"`.
 - **Verification**: `python tools/verify.py --bootstrap` passed (`180.67s`, `matumc-stage2.exe == matumc-stage3.exe` SHA256 `8A77AEE1BF46A287211BC21ADF96BC7811A1435BA9E53F5F1081F97FB56863BD`, stage0 `1261/1261`, self-hosted `990/990`). Repro confirmed: `-2147483648` emits `integer literal -overflow does not fit in 16 bits on target 8086-rom (minimum is -32768)`; `-40000` emits `integer literal -40000 does not fit in 16 bits on target 8086-rom (minimum is -32768)`.
+
+### BUG-184 L2 `matumc` Win64 caller passes `f64` argument in GP register (`r8`) instead of `xmm2`
+
+- **Status**: Open
+- **Discovered**: 2027-01-02 during `CM-16` S3 (`TC-0376`) while running `tests/avx2_vec/edge_scalar_run` on self-hosted `bootstrap/matumc.exe`.
+- **Symptom**: Calling `poly_sum(start: i64, n: i64, init: f64)` with `poly_sum(0, 0, 10.0)` compiled by `bootstrap/matumc.exe -O1` returns `0` instead of `10`, and `poly_sum(0, 100, 5.0)` returns `10000` instead of `10005`.
+- **Evidence**: The callee prologue correctly reads `movsd xmm7, xmm2`, but the caller (`main PROC`) emits `lea rax, matum_flt_0; movsd xmm0, qword ptr [rax]; sub rsp, 8; push rax; mov r8, qword ptr [rsp + 0]` — pushing the literal's address instead of the float value and passing it in `r8` instead of `xmm2`.
+- **Location**: `compiler/src/codegen_x64.mtm` (Win64 call-argument emission path; `git grep "movsd xmm2," compiler/src/` has 0 matches).
+- **Impact**: Medium — any L2-compiled Win64 call passing `f64`/`f32` in mixed GP+XMM register slots 1–3 passes garbage/address in GP regs instead of `xmm1`–`xmm3`.
+- **Suggested fix**: Mirror the C11 Win64 positional XMM argument staging (store float arg values on stack via `movsd`/`movss`, load into `xmm0`–`xmm3` matching parameter position).

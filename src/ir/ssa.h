@@ -251,4 +251,59 @@ SsaRegAllocPlan *ssa_linear_scan_func(const SsaFunc *f, int max_value_id, int gp
 void ssa_free_regalloc_plan(SsaRegAllocPlan *plan);
 void ssa_print_regalloc_program(const SsaProgram *p, int gp_budget, int fp_budget);
 
+/* ---- Platform-independent f64 reduction loop vectorization analysis (ADR-0084 S3) ---- */
+#define SSA_VEC_MAX_OPS 32
+#define SSA_VEC_MAX_INV 16
+
+typedef enum {
+    SSAVEC_OP_CAST_IV = 0, /* convert induction variable i64 lane -> f64 lane */
+    SSAVEC_OP_ADD,         /* a + b */
+    SSAVEC_OP_SUB,         /* a - b */
+    SSAVEC_OP_MUL,         /* a * b */
+    SSAVEC_OP_DIV,         /* a / b */
+    SSAVEC_OP_NEG,         /* -a */
+    SSAVEC_OP_FMA          /* a * b + c (fused multiply-add when target supports FMA) */
+} SsaVecOpKind;
+
+typedef enum {
+    SSAVEC_SRC_NONE = 0,
+    SSAVEC_SRC_INV,   /* broadcast loop-invariant f64 param inv_value_ids[idx] */
+    SSAVEC_SRC_FLOAT, /* broadcast float literal pool entry idx */
+    SSAVEC_SRC_TEMP,  /* vector result of ops[idx] */
+    SSAVEC_SRC_IV     /* vector induction variable (cast to f64) */
+} SsaVecSrcKind;
+
+typedef struct {
+    SsaVecSrcKind kind;
+    int idx;
+} SsaVecSrc;
+
+typedef struct {
+    SsaVecOpKind kind;
+    SsaVecSrc a;
+    SsaVecSrc b;
+    SsaVecSrc c;
+} SsaVecOp;
+
+typedef struct {
+    int valid;
+    int preheader_idx; /* block index jumping into hdr_id before the loop */
+    int hdr_idx;       /* loop header block index */
+    int body_idx;      /* loop body block index */
+    int hdr_id;
+    int body_id;
+    int exit_id;
+    int iv_value_id;  /* header block param value_id for i64 induction var */
+    int red_value_id; /* header block param value_id for f64 additive reduction */
+    SsaValue bound;   /* loop upper bound value (i < bound) */
+    int inv_value_ids[SSA_VEC_MAX_INV];
+    int inv_count;
+    SsaVecOp ops[SSA_VEC_MAX_OPS];
+    int op_count;
+    SsaVecSrc red_term; /* value added to reduction accumulator each iteration */
+    int uses_fma;
+} SsaVecLoop;
+
+int ssa_analyze_f64_vec_loop(const SsaFunc *f, int enable_fma, SsaVecLoop *out);
+
 #endif /* MATUM_SSA_H */

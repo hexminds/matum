@@ -3030,3 +3030,483 @@ void ssa_print_regalloc_program(const SsaProgram *p, int gp_budget, int fp_budge
         printf("\n");
     }
 }
+
+/* ============================================================
+ * Platform-independent f64 reduction loop vectorization analysis
+ * (ADR-0084 S3 / TC-0376) — zero target register names or mnemonics.
+ * ============================================================ */
+
+typedef struct {
+    int id;
+    int is_iv;
+    int is_red;
+    int is_red_next;
+    int is_iv_next;
+    SsaVecSrc src;
+} VecAlias;
+
+static int vec_find_block_idx(const SsaFunc *f, int block_id) {
+    for (int i = 0; i < f->block_count; i++) {
+        if (f->blocks[i].id == block_id)
+            return i;
+    }
+    return -1;
+}
+
+static VecAlias *vec_find_alias(VecAlias *map, int count, int id) {
+    for (int i = count - 1; i >= 0; i--) {
+        if (map[i].id == id)
+            return &map[i];
+    }
+    return NULL;
+}
+
+static int vec_resolve_src(VecAlias *map, int count, const SsaValue *v, SsaVecSrc *out_src,
+                           int *out_is_iv, int *out_is_red) {
+    *out_is_iv = 0;
+    *out_is_red = 0;
+    if (v->kind == IRV_FLOAT) {
+        out_src->kind = SSAVEC_SRC_FLOAT;
+        out_src->idx = v->lit_index;
+        return 1;
+    }
+    VecAlias *a = vec_find_alias(map, count, v->id);
+    if (!a)
+        return 0;
+    if (a->is_iv) {
+        *out_is_iv = 1;
+        out_src->kind = SSAVEC_SRC_IV;
+        out_src->idx = 0;
+        return 1;
+    }
+    if (a->is_red) {
+        *out_is_red = 1;
+        out_src->kind = SSAVEC_SRC_NONE;
+        out_src->idx = 0;
+        return 1;
+    }
+    if (a->src.kind == SSAVEC_SRC_NONE)
+        return 0;
+    *out_src = a->src;
+    return 1;
+}
+
+static void vec_fuse_fma(SsaVecLoop *vl) {
+    if (vl->op_count <= 0)
+        return;
+    int uses[SSA_VEC_MAX_OPS];
+    unsigned char dead[SSA_VEC_MAX_OPS];
+    memset(uses, 0, sizeof(uses));
+    memset(dead, 0, sizeof(dead));
+
+    for (int i = 0; i < vl->op_count; i++) {
+        const SsaVecOp *op = &vl->ops[i];
+        if (op->a.kind == SSAVEC_SRC_TEMP && op->a.idx >= 0 && op->a.idx < vl->op_count)
+            uses[op->a.idx]++;
+        if (op->b.kind == SSAVEC_SRC_TEMP && op->b.idx >= 0 && op->b.idx < vl->op_count)
+            uses[op->b.idx]++;
+        if (op->c.kind == SSAVEC_SRC_TEMP && op->c.idx >= 0 && op->c.idx < vl->op_count)
+            uses[op->c.idx]++;
+    }
+    if (vl->red_term.kind == SSAVEC_SRC_TEMP && vl->red_term.idx >= 0 &&
+        vl->red_term.idx < vl->op_count) {
+        uses[vl->red_term.idx]++;
+    }
+
+    int fused = 0;
+    for (int i = 0; i < vl->op_count; i++) {
+        SsaVecOp *op = &vl->ops[i];
+        if (op->kind != SSAVEC_OP_ADD)
+            continue;
+        if (op->a.kind == SSAVEC_SRC_TEMP && !dead[op->a.idx] && uses[op->a.idx] == 1 &&
+            vl->ops[op->a.idx].kind == SSAVEC_OP_MUL) {
+            int m = op->a.idx;
+            SsaVecSrc addend = op->b;
+            op->kind = SSAVEC_OP_FMA;
+            op->a = vl->ops[m].a;
+            op->b = vl->ops[m].b;
+            op->c = addend;
+            dead[m] = 1;
+            fused = 1;
+        } else if (op->b.kind == SSAVEC_SRC_TEMP && !dead[op->b.idx] && uses[op->b.idx] == 1 &&
+                   vl->ops[op->b.idx].kind == SSAVEC_OP_MUL) {
+            int m = op->b.idx;
+            SsaVecSrc addend = op->a;
+            op->kind = SSAVEC_OP_FMA;
+            op->a = vl->ops[m].a;
+            op->b = vl->ops[m].b;
+            op->c = addend;
+            dead[m] = 1;
+            fused = 1;
+        }
+    }
+    if (!fused)
+        return;
+
+    int remap[SSA_VEC_MAX_OPS];
+    SsaVecOp compact[SSA_VEC_MAX_OPS];
+    int nw = 0;
+    for (int i = 0; i < vl->op_count; i++) {
+        if (dead[i]) {
+            remap[i] = -1;
+            continue;
+        }
+        remap[i] = nw;
+        SsaVecOp c = vl->ops[i];
+        if (c.a.kind == SSAVEC_SRC_TEMP)
+            c.a.idx = remap[c.a.idx];
+        if (c.b.kind == SSAVEC_SRC_TEMP)
+            c.b.idx = remap[c.b.idx];
+        if (c.c.kind == SSAVEC_SRC_TEMP)
+            c.c.idx = remap[c.c.idx];
+        compact[nw++] = c;
+    }
+    for (int i = 0; i < nw; i++)
+        vl->ops[i] = compact[i];
+    vl->op_count = nw;
+    if (vl->red_term.kind == SSAVEC_SRC_TEMP)
+        vl->red_term.idx = remap[vl->red_term.idx];
+    vl->uses_fma = 1;
+}
+
+int ssa_analyze_f64_vec_loop(const SsaFunc *f, int enable_fma, SsaVecLoop *out) {
+    if (!f || !out || f->incomplete || f->block_count < 3)
+        return 0;
+    memset(out, 0, sizeof(*out));
+
+    /* Find a single-block counted loop: preheader -> hdr -> body -> hdr, hdr -> exit. */
+    for (int hi = 1; hi < f->block_count; hi++) {
+        const SsaBlock *hdr = &f->blocks[hi];
+        if (hdr->term.kind != SSA_TERM_BRANCH || hdr->param_count < 2)
+            continue;
+        int bi = vec_find_block_idx(f, hdr->term.then_block);
+        if (bi < 0 || bi == hi)
+            continue;
+        const SsaBlock *body = &f->blocks[bi];
+        if (body->term.kind != SSA_TERM_JUMP || body->term.jump_block != hdr->id)
+            continue;
+        if (hdr->term.then_arg_count != hdr->param_count ||
+            body->term.jump_arg_count != hdr->param_count)
+            continue;
+        if (body->param_count != hdr->param_count)
+            continue;
+
+        /* Find unique preheader block jumping to hdr->id (other than body). */
+        int pre_idx = -1;
+        int bad_pred = 0;
+        for (int pi = 0; pi < f->block_count; pi++) {
+            if (pi == bi)
+                continue;
+            const SsaBlock *pb = &f->blocks[pi];
+            if (pb->term.kind == SSA_TERM_JUMP && pb->term.jump_block == hdr->id) {
+                if (pre_idx >= 0) {
+                    bad_pred = 1;
+                    break;
+                }
+                pre_idx = pi;
+            } else if (pb->term.kind == SSA_TERM_BRANCH &&
+                       (pb->term.then_block == hdr->id || pb->term.else_block == hdr->id)) {
+                bad_pred = 1;
+                break;
+            }
+        }
+        if (bad_pred || pre_idx < 0)
+            continue;
+        const SsaBlock *pre = &f->blocks[pre_idx];
+        if (pre->term.jump_arg_count != hdr->param_count)
+            continue;
+
+        /* Header must have a single `i < bound` comparison driving the branch. */
+        int cond_id = hdr->term.cond.id;
+        const SsaInstr *cmp = NULL;
+        if (hdr->instr_count != 1)
+            continue;
+        cmp = &hdr->instrs[0];
+        if (cmp->op != IR_BINOP || !cmp->has_result || cmp->result.id != cond_id || !cmp->text ||
+            !cmp->has_rhs || (cmp->flags & IRF_FLOAT))
+            continue;
+
+        int iv_param = -1;
+        SsaValue bound;
+        memset(&bound, 0, sizeof(bound));
+        if (strcmp(cmp->text, "<") == 0 && cmp->lhs.type == TYPE_I64 && cmp->rhs.type == TYPE_I64) {
+            for (int p = 0; p < hdr->param_count; p++) {
+                if (hdr->params[p].value_id == cmp->lhs.id) {
+                    iv_param = p;
+                    bound = cmp->rhs;
+                    break;
+                }
+            }
+        } else if (strcmp(cmp->text, ">") == 0 && cmp->lhs.type == TYPE_I64 &&
+                   cmp->rhs.type == TYPE_I64) {
+            for (int p = 0; p < hdr->param_count; p++) {
+                if (hdr->params[p].value_id == cmp->rhs.id) {
+                    iv_param = p;
+                    bound = cmp->lhs;
+                    break;
+                }
+            }
+        }
+        if (iv_param < 0)
+            continue;
+        if (bound.kind != IRV_IMM) {
+            int bound_is_param = 0;
+            for (int p = 0; p < hdr->param_count; p++) {
+                if (hdr->params[p].value_id == bound.id && p != iv_param) {
+                    bound_is_param = 1;
+                    break;
+                }
+            }
+            if (!bound_is_param)
+                continue;
+        }
+
+        /* Header must pass every param straight through to body in the same slot. */
+        int pass_ok = 1;
+        for (int p = 0; p < hdr->param_count; p++) {
+            if (hdr->term.then_args[p].id != hdr->params[p].value_id) {
+                pass_ok = 0;
+                break;
+            }
+        }
+        if (!pass_ok)
+            continue;
+
+        /* Identify the single f64 reduction param and invariant f64 params. */
+        int red_param = -1;
+        int inv_count = 0;
+        int inv_value_ids[SSA_VEC_MAX_INV];
+        VecAlias aliases[256];
+        int alias_count = 0;
+        int bad_param = 0;
+
+        for (int p = 0; p < hdr->param_count; p++) {
+            if (p == iv_param) {
+                aliases[alias_count].id = body->params[p].value_id;
+                aliases[alias_count].is_iv = 1;
+                aliases[alias_count].is_red = 0;
+                aliases[alias_count].is_red_next = 0;
+                aliases[alias_count].is_iv_next = 0;
+                aliases[alias_count].src.kind = SSAVEC_SRC_IV;
+                aliases[alias_count].src.idx = 0;
+                alias_count++;
+                continue;
+            }
+            int is_backedge_same = (body->term.jump_args[p].id == body->params[p].value_id);
+            VarType pt = type_strip_const(hdr->params[p].type);
+            if (is_backedge_same) {
+                if (pt == TYPE_F64 && inv_count < SSA_VEC_MAX_INV) {
+                    int idx = inv_count++;
+                    inv_value_ids[idx] = hdr->params[p].value_id;
+                    aliases[alias_count].id = body->params[p].value_id;
+                    aliases[alias_count].is_iv = 0;
+                    aliases[alias_count].is_red = 0;
+                    aliases[alias_count].is_red_next = 0;
+                    aliases[alias_count].is_iv_next = 0;
+                    aliases[alias_count].src.kind = SSAVEC_SRC_INV;
+                    aliases[alias_count].src.idx = idx;
+                    alias_count++;
+                }
+                continue;
+            }
+            if (pt == TYPE_F64 && red_param < 0) {
+                red_param = p;
+                aliases[alias_count].id = body->params[p].value_id;
+                aliases[alias_count].is_iv = 0;
+                aliases[alias_count].is_red = 1;
+                aliases[alias_count].is_red_next = 0;
+                aliases[alias_count].is_iv_next = 0;
+                aliases[alias_count].src.kind = SSAVEC_SRC_NONE;
+                aliases[alias_count].src.idx = 0;
+                alias_count++;
+            } else {
+                bad_param = 1;
+                break;
+            }
+        }
+        if (bad_param || red_param < 0)
+            continue;
+
+        /* Walk body instructions to build pure f64 vector DAG. */
+        SsaVecLoop cand;
+        memset(&cand, 0, sizeof(cand));
+        cand.valid = 1;
+        cand.preheader_idx = pre_idx;
+        cand.hdr_idx = hi;
+        cand.body_idx = bi;
+        cand.hdr_id = hdr->id;
+        cand.body_id = body->id;
+        cand.exit_id = hdr->term.else_block;
+        cand.iv_value_id = hdr->params[iv_param].value_id;
+        cand.red_value_id = hdr->params[red_param].value_id;
+        cand.bound = bound;
+        cand.inv_count = inv_count;
+        memcpy(cand.inv_value_ids, inv_value_ids, sizeof(inv_value_ids));
+
+        int iv_cast_op = -1;
+        int red_update_id = -1;
+        int iv_update_id = -1;
+        int body_ok = 1;
+
+        for (int k = 0; k < body->instr_count && body_ok; k++) {
+            const SsaInstr *in = &body->instrs[k];
+            if (!in->has_result || alias_count >= 250) {
+                body_ok = 0;
+                break;
+            }
+            VarType rt = type_strip_const(in->type);
+            if (in->op == IR_MOVE || in->op == IR_LOAD) {
+                VecAlias *src = vec_find_alias(aliases, alias_count, in->lhs.id);
+                if (!src) {
+                    body_ok = 0;
+                    break;
+                }
+                VecAlias na = *src;
+                na.id = in->result.id;
+                aliases[alias_count++] = na;
+            } else if (in->op == IR_CAST) {
+                VarType lt = type_strip_const(in->lhs.type);
+                if (rt == lt) {
+                    VecAlias *src = vec_find_alias(aliases, alias_count, in->lhs.id);
+                    if (!src) {
+                        body_ok = 0;
+                        break;
+                    }
+                    VecAlias na = *src;
+                    na.id = in->result.id;
+                    aliases[alias_count++] = na;
+                } else if (lt == TYPE_I64 && rt == TYPE_F64) {
+                    VecAlias *src = vec_find_alias(aliases, alias_count, in->lhs.id);
+                    if (!src || !src->is_iv) {
+                        body_ok = 0;
+                        break;
+                    }
+                    if (iv_cast_op < 0) {
+                        if (cand.op_count >= SSA_VEC_MAX_OPS) {
+                            body_ok = 0;
+                            break;
+                        }
+                        iv_cast_op = cand.op_count++;
+                        cand.ops[iv_cast_op].kind = SSAVEC_OP_CAST_IV;
+                        cand.ops[iv_cast_op].a.kind = SSAVEC_SRC_IV;
+                        cand.ops[iv_cast_op].a.idx = 0;
+                    }
+                    VecAlias na;
+                    memset(&na, 0, sizeof(na));
+                    na.id = in->result.id;
+                    na.src.kind = SSAVEC_SRC_TEMP;
+                    na.src.idx = iv_cast_op;
+                    aliases[alias_count++] = na;
+                } else {
+                    body_ok = 0;
+                }
+            } else if (in->op == IR_UNOP && rt == TYPE_F64 && in->text &&
+                       strcmp(in->text, "-") == 0) {
+                SsaVecSrc a;
+                int a_iv = 0, a_red = 0;
+                if (!vec_resolve_src(aliases, alias_count, &in->lhs, &a, &a_iv, &a_red) || a_iv ||
+                    a_red || cand.op_count >= SSA_VEC_MAX_OPS) {
+                    body_ok = 0;
+                    break;
+                }
+                int opi = cand.op_count++;
+                cand.ops[opi].kind = SSAVEC_OP_NEG;
+                cand.ops[opi].a = a;
+                VecAlias na;
+                memset(&na, 0, sizeof(na));
+                na.id = in->result.id;
+                na.src.kind = SSAVEC_SRC_TEMP;
+                na.src.idx = opi;
+                aliases[alias_count++] = na;
+            } else if (in->op == IR_BINOP && in->has_rhs && in->text && rt == TYPE_I64 &&
+                       strcmp(in->text, "+") == 0) {
+                VecAlias *la = vec_find_alias(aliases, alias_count, in->lhs.id);
+                VecAlias *ra = vec_find_alias(aliases, alias_count, in->rhs.id);
+                int ok_step = 0;
+                if (la && la->is_iv && in->rhs.kind == IRV_IMM && in->rhs.imm == 1)
+                    ok_step = 1;
+                else if (ra && ra->is_iv && in->lhs.kind == IRV_IMM && in->lhs.imm == 1)
+                    ok_step = 1;
+                if (!ok_step || iv_update_id >= 0) {
+                    body_ok = 0;
+                    break;
+                }
+                iv_update_id = in->result.id;
+                VecAlias na;
+                memset(&na, 0, sizeof(na));
+                na.id = in->result.id;
+                na.is_iv_next = 1;
+                aliases[alias_count++] = na;
+            } else if (in->op == IR_BINOP && in->has_rhs && in->text && rt == TYPE_F64) {
+                SsaVecSrc a, b;
+                int a_iv = 0, a_red = 0, b_iv = 0, b_red = 0;
+                if (!vec_resolve_src(aliases, alias_count, &in->lhs, &a, &a_iv, &a_red) ||
+                    !vec_resolve_src(aliases, alias_count, &in->rhs, &b, &b_iv, &b_red) || a_iv ||
+                    b_iv) {
+                    body_ok = 0;
+                    break;
+                }
+                if (a_red || b_red) {
+                    if ((a_red && b_red) || strcmp(in->text, "+") != 0 || red_update_id >= 0) {
+                        body_ok = 0;
+                        break;
+                    }
+                    cand.red_term = a_red ? b : a;
+                    red_update_id = in->result.id;
+                    VecAlias na;
+                    memset(&na, 0, sizeof(na));
+                    na.id = in->result.id;
+                    na.is_red_next = 1;
+                    aliases[alias_count++] = na;
+                    continue;
+                }
+                SsaVecOpKind kind;
+                if (strcmp(in->text, "+") == 0)
+                    kind = SSAVEC_OP_ADD;
+                else if (strcmp(in->text, "-") == 0)
+                    kind = SSAVEC_OP_SUB;
+                else if (strcmp(in->text, "*") == 0)
+                    kind = SSAVEC_OP_MUL;
+                else if (strcmp(in->text, "/") == 0)
+                    kind = SSAVEC_OP_DIV;
+                else {
+                    body_ok = 0;
+                    break;
+                }
+                if (cand.op_count >= SSA_VEC_MAX_OPS) {
+                    body_ok = 0;
+                    break;
+                }
+                int opi = cand.op_count++;
+                cand.ops[opi].kind = kind;
+                cand.ops[opi].a = a;
+                cand.ops[opi].b = b;
+                VecAlias na;
+                memset(&na, 0, sizeof(na));
+                na.id = in->result.id;
+                na.src.kind = SSAVEC_SRC_TEMP;
+                na.src.idx = opi;
+                aliases[alias_count++] = na;
+            } else {
+                body_ok = 0;
+            }
+        }
+
+        if (!body_ok || iv_update_id < 0 || red_update_id < 0 ||
+            cand.red_term.kind == SSAVEC_SRC_NONE)
+            continue;
+
+        VecAlias *iv_back = vec_find_alias(aliases, alias_count, body->term.jump_args[iv_param].id);
+        VecAlias *red_back =
+            vec_find_alias(aliases, alias_count, body->term.jump_args[red_param].id);
+        if (!iv_back || !iv_back->is_iv_next || !red_back || !red_back->is_red_next)
+            continue;
+
+        if (enable_fma)
+            vec_fuse_fma(&cand);
+
+        *out = cand;
+        return 1;
+    }
+    return 0;
+}
