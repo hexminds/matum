@@ -3661,6 +3661,12 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     buf_init(&cb);
 
     g_be->emit_file_header(&cb);
+    /* CM-10 S3 / TC-0363: attribute the hosted _start runtime prologue to line 1 of
+     * the source file, so tatum's single DWARF file_names entry (ADR-0099 D2/D3)
+     * resolves to the .mtm source rather than the temporary assembler path. */
+    int lead_debug_line = 0;
+    if (g_debug_info && !g_freestanding && !g_is_library_unit && g_emit_path)
+        x64_emit_debug_line(&cb, g_emit_path, 1, &lead_debug_line);
 
     unsigned char *reachable = compute_reachable_funcs(program);
 
@@ -3784,6 +3790,7 @@ char *x64_emit_program(const IrProgram *program, CodegenTarget target) {
     cx.cap = 64;
     cx.slots = (Slot *)malloc(sizeof(Slot) * cx.cap);
     cx.cb = &cb;
+    cx.last_debug_line = lead_debug_line;
 
     const char *cur_code_sec = NULL;
     int ssa_label_counter = 900000;
