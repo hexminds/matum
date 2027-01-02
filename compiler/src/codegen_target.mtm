@@ -230,7 +230,8 @@ public unsafe function emit_lea_sym_suffix(ab: pointer(asm_buf::AsmBuf), is_posi
     }
 }
 
-public unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
+public unsafe function is_posix_shim_sym(buf: pointer(byte), off: i32, len: i32, linux_x64: i32, darwin_x64: i32): i32 {
+    if (linux_x64 == 0 && darwin_x64 == 0) { return 0; }
     if (tokens::buf_eq_lit(buf, off, len, "ExitProcess") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "GetStdHandle") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "WriteFile") != 0) { return 1; }
@@ -262,6 +263,7 @@ public unsafe function is_linux_shim_sym(buf: pointer(byte), off: i32, len: i32)
     if (tokens::buf_eq_lit(buf, off, len, "CreatePipe") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "SetHandleInformation") != 0) { return 1; }
     if (tokens::buf_eq_lit(buf, off, len, "TerminateProcess") != 0) { return 1; }
+    if (darwin_x64 != 0 && tokens::buf_eq_lit(buf, off, len, "GetTickCount") != 0) { return 1; }
     return 0;
 }
 
@@ -1599,64 +1601,22 @@ public unsafe function emit_linux_win64_shims(ab: pointer(asm_buf::AsmBuf)): voi
     asm_buf::buf_str(ab, "__mtm_dfind_buf: resb 16384\n");
 }
 
-unsafe function line_starts_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
-    let n: i32 = str_len(lit);
-    if (len < n) { return 0; }
-    return tokens::buf_eq_lit(buf, off, n, lit);
-}
-
-unsafe function line_ends_with(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
-    let n: i32 = str_len(lit);
-    if (len < n) { return 0; }
-    return tokens::buf_eq_lit(buf, off + len - n, n, lit);
-}
-
-unsafe function find_sub_in_line(buf: pointer(byte), off: i32, len: i32, lit: String): i32 {
-    let n: i32 = str_len(lit);
-    if (n <= 0 || len < n) { return -1; }
-    let i: i32 = 0;
-    while (i <= len - n) {
-        if (tokens::buf_eq_lit(buf, off + i, n, lit) != 0) { return i; }
-        i = i + 1;
-    }
-    return -1;
-}
-
-/* Retained solely for convert_masm_to_darwin() until CM-12 S2b migrates Darwin. */
-unsafe function emit_line_strip_ptr(ab: pointer(asm_buf::AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
-    let i: i32 = 0;
-    while (i < len) {
-        if (i + 5 <= len && tokens::buf_eq_lit(buf, off + i, 5, " ptr ") != 0) {
-            asm_buf::buf_ch(ab, 32);
-            i = i + 5;
-        } else {
-            asm_buf::buf_ch(ab, cast(i32, dereference(buf + (off + i))));
-            i = i + 1;
-        }
-    }
-    asm_buf::buf_ch(ab, 10);
-}
-
 /* ===== ADR-0054 / TC-0194（MAC-10）：Darwin（macOS x86_64）宿主目标 =====
- * 复用 Win64 代码生成，输出 Tatum 语法（--syntax=tatum -f macho64），并附加
- * Darwin 版 Win32 surface 垫片（参数寄存器仍按 Win64 rcx/rdx/r8/r9，内部走
- * Darwin syscall：rax = 0x2000000 + 号，失败 CF=1 且 rax=errno）。
- * 局部标签统一 __mtm_d* 前缀（Tatum 语法不使用点号局部标签）。 */
+ * 输出原生 Tatum 语法（--syntax=tatum -f macho64），并附加 Darwin 版 Win32
+ * surface 垫片（SysV AMD64 参数约定，内部走 Darwin syscall：rax = 0x2000000 + 号，
+ * 失败 CF=1 且 rax=errno）。局部标签统一 __mtm_d* 前缀。 */
 
-public unsafe function is_darwin_shim_sym(buf: pointer(byte), off: i32, len: i32): i32 {
-    if (is_linux_shim_sym(buf, off, len) != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "GetTickCount") != 0) { return 1; }
-    if (tokens::buf_eq_lit(buf, off, len, "SetEnvironmentVariableA") != 0) { return 1; }
-    return 0;
+public unsafe function emit_darwin_header(ab: pointer(asm_buf::AsmBuf)): void {
+    /* TC-0200 / BUG-083：Darwin 垫片引用的 libSystem 符号（目录枚举走 syscall，
+     * 避免 Tatum 不接受 $INODE64 后缀；进程管道与 chdir 走 posix_spawn_file_actions）。 */
+    asm_buf::buf_str(ab, "extern _posix_spawn\n");
+    asm_buf::buf_str(ab, "extern _posix_spawn_file_actions_init\n");
+    asm_buf::buf_str(ab, "extern _posix_spawn_file_actions_destroy\n");
+    asm_buf::buf_str(ab, "extern _posix_spawn_file_actions_adddup2\n");
+    asm_buf::buf_str(ab, "extern _posix_spawn_file_actions_addchdir_np\n");
 }
 
-public unsafe function is_posix_shim_sym(buf: pointer(byte), off: i32, len: i32, linux_x64: i32, darwin_x64: i32): i32 {
-    if (darwin_x64 != 0) { return is_darwin_shim_sym(buf, off, len); }
-    if (linux_x64 != 0) { return is_linux_shim_sym(buf, off, len); }
-    return 0;
-}
-
-unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
+public unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "\nsection .text\n");
     asm_buf::buf_str(ab, "global _start\n");
     asm_buf::buf_str(ab, "global ExitProcess\n");
@@ -3110,137 +3070,6 @@ unsafe function emit_darwin_win64_shims(ab: pointer(asm_buf::AsmBuf)): void {
     asm_buf::buf_str(ab, "__mtm_dfind_len: times 16 dd 0\n");
     asm_buf::buf_str(ab, "__mtm_dfind_base: times 16 dq 0\n");
     asm_buf::buf_str(ab, "__mtm_dfind_buf: times 65536 db 0\n");
-}
-
-public unsafe function convert_masm_to_darwin(src_ab: pointer(asm_buf::AsmBuf), out_ab: pointer(asm_buf::AsmBuf), is_lib: i32): void {
-    if (is_lib == 0) {
-        /* TC-0200 / BUG-083：Darwin 垫片引用的 libSystem 符号（目录枚举走 syscall，
-         * 避免 Tatum 不接受 $INODE64 后缀；进程管道与 chdir 走 posix_spawn_file_actions）。 */
-        asm_buf::buf_str(out_ab, "extern _posix_spawn\n");
-        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_init\n");
-        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_destroy\n");
-        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_adddup2\n");
-        asm_buf::buf_str(out_ab, "extern _posix_spawn_file_actions_addchdir_np\n");
-    }
-    let buf: pointer(byte) = src_ab.data;
-    let total: i32 = src_ab.len;
-    let pos: i32 = 0;
-    let in_nobits: i32 = 0;
-    while (pos < total) {
-        let start: i32 = pos;
-        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
-            pos = pos + 1;
-        }
-        let llen: i32 = pos - start;
-        if (pos < total) { pos = pos + 1; }
-        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
-            llen = llen - 1;
-        }
-        if (llen == 0) {
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "END") != 0) {
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .data") != 0) {
-            asm_buf::buf_str(out_ab, "section .data\n");
-            in_nobits = 0;
-            continue;
-        }
-        if (tokens::buf_eq_lit(buf, start, llen, "    .code") != 0) {
-            asm_buf::buf_str(out_ab, "section .text\n");
-            in_nobits = 0;
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "section ") != 0) {
-            in_nobits = 0;
-            if (find_sub_in_line(buf, start, llen, "nobits") > 0) { in_nobits = 1; }
-        }
-        if (line_starts_with(buf, start, llen, "EXTERN ") != 0) {
-            let colon: i32 = find_sub_in_line(buf, start, llen, ":");
-            let sym_len: i32 = llen - 7;
-            if (colon > 7) { sym_len = colon - 7; }
-            if (is_lib == 0 && is_darwin_shim_sym(buf, start + 7, sym_len) != 0) {
-                continue;
-            }
-            asm_buf::buf_str(out_ab, "extern ");
-            asm_buf::buf_span(out_ab, buf, start + 7, sym_len);
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "PUBLIC ") != 0) {
-            asm_buf::buf_str(out_ab, "global ");
-            asm_buf::buf_span(out_ab, buf, start + 7, llen - 7);
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " PROC") != 0) {
-            asm_buf::buf_span(out_ab, buf, start, llen - 5);
-            asm_buf::buf_str(out_ab, ":\n");
-            continue;
-        }
-        if (line_ends_with(buf, start, llen, " ENDP") != 0) {
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
-            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
-            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
-                asm_buf::buf_span(out_ab, buf, start, comma + 2);
-                asm_buf::buf_str(out_ab, "[rel ");
-                asm_buf::buf_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
-                asm_buf::buf_str(out_ab, "]\n");
-                continue;
-            }
-        }
-        let db_pos: i32 = find_sub_in_line(buf, start, llen, " DB ");
-        if (db_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            let dup_pos: i32 = find_sub_in_line(buf, start, llen, " DUP(0)");
-            if (dup_pos < 0) {
-                dup_pos = find_sub_in_line(buf, start, llen, " DUP(?)");
-            }
-            asm_buf::buf_span(out_ab, buf, start, db_pos);
-            asm_buf::buf_ch(out_ab, 58);
-            asm_buf::buf_ch(out_ab, 10);
-            if (dup_pos > db_pos) {
-                if (in_nobits != 0) {
-                    asm_buf::buf_str(out_ab, "    resb ");
-                } else {
-                    asm_buf::buf_str(out_ab, "    times ");
-                }
-                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, dup_pos - (db_pos + 4));
-                if (in_nobits != 0) {
-                    asm_buf::buf_ch(out_ab, 10);
-                } else {
-                    asm_buf::buf_str(out_ab, " db 0\n");
-                }
-            } else {
-                asm_buf::buf_str(out_ab, "    db ");
-                asm_buf::buf_span(out_ab, buf, start + db_pos + 4, llen - (db_pos + 4));
-                asm_buf::buf_ch(out_ab, 10);
-            }
-            continue;
-        }
-        let dq_pos: i32 = find_sub_in_line(buf, start, llen, " DQ ");
-        if (dq_pos > 0 && cast(i32, dereference(buf + start)) != 32) {
-            asm_buf::buf_span(out_ab, buf, start, dq_pos);
-            asm_buf::buf_str(out_ab, ":\n    dq ");
-            asm_buf::buf_span(out_ab, buf, start + dq_pos + 4, llen - (dq_pos + 4));
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (dq_pos == 0) {
-            asm_buf::buf_str(out_ab, "    dq ");
-            asm_buf::buf_span(out_ab, buf, start + 4, llen - 4);
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        emit_line_strip_ptr(out_ab, buf, start, llen);
-    }
-    if (is_lib == 0) {
-        emit_darwin_win64_shims(out_ab);
-    }
 }
 
 /* ADR-0053 决策 5 / TC-0179：同名同签名的顶层函数声明/定义有效 ABI 冲突检查。 */

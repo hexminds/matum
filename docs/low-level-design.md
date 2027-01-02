@@ -1,7 +1,7 @@
 ---
 title: Matum Low-Level Design (Contract Index)
 doc_id: LLD
-version: 0.86
+version: 0.87
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -115,7 +115,7 @@ Slices 1–6 built the `SsaProgram` data structure, `--ssa` observer, and dual e
 
 The Linux classifier merges fields per eightbyte into INTEGER or SSE (INTEGER wins on mix); up to 2 aligned eightbytes pass in registers. C11 `irgen` still rejects `extern` struct return-by-value (`struct by value is not supported for extern functions`).
 
-**Explicit `extern "<abi>"` (ADR-0053 S2/S3, `TC-0178` / `TC-0179`)**: Legal case-sensitive labels are `"C"`, `"win64"`, `"sysv64"`, `"efiapi"` (others error `unknown ABI '<val>'`). Labeled definitions are always public (`PUBLIC`/`global`); `private`/`package` errors `extern ABI function cannot be private or package`. Link-name priority: `#[export_name]` → labeled source name → default mangle. Cross-ABI calls save/restore `RDI`/`RSI`/`XMM6`–`XMM15` on Win64 callers calling SysV, and allocate 32-byte shadow space on SysV callers calling Win64. Non-default ABI functions cannot be taken as function pointers (`cannot use function '<name>' with non-default ABI '<label>' as a function pointer`). **TC-0365 / CM-12 S2 & TC-0371 / CM-12 S2b (ADR-0072 Part 2)**: on `--target=linux-x64`, `--target=darwin-x64`, and the Linux/macOS host default targets, `driver.mtm` calls `codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64())`, so `DEFAULT`/`"C"` lower to SysV AMD64 (decision 11 deviation closed on both POSIX hosted targets); Windows hosted, `x64-freestanding`, and `uefi` keep the Win64 model. `8086-rom` rejects at compile time.
+**Explicit `extern "<abi>"` (ADR-0053 S2/S3, `TC-0178` / `TC-0179`)**: Legal case-sensitive labels are `"C"`, `"win64"`, `"sysv64"`, `"efiapi"` (others error `unknown ABI '<val>'`). Labeled definitions are always public (`PUBLIC`/`global`); `private`/`package` errors `extern ABI function cannot be private or package`. Link-name priority: `#[export_name]` → labeled source name → default mangle. Cross-ABI calls save/restore `RDI`/`RSI`/`XMM6`–`XMM15` on Win64 callers calling SysV, and allocate 32-byte shadow space on SysV callers calling Win64. Non-default ABI functions cannot be taken as function pointers (`cannot use function '<name>' with non-default ABI '<label>' as a function pointer`). **TC-0365 / CM-12 S2, TC-0371 / CM-12 S2b & TC-0372 / CM-12 S3c (ADR-0072 Part 2)**: on `--target=linux-x64`, `--target=darwin-x64`, and the Linux/macOS host default targets, `driver.mtm` calls `codegen_x64::set_default_abi(ast::CALL_ABI_SYSV64())`, so `DEFAULT`/`"C"` lower to SysV AMD64 (decision 11 deviation closed on both POSIX hosted targets); both POSIX hosts emit native Tatum/NASM syntax directly without `convert_masm_to_linux()` or `convert_masm_to_darwin()` post-processing (`is_posix_shim_sym()` is the single shared shim predicate). Windows hosted, `x64-freestanding`, and `uefi` keep the Win64 model. `8086-rom` rejects at compile time.
 
 ## 4. Types and Layout Contract
 

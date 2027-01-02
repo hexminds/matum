@@ -131,7 +131,7 @@ unsafe function asm_is_size_kw(buf: pointer(byte), off: i32, len: i32): i32 {
 }
 
 public unsafe function iasm_emit(ab: pointer(asm_buf::AsmBuf), src: pointer(byte),
-                                 start: i32, text_len: i32, line: i32): void {
+                                 start: i32, text_len: i32, line: i32, is_posix: i32): void {
     let end: i32 = start + text_len;
     let ln: i32 = line;
     let pos: i32 = start;
@@ -325,16 +325,30 @@ public unsafe function iasm_emit(ab: pointer(asm_buf::AsmBuf), src: pointer(byte
                         if (asm_is_size_kw(src, ws, wl) != 0) {
                             saw_size = 1;
                             asm_buf::buf_span(address(op_buf), src, ws, wl);
-                            asm_buf::buf_str(address(op_buf), " ptr");
+                            if (is_posix == 0) {
+                                asm_buf::buf_str(address(op_buf), " ptr");
+                            }
                         } else {
                             if (inside_mem != 0) {
                                 if (asm_is_reg(src, ws, wl) != 0) { mem_has_reg = 1; }
                                 else { mem_has_sym = 1; }
                             }
+                            let wrap_rel: i32 = 0;
+                            if (is_posix != 0 && op_count == 2 && saw_mem == 0 &&
+                                asm_eq_ci(src, mstart, mlen, "lea") != 0 &&
+                                asm_is_reg(src, ws, wl) == 0) {
+                                wrap_rel = 1;
+                            }
+                            if (wrap_rel != 0) {
+                                asm_buf::buf_str(address(op_buf), "[rel ");
+                            }
                             if (wl > 8 && tokens::buf_eq_lit(src, ws, 8, "matum_g_") != 0) {
                                 asm_buf::buf_span(address(op_buf), src, ws + 8, wl - 8);
                             } else {
                                 asm_buf::buf_span(address(op_buf), src, ws, wl);
+                            }
+                            if (wrap_rel != 0) {
+                                asm_buf::buf_ch(address(op_buf), 93);
                             }
                         }
                         continue;

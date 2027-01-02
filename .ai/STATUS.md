@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 370 (Done 341, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 310 (latest: [SESSION-20270102-10](sessions/SESSION-20270102-10.md))
+- **Task cards**: 371 (Done 342, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 311 (latest: [SESSION-20270102-11](sessions/SESSION-20270102-11.md))
 - **ADRs**: 82
 - **Open bugs**: 0 (none)
 
@@ -18,18 +18,18 @@ None.
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0372](../tracking/task-cards/TC-0372-cm12-s3c-remove-convert-masm-to-darwin.md) | Done | L3 | 2027-01-02 | CM-12 S3c — Remove convert_masm_to_darwin, emit_line_strip_ptr, and is_linux_shim_sym |
 | [TC-0371](../tracking/task-cards/TC-0371-cm12-s2b-darwin-sysv-default-abi.md) | Done | L3 | 2027-01-02 | CM-12 S2b — matumc native SysV default ABI on darwin-x64 and port emit_darwin_win64_shims |
 | [TC-0370](../tracking/task-cards/TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md) | Done | L3 | 2027-01-02 | CM-12 S3b — Replace remaining 437 `<size> ptr` literals and delete `normalize_linux_operands` |
 | [TC-0369](../tracking/task-cards/TC-0369-cm12-s3-remove-convert-masm-to-linux.md) | Done | L3 | 2027-01-02 | CM-12 S3 — Phase out convert_masm_to_linux shim (remove directive rewriting & isolate remaining ptr-strip) |
 | [TC-0368](../tracking/task-cards/TC-0368-bug178-c11-struct-to-pointer-arg-decay.md) | Done | L2 | 2027-01-02T09:58:34+08:00 | Fix BUG-178: C11 implicit struct-to-pointer argument address decay |
-| [TC-0367](../tracking/task-cards/TC-0367-cm03-s3-linux-uefi-coff-object-format.md) | Done | L3 | 2027-01-02 | CM-03 S3: align Linux-host L2 UEFI freestanding object format to COFF64 (`-f win64`) |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-11](sessions/SESSION-20270102-11.md) | CM-12 S3c (TC-0372) — remove convert_masm_to_darwin, emit_line_strip_ptr, and is_linux_shim_sym |
 | 2027-01-02 | [SESSION-20270102-10](sessions/SESSION-20270102-10.md) | CM-12 S2b (TC-0371) — matumc native SysV default ABI on darwin-x64 verified on silverfox and Windows |
 | 2027-01-02 | [SESSION-20270102-09](sessions/SESSION-20270102-09.md) | CM-10 Windows PE -g forwarding enabled after tatum TC-538 (dd0763fc) |
 | 2027-01-02 | [SESSION-20270102-08](sessions/SESSION-20270102-08.md) | Tatum ADR 0315/IO003 receipt consumption and CM-12 S3b (TC-0370) |
 | 2027-01-02 | [SESSION-20270102-07](sessions/SESSION-20270102-07.md) | Project status audit, inbox/card cleanup (7e28fa5), tatum LK009/IO003 handoff, CI check, and CM-12… |
-| 2027-01-02 | [SESSION-20270102-06](sessions/SESSION-20270102-06.md) | BUG-178 root cause and fix — C11 implicit struct-to-pointer argument decay (TC-0368) |

@@ -4694,9 +4694,11 @@ unsafe function dyn_emit_as_dynamic_to_addr(cg: pointer(codegen_ctx::CodegenCtx)
     emit_expr(cg, a1_idx);
     ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, dst_addr_slot));
-    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rax\n    lea rax, ");
+    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rax\n");
+    codegen_target::emit_lea_sym_prefix(ab, "rax", is_posix_target());
     ab_span(ab, vname.data, 0, vname.len);
-    ab_str(ab, "\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11 + 8], rax\n");
+    codegen_target::emit_lea_sym_suffix(ab, is_posix_target());
+    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11 + 8], rax\n");
     asm_buf::asm_buf_free(address(vname));
     return 1;
 }
@@ -10542,7 +10544,7 @@ unsafe function emit_block(cg: pointer(codegen_ctx::CodegenCtx), blk_idx: i32): 
 }
 
 unsafe function emit_inline_asm(cg: pointer(codegen_ctx::CodegenCtx), np: pointer(ast::AstNode)): void {
-    codegen_inline_asm::iasm_emit(cg.ab, cg.src, np.text_off, np.text_len, np.line);
+    codegen_inline_asm::iasm_emit(cg.ab, cg.src, np.text_off, np.text_len, np.line, is_posix_target());
 }
 
 unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void {
@@ -12659,6 +12661,8 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
 
     if (g_linux_x64 != 0) {
         codegen_target::emit_linux_header(out_ab, g_linux_nasm_compat);
+    } elseif (g_darwin_x64 != 0 && is_lib == 0) {
+        codegen_target::emit_darwin_header(out_ab);
     }
     if (is_lib == 0) {
         if (is_posix_out == 0) {
@@ -12918,13 +12922,9 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     }
     codegen_target::emit_end(out_ab, is_posix_out);
     if (g_darwin_x64 != 0) {
-        let darwin_ab: asm_buf::AsmBuf;
-        asm_buf::asm_buf_init(address(darwin_ab));
-        codegen_target::convert_masm_to_darwin(out_ab, address(darwin_ab), is_lib);
-        free(out_ab.data);
-        out_ab.data = darwin_ab.data;
-        out_ab.len = darwin_ab.len;
-        out_ab.cap = darwin_ab.cap;
+        if (is_lib == 0) {
+            codegen_target::emit_darwin_win64_shims(out_ab);
+        }
     } elseif (g_linux_x64 != 0) {
         if (is_lib == 0) {
             codegen_target::emit_linux_win64_shims(out_ab);
