@@ -2490,10 +2490,11 @@
 
 ### BUG-184 L2 `matumc` Win64 caller passes `f64` argument in GP register (`r8`) instead of `xmm2`
 
-- **Status**: Open
+- **Status**: Fixed (2027-01-02)
 - **Discovered**: 2027-01-02 during `CM-16` S3 (`TC-0376`) while running `tests/avx2_vec/edge_scalar_run` on self-hosted `bootstrap/matumc.exe`.
 - **Symptom**: Calling `poly_sum(start: i64, n: i64, init: f64)` with `poly_sum(0, 0, 10.0)` compiled by `bootstrap/matumc.exe -O1` returns `0` instead of `10`, and `poly_sum(0, 100, 5.0)` returns `10000` instead of `10005`.
 - **Evidence**: The callee prologue correctly reads `movsd xmm7, xmm2`, but the caller (`main PROC`) emits `lea rax, matum_flt_0; movsd xmm0, qword ptr [rax]; sub rsp, 8; push rax; mov r8, qword ptr [rsp + 0]` — pushing the literal's address instead of the float value and passing it in `r8` instead of `xmm2`.
 - **Location**: `compiler/src/codegen_x64.mtm` (Win64 call-argument emission path; `git grep "movsd xmm2," compiler/src/` has 0 matches).
 - **Impact**: Medium — any L2-compiled Win64 call passing `f64`/`f32` in mixed GP+XMM register slots 1–3 passes garbage/address in GP regs instead of `xmm1`–`xmm3`.
-- **Suggested fix**: Mirror the C11 Win64 positional XMM argument staging (store float arg values on stack via `movsd`/`movss`, load into `xmm0`–`xmm3` matching parameter position).
+- **Fix**: Tracked per-slot float tag `win_fty[16]` in the Win64 caller path in `compiler/src/codegen_x64.mtm`; for `TY_F32()`/`TY_F64()` scalar arguments, evaluated via `emit_expr_as_type(cg, cur, w_fty)` and stored `xmm0` into the 16-byte arg slot via `movss`/`movsd`, then loaded register slots 0–3 into `xmm0`–`xmm3` (matching parameter position) in both the `ac <= 4` and stack-arg (`ac > 4`) branches. Re-enabled `avx2_vec/init_scalar_run` for `bootstrap/matumc.exe` in `tests/avx2_vec/test.py`.
+- **Verification**: `python tools/verify.py --bootstrap` passed (`249.09s`, `matumc-stage2.exe == matumc-stage3.exe` SHA256 `1FBB05C3E576C4C769E0ED79DA9D6FED559F1094B11124964CA8DBBC884D80E5`, stage0 `1273/1273`, self-hosted `993/993`, `avx2_vec` `12/12` on stage0 and `3/3` on self-hosted including `init_scalar_run`). Also verified mixed GP + `f32` + `f64` across register slots 0–3 and stack slots 4–5 under `-O0` and `-O1`.

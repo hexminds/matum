@@ -152,12 +152,13 @@ def main() -> int:
 
     pi_src = write_src("pi", PI_SRC)
     edge_src = write_src("edge", EDGE_SRC)
+    init_src = write_src("init", INIT_SRC)
 
     run_prog("pi_scalar_run", pi_src, PI_EXPECTED, ["-O1"])
     run_prog("edge_scalar_run", edge_src, EDGE_EXPECTED, ["-O1"])
+    run_prog("init_scalar_run", init_src, INIT_EXPECTED, ["-O1"])
 
     if not is_l2:
-        init_src = write_src("init", INIT_SRC)
         check_asm("pi_default_no_avx", pi_src, [], ["vaddpd", "vmulpd", "vdivpd", "vfmadd213pd"], ["-O1"])
         check_asm("pi_avx2_asm", pi_src, ["vaddpd", "vmulpd", "vdivpd", "vextractf128", "vzeroupper"],
                   ["vfmadd213pd"], ["-O1", "--target-feature=+avx2"])
@@ -168,8 +169,6 @@ def main() -> int:
         run_prog("pi_fma_run", pi_src, PI_EXPECTED, ["-O1", "--target-feature=+avx2,+fma"])
         run_prog("edge_avx2_run", edge_src, EDGE_EXPECTED, ["-O1", "--target-feature=+avx2"])
         run_prog("edge_fma_run", edge_src, EDGE_EXPECTED, ["-O1", "--target-feature=+avx2,+fma"])
-        # Non-zero f64 init passed in Win64 xmm2 slot; L2 tracked separately in BUG-184.
-        run_prog("init_scalar_run", init_src, INIT_EXPECTED, ["-O1"])
         run_prog("init_fma_run", init_src, INIT_EXPECTED, ["-O1", "--target-feature=+avx2,+fma"])
 
     try:
