@@ -2426,16 +2426,18 @@
 
 ### BUG-178 C11 编译出的 `matumc-stage1` 在编译任意含 `str` 形参的函数时段错误
 
-- **状态**：Open（2027-01-02T04:56:00+08:00 登记；`TC-0366` 期间发现，非本轮引入；按 `AGENTS.md` §11 只记账，不在本卡修复）
+- **状态**：Fixed（`TC-0368`；2027-01-02T10:05:26+08:00 双平台 VERIFY OK 后关闭）
 - **发现时间**：2027-01-02T04:45:00+08:00
-- **位置**：C11 前端（`src/`）生成的 L2 `stage1` 运行期（`bootstrap/matumc-stage1.exe`，由 C11 stage0 编译 `compiler/src/*.mtm` 得到）；复现于 `str` 胖指针形参的代码生成路径，具体误编译的 `compiler/src/` 位置待定位
+- **位置**：`src/ir/irgen.c:3402`（`build_call_args`）与 `src/ir/irgen.c:2648`（`resolve_overload`）；误编译的 L2 源码为 `compiler/src/codegen_x64.mtm:11492-11495` 的 `ab_str(fn_ab, ...)` / `ab_int(fn_ab, ...)`（`fn_ab: asm_buf::AsmBuf` 隐式传给 `pointer(AsmBuf)` 形参），使 C11 stage0 编出的 `bootstrap/matumc-stage1.exe` 在双槽形参序言首次 `ab_str` 处崩溃；外显为任何含 `str`/`i128` 形参的编译崩溃
+- **根因**：L2 前端对「结构体左值传给 `pointer(T)` / `ref(T)` 形参」采用隐式取址（`emit_lvalue_addr`），而 C11 `build_call_args` 无该分支，落到 `lower_ident` 的 `IR_LOAD` 并把结构体首字段当指针，发射 `mov eax, dword ptr [rbp-40]` 而非 `lea rax, [rbp-40]`。经隔离插桩副本 `build/probe/bug178/ctree` 的 C11 生成汇编比对确认；同条件 `i128` 形参亦触发，说明是通用的指针形参取址缺口而非 `str` 专属。
 - **现象**：`bootstrap/matumc-stage1.exe` 编译任何含 `str` 形参的函数即崩溃（无输出产物）：
   - 最小复现 `sp_min.mtm`：`function take(x: str): i32 { return 0; } function main(): i32 { return 0; }` → `bootstrap/matumc-stage1.exe sp_min.mtm -S -o sp_min.s`，退出码 `139`（Segmentation fault）；不带 `-S` 同样 `139`。
   - 对照：`function take(x: String)` 与 `function take(x: i32)` 同一输入 `-S` 均 `rc=0`；C11 stage0 自身编译 `sp_min.mtm` `-S` `rc=0`；`bootstrap/matumc-stage2.exe` / `bootstrap/matumc.exe`（由 stage1 生成）编译同一输入 `-S` `rc=0` 且可运行（`strparam_bug.mtm` 编译产物返回 `3`）。
   - HEAD 已存在：用 `HEAD` 快照 `build/probe/oldtree/build/release/matumc-stage0.exe`（HEAD 版 C11，`--version` 输出 `matumc 0.1.0`）编译 `oldtree/compiler/matum.toml` 得 `old_s1_from_oldc11.exe`，对同一 `sp_min.mtm` 同样 `rc=139`；`TC-0366` 改动的 C11 编译出的 stage1 行为一致。
 - **判定**：代码缺陷（C11→L2 代码生成缺陷，`stage1` 由 C11 编译产生时触发；与 `BUG-158` 同属一类）。非 `TC-0366` 回归：HEAD 快照复现、stage2/stage3 自举固定点不受影响（编译器自身源码不触发该路径），但会影响所有使用 C11 stage0 产出的 stage1 编译含 `str` 形参用户程序的场景。
-- **验证**：复现与对照命令见上；2027-01-02 Windows 本地 `build/probe/` 执行。
-- **关联**：`TC-0366`、`ADR-0082`、`BUG-158`
+- **修复（`TC-0368`）**：`src/ir/irgen.c` `build_call_args` 在形参为指针/引用且实参为同名义类型的结构体/枚举值时调用 `lower_struct_base` 传源地址（单 GP 槽、`*ssa_ok = 0`），并在名义类型不符时复用既有 `struct type mismatch in argument N` 诊断；`resolve_overload` 同步允许该隐式取址匹配（+2 惩罚分，精确指针匹配优先）。新增双前端用例 `tests/refs/test_struct_arg_decay.mtm`（期望 `13\n4\n3`）与 `tests/compiler_pkg/test.py::bug178_stage1_str_param`（新 stage1 编译 `str` 形参源码）。
+- **验证**：红阶段 `tests/refs` 23/24（`test_struct_arg_decay` FAIL，stage0 编译产物 `run=139`；L2 stage2 同用例 `13\n4\n3`），`tests/compiler_pkg` 43/44（`bug178_stage1_str_param` FAIL `exit=3221225477`），原复现 `sp_min.mtm` `rc=139`。绿阶段 `tests/refs` 24/24、`tests/compiler_pkg` 44/44，新 stage1 编译 `p2.mtm`/`sp_min.mtm` 均 `rc=0`；双平台 `python tools/verify.py --bootstrap` 退出 `0`（ubuntu `79.04s`、stage0 `1196/1196` + 自托管 `943/943`、固定点 `81E077FB35DB044E59EB1C7786299201BB991710D9D4338AEA7F2ED97043E71E`；Windows 结果见 `SESSION-20270102-06.md`）。
+- **关联**：`TC-0368`、`TC-0366`、`ADR-0082`、`BUG-158`
 
 ### BUG-179 Linux 宿主 L2 `assemble_freestanding_one` 将 UEFI 对象汇编为 elf64，自托管 `uefi` 3 例报 LK009
 

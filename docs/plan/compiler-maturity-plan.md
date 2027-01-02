@@ -1,7 +1,7 @@
 ---
 title: Matum Compiler Maturity Hardening Plan (P0–P3)
 doc_id: COMPILER_MATURITY_PLAN
-version: 0.59
+version: 0.60
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -52,7 +52,7 @@ This document supports cross-session continuity as `matum` evolves from a "seman
 ### P0: Stabilize Baselines & Eliminate Drift
 - **CM-01 (Done)**: Windows `python tools/verify.py --bootstrap` exited `0`; numbers and L2 fixed-point SHA256 recorded in [development-status.md](../development-status.md).
 - **CM-02**: After `tatum` commits `TC-503`, build `tatum` and `tatum-link` on Linux with `tcc 0.9.28rc` + `-DTATUM_STATIC_LINK=OFF`. Accept: 109/109 zero errors, zero warnings; delete receipt.
-- **CM-03 (`NP-13`, Done 2027-01-02)**: All 65 suites pass on Linux host on both frontends after tatum `6144c789` (BUG-093 / TC-454 / TC-499) and L2 `BUG-179` fix (`TC-0367`); `RISK-02` mitigated and `development-status.md` updated. Accept met: `python3 tools/verify.py --bootstrap --force` exits `0` on Linux (and Windows `verify.py --bootstrap` remains green).
+- **CM-03 (`NP-13`, Done 2027-01-02)**: All 65 suites pass on Linux host on both frontends after tatum `6144c789` (BUG-093 / TC-454 / TC-499) and L2 `BUG-179` fix (`TC-0367`); `RISK-02` mitigated and `development-status.md` updated. Accept met: `python3 tools/verify.py --bootstrap --force` exits `0` on Linux (and Windows `verify.py --bootstrap` remains green). Dual-frontend call-argument parity reinforced by `TC-0368` (`BUG-178`: C11 implicit struct→pointer decay, `tests/refs/test_struct_arg_decay.mtm` + `compiler_pkg/bug178_stage1_str_param`).
 - **CM-04 (Done)**: Align `charter.md` §3.2 and `next-phase-plan.md` with landed capabilities (`NP-07`, `ADR-0067`–`0070`).
 
 ### P1: Default SSA Backend & Register Allocation

@@ -1,7 +1,7 @@
 ---
 title: Matum Current Status
 doc_id: STATUS
-version: 0.212
+version: 0.213
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -14,6 +14,11 @@ This file is the **single source of truth for latest runtime numbers** (`charter
 
 ## 1. Latest Verified Run (2027-01-02)
 
+- **2027-01-02 `TC-0368`: C11 struct→pointer argument decay fixed (`BUG-178`), stage1 no longer miscompiles `str` parameters**:
+  - Root cause: `src/ir/irgen.c` `build_call_args` lacked implicit aggregate-lvalue → `pointer(T)`/`ref(T)` address decay that the L2 frontend already implements (`emit_lvalue_addr`), so `compiler/src/codegen_x64.mtm` implicit `ab_str(fn_ab, ...)` calls were lowered as `IR_LOAD` of the struct's first field (`mov eax, dword ptr [rbp-40]` instead of `lea rax, [rbp-40]`), crashing freshly built `stage1` on any `str`/`i128` parameter program. Fix adds the decay branch (with nominal type check) plus matching `resolve_overload` allowance; no IR/ABI/CLI contract change.
+  - Red/green: `tests/refs` 23/24 → 24/24 (`test_struct_arg_decay`, expects `13\n4\n3`), `tests/compiler_pkg` 43/44 → 44/44 (`bug178_stage1_str_param` `exit=3221225477` → `exit=0`), `sp_min.mtm` `rc=139` → `rc=0` on rebuilt stage1.
+  - **Linux** (ubuntu): `python3 tools/verify.py --bootstrap --force` → `VERIFY OK` (`79.04s`), 10/10 gates PASS; fixed point SHA-256 `81E077FB35DB044E59EB1C7786299201BB991710D9D4338AEA7F2ED97043E71E`; stage0 **1196/1196**, self-hosted **943/943**.
+  - **Windows** (PowerShell): `python tools/verify.py --bootstrap` → `VERIFY OK` (`185.80s`), 10/10 gates PASS; fixed point SHA-256 `864F85D45A86872236E19FB63518783A4456FDF99D5CCD767FED306072D24B30`; stage0 **1236/1236**, self-hosted **967/967**.
 - **2027-01-02 `TC-0367` / `CM-03` / `NP-13`: Linux full language suite closed on both frontends (`BUG-179` fixed)**:
   - Upstream `tatum` `6144c789` (incl. `04f381bf` / BUG-093 for `BUG-174`, `8af10195` TC-454 dotted sections, `ab658883` TC-499 UEFI subsystem) rebuilt on ubuntu resolves all previously external 7 failures (`abi` 4 + `uefi` 3). L2 `compiler/src/driver.mtm` Linux `assemble_freestanding_one` now selects `-f win64` for `--target=uefi` / `--object-format=win64`, matching C11 `PLAT_BUILD_UEFI` (`BUG-179`).
   - **Linux** (ubuntu, `PATH=/usr/local/nasm/bin:/home/neo/src/hexminds/tatum/build/release/bin:$PATH`): `python3 tools/verify.py --bootstrap --force` → `VERIFY OK` (`79.36s`), gates 9/9 PASS; `bootstrap (stage1→2→3)` fixed point SHA-256 `246F64FD6BB96CB66BDF5A2DC657DFF6FB7DCEA2893FF914DCBBC0CFDF42503C` (stage2==stage3); `test (stage0)` **65 suites | 1193/1193** (`abi` 49/49, `uefi` 5/5, `extern_let` 23/23, `compiler_pkg` 43/43, `l2_tmp_isolation` 11/11, `build_const` 26/26, `version` 13/13); `test (self-hosted)` **65 suites | 941/941** (`uefi` 5/5, `compiler_pkg` 43/43, `build_const` 26/26, `version` 13/13).
