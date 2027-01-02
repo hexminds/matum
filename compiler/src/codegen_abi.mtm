@@ -79,16 +79,17 @@ public unsafe function cfg_ab_int(ab: pointer(asm_buf::AsmBuf), v: i64): void {
     let tmp: byte[32];
     let pos: i32 = 0;
     let neg: i32 = 0;
-    let x: i64 = v;
-    if (x < 0) {
+    let ux: u64 = cast(u64, v);
+    if (v < 0) {
         neg = 1;
-        x = 0 - x;
+        /* Negate in u64 so INT64_MIN (2^63) does not wrap back to negative. */
+        ux = 0 - ux;
     }
-    while (x > 0) {
-        let d: i64 = x % 10;
+    while (ux > 0) {
+        let d: u64 = ux % 10;
         tmp[pos] = cast(byte, 48 + cast(i32, d));
         pos = pos + 1;
-        x = x / 10;
+        ux = ux / 10;
     }
     if (neg) { asm_buf::buf_ch(ab, 45); }
     while (pos > 0) {

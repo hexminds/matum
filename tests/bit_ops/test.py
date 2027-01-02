@@ -24,8 +24,7 @@ function main(): void {
     let z: u64 = 0;
     let one: u64 = 1;
     let eight: u64 = 8;
-    let msb: u64 = 1;
-    msb = msb << 63;
+    let msb: u64 = 9223372036854775808;
     let all1: u64 = 0;
     all1 = all1 - 1;
     let pat: u64 = 1085102592571150095;

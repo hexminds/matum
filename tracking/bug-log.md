@@ -2461,9 +2461,18 @@
 
 ### BUG-181 L2 `matumc` compiling `let m: u64 = 9223372036854775808;` fails with `error: tatum assemble failed`
 
-- **Status**: Open
+- **Status**: Fixed (2027-01-02, pending commit)
 - **Discovered**: 2027-01-02 during `CM-16 S2` (`TC-0375`) while running `tests/bit_ops/test.py` on self-hosted `bootstrap/matumc.exe`.
-- **Symptom**: `function main(): void { let m: u64 = 9223372036854775808; println(popcnt(m)); }` exits `1` with `error: tatum assemble failed` and stderr `The system cannot find the path specified.`. By contrast, `let z: u64 = 0;`, `let a: u64 = 18446744073709551615;`, and `let m: u64 = 1; m = m << 63;` all compile and run cleanly on L2.
-- **Location**: `compiler/src/` integer literal emission / Tatum driver path (not investigated further to keep `TC-0375` scope focused).
-- **Workaround in tests**: `tests/bit_ops/test.py` constructs `msb` via `let msb: u64 = 1; msb = msb << 63;`.
-- **Suggested fix**: Inspect the emitted assembly for `9223372036854775808` in L2 `codegen_x64.mtm` and fix `u64` literal emission at `2^63` boundary.
+- **Symptom**: `function main(): void { let m: u64 = 9223372036854775808; println(popcnt(m)); }` exited `1` with `error: tatum assemble failed` and stderr `The system cannot find the path specified.`. By contrast, `let z: u64 = 0;`, `let a: u64 = 18446744073709551615;`, and `let m: u64 = 1; m = m << 63;` all compiled and ran cleanly on L2.
+- **Root cause**: `compiler/src/codegen_abi.mtm` `cfg_ab_int(ab, v: i64)` negated negative values in signed `i64` (`x = 0 - x`). For `INT64_MIN` (`-9223372036854775808`, i.e., `9223372036854775808u64`), `0 - x` wrapped back to negative, so `while (x > 0)` emitted zero digits and produced `mov rax, -`, causing Tatum to fail assembling.
+- **Fix**: Negate and format digits using `u64` (`let ux: u64 = cast(u64, v); if (v < 0) { neg = 1; ux = 0 - ux; }`) in `cfg_ab_int`, and replaced the shift workaround in `tests/bit_ops/test.py` with the literal `let msb: u64 = 9223372036854775808;`.
+- **Verification**: `python tools/verify.py --bootstrap` passed (`matumc-stage2.exe == matumc-stage3.exe` SHA256 `22C34E6990A5E9288F09BAE93A9810BECD3A19E1EED0E8A878527822810E2FE9`; stage0 `1261/1261`, `bit_ops` `12/12`; self-hosted `990/990`, `bit_ops` `11/11`).
+
+### BUG-182 L2 `backend_8086.mtm` `b86_int` / `b86_write_int` negate `i32` in signed arithmetic (`INT32_MIN` overflow)
+
+- **Status**: Open
+- **Discovered**: 2027-01-02 while fixing `BUG-181` (auditing `x = 0 - x;` integer-formatting patterns across `compiler/src/*.mtm`).
+- **Symptom**: For `v == -2147483648` (`INT32_MIN`), `b86_int` and `b86_write_int` negate in signed `i32` (`x = 0 - x`), which wraps back to `-2147483648`; the `while (x > 0)` digit loop runs 0 times and emits only `"-"`.
+- **Location**: `compiler/src/backend_8086.mtm:85-109` (`b86_int`) and `compiler/src/backend_8086.mtm:156-180` (`b86_write_int`).
+- **Impact**: Low — `b86_write_int` is used for diagnostics (e.g., line numbers), and 8086 is a 16-bit target so `INT32_MIN` rarely occurs in practice.
+- **Suggested fix**: Convert to `u32` before negation (`let ux: u32 = cast(u32, v); if (v < 0) { ... ux = 0 - ux; }`), mirroring the `BUG-181` fix in `codegen_abi::cfg_ab_int`.
