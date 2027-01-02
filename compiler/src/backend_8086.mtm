@@ -84,20 +84,22 @@ unsafe function b86_cstr(ab: pointer(RomAsmBuf), s: pointer(byte)): void {
 
 unsafe function b86_int(ab: pointer(RomAsmBuf), v: i32): void {
     let rev: char[24];
-    let x: i32 = v;
-    if (x < 0) {
+    let ux: u32 = cast(u32, v);
+    if (v < 0) {
         b86_str(ab, "-");
-        x = 0 - x;
+        /* Negate in u32 so INT32_MIN (-2147483648) does not wrap back to negative. */
+        ux = 0 - ux;
     }
-    if (x == 0) {
+    if (ux == 0) {
         b86_str(ab, "0");
         return;
     }
     let n: i32 = 0;
-    while (x > 0) {
-        rev[n] = cast(byte, 48 + (x % 10));
+    while (ux > 0) {
+        let d: u32 = ux % 10;
+        rev[n] = cast(byte, 48 + cast(i32, d));
         n = n + 1;
-        x = x / 10;
+        ux = ux / 10;
     }
     if (ab_ensure(ab, n) == 0) { return; }
     let i: i32 = 0;
@@ -155,23 +157,25 @@ unsafe function b86_write_span(fd: i32, buf: pointer(byte), off: i32, len: i32):
 
 unsafe function b86_write_int(fd: i32, v: i32): void {
     let buf: char[24];
-    let x: i32 = v;
-    if (x < 0) {
+    let ux: u32 = cast(u32, v);
+    if (v < 0) {
         buf[0] = cast(byte, 45);
         b86_write_fd(fd, address(buf[0]), 1);
-        x = 0 - x;
+        /* Negate in u32 so INT32_MIN (-2147483648) does not wrap back to negative. */
+        ux = 0 - ux;
     }
-    if (x == 0) {
+    if (ux == 0) {
         buf[0] = cast(byte, 48);
         b86_write_fd(fd, address(buf[0]), 1);
         return;
     }
     let rev: char[24];
     let n: i32 = 0;
-    while (x > 0) {
-        rev[n] = cast(byte, 48 + (x % 10));
+    while (ux > 0) {
+        let d: u32 = ux % 10;
+        rev[n] = cast(byte, 48 + cast(i32, d));
         n = n + 1;
-        x = x / 10;
+        ux = ux / 10;
     }
     let i: i32 = 0;
     while (i < n) {

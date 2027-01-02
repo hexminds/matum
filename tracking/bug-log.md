@@ -2470,9 +2470,19 @@
 
 ### BUG-182 L2 `backend_8086.mtm` `b86_int` / `b86_write_int` negate `i32` in signed arithmetic (`INT32_MIN` overflow)
 
-- **Status**: Open
+- **Status**: Fixed (2027-01-02, pending commit)
 - **Discovered**: 2027-01-02 while fixing `BUG-181` (auditing `x = 0 - x;` integer-formatting patterns across `compiler/src/*.mtm`).
-- **Symptom**: For `v == -2147483648` (`INT32_MIN`), `b86_int` and `b86_write_int` negate in signed `i32` (`x = 0 - x`), which wraps back to `-2147483648`; the `while (x > 0)` digit loop runs 0 times and emits only `"-"`.
+- **Symptom**: For `v == -2147483648` (`INT32_MIN`), `b86_int` and `b86_write_int` negate in signed `i32` (`x = 0 - x`), which wraps back to `-2147483648`; the `while (x > 0)` digit loop runs 0 times and emits only `"-"`. Reproduced with `bootstrap/matumc.exe --target=8086-rom` on `function main(): void { let x: i16 = -2147483648; }`, which emitted `integer literal -- does not fit in 16 bits on target 8086-rom (minimum is -32768)`.
 - **Location**: `compiler/src/backend_8086.mtm:85-109` (`b86_int`) and `compiler/src/backend_8086.mtm:156-180` (`b86_write_int`).
 - **Impact**: Low — `b86_write_int` is used for diagnostics (e.g., line numbers), and 8086 is a 16-bit target so `INT32_MIN` rarely occurs in practice.
-- **Suggested fix**: Convert to `u32` before negation (`let ux: u32 = cast(u32, v); if (v < 0) { ... ux = 0 - ux; }`), mirroring the `BUG-181` fix in `codegen_abi::cfg_ab_int`.
+- **Fix**: Converted `v` to `u32` before negation (`let ux: u32 = cast(u32, v); if (v < 0) { ... ux = 0 - ux; }`) in both `b86_int` and `b86_write_int`, mirroring the `BUG-181` fix in `codegen_abi::cfg_ab_int`.
+- **Verification**: `python tools/bootstrap.py` passed (`matumc-stage2.exe == matumc-stage3.exe` SHA256 `D3E7CDBC8314F993C2952D3E71AA0A310BE1523F81DEEB755A369CEBF9676E59`); the same repro now calls `b86_write_int(-12, -2147483648)` and formats `-2147483648` (exposing the separate `gate_lit` prefix issue logged as `BUG-183`).
+
+### BUG-183 L2 `backend_8086.mtm` `gate_lit` double-negates negative literals `>= 2147483648` in diagnostic message
+
+- **Status**: Open
+- **Discovered**: 2027-01-02 while verifying `BUG-182`.
+- **Symptom**: Compiling `function main(): void { let x: i16 = -2147483648; }` with `bootstrap/matumc.exe --target=8086-rom` emits `error: integer literal --2147483648 does not fit in 16 bits on target 8086-rom (minimum is -32768)` (double minus sign).
+- **Location**: `compiler/src/backend_8086.mtm:462-463` (`gate_lit` prints `"integer literal -"` and then passes `cast(i32, val)` to `b86_write_int`).
+- **Impact**: Low — diagnostic text formatting only; compilation still fails with the expected error on out-of-range 8086 literals.
+- **Suggested fix**: Mirror the positive branch (`val <= cast(u64, 2147483647)` -> `b86_write_int`, else `"overflow"`), or add a `u64` formatter helper so values `> 2147483647` never wrap through `cast(i32, val)`.
