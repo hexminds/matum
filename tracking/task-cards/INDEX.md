@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 382 张：Done 353、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 383 张：Done 354、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（353）
+### Done（354）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -363,6 +363,7 @@
 | TC-0381 | Emit SSA immediate values for AST_SIZEOF, AST_ALIGNOF, AST_OFFSETOF, and AST_COMPTIME_BLOCK | L2 | 2027-01-02T21:57:00+08:00 | [TC-0381-ssa-const-query-imm.md](TC-0381-ssa-const-query-imm.md) |
 | TC-0382 | Forward sret hidden-pointer calls (IRF_SRET) in C11 SSA IR | L2 | 2027-01-02T22:00:00+08:00 | [TC-0382-ssa-sret-call-forwarding.md](TC-0382-ssa-sret-call-forwarding.md) |
 | TC-0383 | Emit SSA IR_LOAD for local arrays and forward array-param call args | L2 | 2027-01-02T22:08:00+08:00 | [TC-0383-ssa-local-array-param.md](TC-0383-ssa-local-array-param.md) |
+| TC-0384 | Emit SSA entry block params for array parameters (clear final 2 L11877 hits) | L2 | 2027-01-02T22:11:00+08:00 | [TC-0384-ssa-array-param-entry.md](TC-0384-ssa-array-param-entry.md) |
 
 ### Completed（2）
 

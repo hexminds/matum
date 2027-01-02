@@ -2285,6 +2285,8 @@ static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
     if (call_ins->has_result && !cb->term.has_ret_value)
         return 0;
     for (int i = 0; i < cb->instr_count; i++) {
+        if (cb->instrs[i].lhs.is_array || (cb->instrs[i].has_rhs && cb->instrs[i].rhs.is_array))
+            return 0;
         switch (cb->instrs[i].op) {
         case IR_CALL:
         case IR_LOCAL_DECL:

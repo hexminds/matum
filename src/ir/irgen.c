@@ -11865,7 +11865,16 @@ static void lower_function(ASTNode *decl, int from_input) {
                          is_string, 0, 0);
 
         if (cx.ssa_on) {
-            if (!is_array && ssa_scalar_ok(pt)) {
+            if (is_array) {
+                /* TC-0384：数组形参在 SSA 中按指针形参建 entry block param，
+                 * 由 x64_ssa_func_supported (fn->params[i].is_array) 安全回退到 x64_ir */
+                VarType ssa_pt = type_make_pointer(pt);
+                SsaValue pv =
+                    ssa_block_add_param(g_ssa_prog, cx.ssa_cur, decl->params[i]->value, ssa_pt);
+                pv.is_array = 1;
+                pv.is_param = 1;
+                ssa_env_set(&cx, decl->params[i]->value, pv);
+            } else if (ssa_scalar_ok(pt)) {
                 SsaValue pv =
                     ssa_block_add_param(g_ssa_prog, cx.ssa_cur, decl->params[i]->value, pt);
                 if (type_is_mref(pt)) {

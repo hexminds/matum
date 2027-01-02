@@ -267,3 +267,20 @@ Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zer
 | `sema_mem__di_check_stmt` hits | — | — | — | — | 36 | **0** | **-36 (-100.0%)** |
 | `sema_mem__di_check_match` hits | — | — | — | — | 14 | **0** | **-14 (-100.0%)** |
 | `codegen_mono__mono_expand` hits | — | — | — | — | 12 | **0** | **-12 (-100.0%)** |
+
+## 13. `TC-0384` (SSA Entry Block Params for Array Parameters — **0 Hits Across All 28 Modules**)
+
+- **Root cause**: After `TC-0383` (`4242481`), only 2 `incomplete = 1` hits remained across all 28 modules of `compiler/matum.toml`: `m27__sys_argv` (`src/lib/sys.mtm:601`) and `m29__read_line` (`src/lib/stdio.mtm:286`), both hitting `L11877` solely for `char[]` array parameters (`is_array == 1`).
+- **Method**:
+  - `src/ir/irgen.c`: in `lower_function`, emit an entry block param of type `type_make_pointer(pt)` for `is_array` parameters, tag `pv.is_array = 1; pv.is_param = 1;`, and bind it in `ssa_env_set`.
+  - `src/ir/ssa.c`: in `ssa_is_inlinable_leaf`, skip callees whose instructions reference `lhs.is_array` or `rhs.is_array`.
+  - `src/backend/x64_ssa.c`: unchanged (`x64_ssa_func_supported` already declines `fn->params[i].is_array == 1` to `x64_ir`).
+- **Regression test**: `ir_ssa/test_tc0384_ssa_array_param_entry` in `tests/ir_ssa/test.py` (`sum_arr384(a: i32[], n: i32)` stays complete in `--ssa-stats` and `--ssa-lower`, runtime exit `42`).
+
+### 13.1 Final 28-Module Result (`compiler/matum.toml`, braced instrumentation with `--build-define`)
+
+| Metric | After `TC-0378` | After `TC-0382` | After `TC-0383` | After `TC-0384` | Cumulative Delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | 244 | 155 | 2 | **0** | **-244 (-100.0%)** |
+| **Unique incomplete functions** | 38 | 6 | 2 | **0** | **-38 (-100.0%)** |
+| `ssa_validate_program` errors | 0 | 0 | 0 | **0** | **0** |

@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 321 份：当前 65 份，归档 256 份。
+> 收录 322 份：当前 66 份，归档 256 份。
 
-### 2027-01（45 份）
+### 2027-01（46 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-22` | TC-0384 — array_param SSA entry block params (0/28 incomplete functions) | [SESSION-20270102-22.md](SESSION-20270102-22.md) |
 | 2027-01-02 | `SESSION-20270102-21` | TC-0383 — local-array SSA IR_LOAD and array_param forwarding (remaining 4 functions -> 0) | [SESSION-20270102-21.md](SESSION-20270102-21.md) |
 | 2027-01-02 | `SESSION-20270102-20` | TC-0382 — IRF_SRET call forwarding and match-arm ssa_env leak fix | [SESSION-20270102-20.md](SESSION-20270102-20.md) |
 | 2027-01-02 | `SESSION-20270102-19` | TC-0381 — emit SSA immediates for size_of/align_of/offset_of/comptime | [SESSION-20270102-19.md](SESSION-20270102-19.md) |

@@ -1515,4 +1515,62 @@ if __name__ == "__main__":
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": tc0383_name, "Status": "FAIL", "Detail": tc0383_err})
 
+    # TC-0384: functions taking array parameters (T[]) stay complete in SSA IR
+    # (x64_ssa_func_supported delegates fn->params[i].is_array to x64_ir).
+    tc0384_name = "ir_ssa/test_tc0384_ssa_array_param_entry"
+    tc0384_ok = False
+    tc0384_err = ""
+    tc0384_base = Path(__file__).resolve().parent.parent.parent / "build"
+    tc0384_base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="matum_tc0384_", dir=str(tc0384_base)) as tmpdir:
+        tmp_src = Path(tmpdir) / "tc0384.mtm"
+        tmp_src.write_text(
+            "function sum_arr384(a: i32[], n: i32): i32 {\n"
+            "    let s: i32 = 0;\n"
+            "    let i: i32 = 0;\n"
+            "    while (i < n) {\n"
+            "        s = s + a[i];\n"
+            "        i = i + 1;\n"
+            "    }\n"
+            "    return s;\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    let buf: i32[3];\n"
+            "    buf[0] = 10;\n"
+            "    buf[1] = 20;\n"
+            "    buf[2] = 12;\n"
+            "    return sum_arr384(buf, 3);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        exe_out = Path(tmpdir) / ("tc0384.exe" if sys.platform == "win32" else "tc0384")
+        c_stats = subprocess.run([comp, "-O1", "--ssa-stats", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_lower = subprocess.run([comp, "-O1", "--ssa-lower", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "-O1", "--ssa-codegen", "-o", str(exe_out), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_stats.returncode != 0 or c_lower.returncode != 0 or c_exe.returncode != 0:
+            tc0384_err = (
+                f"rc stats={c_stats.returncode} lower={c_lower.returncode} exe={c_exe.returncode}: "
+                f"{(c_stats.stderr or c_lower.stderr or c_exe.stderr).strip()[:240]}"
+            )
+        else:
+            r_exe = subprocess.run([str(exe_out)], capture_output=True, text=True)
+            if r_exe.returncode != 42:
+                tc0384_err = f"run rc={r_exe.returncode} (expected 42)"
+            elif "func @sum_arr384 " not in c_stats.stdout:
+                tc0384_err = f"sum_arr384 was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+            elif "func @sum_arr384" not in c_lower.stdout:
+                tc0384_err = f"sum_arr384 missing from --ssa-lower: {c_lower.stdout.strip()[:240]}"
+            else:
+                tc0384_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if tc0384_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0384_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0384_name, "Status": "FAIL", "Detail": tc0384_err})
+
     tr.emit_suite_result(res)
