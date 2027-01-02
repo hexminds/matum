@@ -1,7 +1,7 @@
 ---
 title: Matum Technology Selection
 doc_id: TECH
-version: 0.25
+version: 0.26
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -43,6 +43,7 @@ This document records **selection decisions**: what we use, why, and what we exp
 | Memory access & borrowing (`ADR-0060`) | **B1 non-escaping second-class refs + XOR mutability (Polonius-lite) + V1 built-in views + R1 implicit return-borrow binding** | No borrow check (Zig) / `'a` lifetimes (Rust) / unchecked slices / forbid returning refs | No check misses realloc UAF & loses `noalias`; `'a` requires global solver; unchecked slices dangle; forbidding returns hurts ergonomics (§7) |
 | Allocation & global state | **A1 explicit `Allocator` + 4-tier pyramid (Arena-1/2) + N1 `NonBlockingAllocator` (N-B) + G1–G3 global isolation + `MaybeUninit(T)`** | Implicit global heap (`new`/`delete`) / runtime `AllocFlags` / safe bare mutable globals | Implicit heap splits stdlib; runtime flags miss IRQ deadlocks at compile time (`ADR-0060`–`0064`) |
 | Product version identity & build inputs (`ADR-0082`) | **Manual release bump + every git build carries `+g<rev12>[.dirty]`; identity injected through `--build-define` / `build_const("KEY")`; one format across matum/tatum/atalanta** | Auto `X.Y.(Z+1)-dev.<n>` counter / per-commit PATCH bump; generated `version.mtm` source / sidecar JSON | Dev counters need tags and full history and yield environment-dependent strings; per-commit bump erases MINOR semantics; generated source dirties the tree; sidecar loses identity when a binary is copied (§10) |
+| Interrupt & SMP compiler boundary (`ADR-0083`) | **1A minimal safe `#[interrupt]` (no-error-code, 0-arg, `void`/`()`/`never`, GP-only, `cld`) + 2A zero-magic SMP contract** | Auto `fxsave64`/`xsave` + `#[interrupt(error_code)]`; leave unconstrained; compiler-managed `#[per_cpu]` / locks / `swapgs` | `fxsave64` `#UD`s in early boot & bloats frames 512B+; `xsave` is CPUID-sized; `volatile`/`cli` are not SMP locks; implicit `swapgs` crashes ring 0→0 (§11) |
 
 ## 3. Runtime and Build Dependencies
 
@@ -271,4 +272,177 @@ $ matumc --version            # dirty worktree
 matumc 0.2.0+g<c333 sha12>.dirty
 $ matumc --build-define APP_REV app.mtm
 error: malformed --build-define 'APP_REV' (expected NAME=VALUE)
+```
+
+## 11. `#[naked]` / `#[interrupt]` and SMP Constraints (`ADR-0083`, `CM-22`)
+
+Approved 2027-01-02 (**Decision 1 Option A + Decision 2 Option A**), implemented in `TC-0373` (`5685196`), extending `ADR-0023`.
+
+### 11.1 Background & Problem
+
+`matum` ships `#[naked]` and `#[interrupt]` on both frontends (`src/parser.c`, `src/backend/x64_ir.c`, `compiler/src/parser.mtm`, `compiler/src/codegen_x64.mtm`). After `TC-0359` (`BUG-168`) restored saving/restoring all 14 general-purpose registers (`rax`–`r15`), auditing the live code before multi-core (SMP) kernel bring-up exposed six contract gaps:
+
+1. **Missing parameter check & incomplete return-type check on `#[interrupt]`**: both parsers checked only `void` return and allowed arbitrary parameters (silently reading arbitrary interrupted registers as arguments) and did not permit `()` or `never`.
+2. **Error-code exception layout vs `iretq` (Intel SDM Vol. 3A §6.14.2)**: on x86-64 entry, the CPU aligns `RSP` to 16 bytes (`rsp &= ~0xF`) and pushes **5 qwords** (`SS, RSP, RFLAGS, CS, RIP`, 40B → `rsp % 16 == 8`) for normal interrupts, or **6 qwords** (adding `error_code`, 48B → `rsp % 16 == 0`) for `#DF`/`#TS`/`#NP`/`#SS`/`#GP`/`#PF`/`#AC`/`#CP`. Pushing 14 GP regs (112B) + `push rbp` (8B) yields `rsp % 16 == 0` **only** for the no-error-code case; `iretq` pops `{RIP..SS}`, so an unpopped `error_code` is interpreted as `RIP` and crashes immediately.
+3. **Direction Flag (`RFLAGS.DF`, bit 10)**: interrupted code may have executed `std; rep movsb` (e.g. backward `memmove`). System V and Win64 ABIs require `DF == 0` on function entry; without `cld`, copy loops inside an ISR walk *backward* and corrupt memory. `iretq` restores `RFLAGS`, preserving the caller's original `DF`.
+4. **Vector / FPU state (`SSE`, `MMX`, `x87`, `AVX`)**: saving GP registers does not save `xmm0`–`xmm15`, `mxcsr`, or `x87`.
+5. **No compiler-level SMP contract**: `volatile` (`ADR-0024`), `cli`/`sti`, hidden compiler scratch globals, and `swapgs` boundaries were undocumented.
+6. **`#[naked]` body parity**: confirmed during `TC-0373` that both parsers already enforce `naked function body may only contain asm blocks` (now locked by `freestanding/naked_rejects_non_asm_stmt`).
+
+### 11.2 Why OS Kernels Disable SSE and MMX
+
+Production kernels (Linux, Rust/Zig OS kernels, most OSDev kernels) typically compile with `-mno-sse -mno-mmx -mno-avx -msoft-float` for five concrete hardware/engineering reasons:
+
+1. **Avoid saving 512–2,688+ bytes on every syscall/IRQ**: 16 GP registers are 128B; `fxsave64` requires a **512B** 16-byte-aligned buffer (`xmm0`–`xmm15` + `mxcsr` + `x87`), and `xsave` requires **832–2,688+ B** (size determined dynamically via `CPUID.(EAX=0x0D, ECX=0):EBX`). If kernel code never touches vector registers, user-space FPU/SSE state stays untouched across syscalls/IRQs and only needs saving/restoring during user-thread context switches.
+2. **Prevent `#UD` during early boot**: right after entering long mode, `CR4.OSFXSR` / `CR4.OSXMMEXCPT` may still be 0 (or `CR0.EM`/`CR0.TS` set); executing `movaps`/`movdqa` before SSE initialization triggers `#UD` → `#DF` → triple fault.
+3. **Stop implicit compiler vectorization**: even with zero `float`/`double` source code, optimizing compilers emit `movups`/`movdqu` for `memcpy`, `memset`, and struct copies/zero-initialization unless explicitly disabled.
+4. **Protect tiny interrupt/IST stacks**: IST and kernel stacks are often 4 KB–16 KB; pushing a 512B–2 KB vector frame per nested interrupt risks stack overflow.
+5. **Opt-in SIMD only where needed**: rare kernel hot paths (RAID6 XOR, AES-NI, accelerated copies) bracket vector use explicitly:
+
+```c
+// Typical Linux kernel pattern for rare SIMD use inside kernel code
+kernel_fpu_begin();   // disable preemption + save current FPU/SSE state
+// ... run controlled SSE/AVX routine ...
+kernel_fpu_end();     // restore state + re-enable preemption
+```
+
+### 11.3 Decision 1: `#[interrupt]` Scope (Error Codes, `cld`, Vector State)
+
+#### Industry Practice (Mainstream Systems Languages)
+
+| Language | Mechanism | Error-code exceptions | Auto `fxsave64`/`xsave`? | Typical production kernel usage |
+| --- | --- | --- | --- | --- |
+| **C/C++** (GCC/Clang) | `__attribute__((interrupt))` | Yes (2nd arg `error_code`; compiler emits `add rsp, 8` before `iretq`) | **No** (requires `-mgeneral-regs-only`) | Linux (`entry_64.S`) and most production kernels still use asm stubs + plain C functions |
+| **Rust** | `extern "x86-interrupt"` (nightly) | Yes (2nd arg `error_code: u64`) | **No** (kernel target sets `-sse,-mmx,+soft-float`) | Tutorials use it; Redox/Asterinas/Rust-for-Linux largely use asm stubs + `extern "C"` |
+| **Zig** | `callconv(.{ .x86_64_interrupt = .{} })` | Yes (via LLVM) | **No** (target disables SSE or stub saves it) | Commonly uses asm stubs for `#PF`/`#GP`/`swapgs` |
+
+No mainstream systems language emits automatic `fxsave64`/`xsave` in interrupt prologues.
+
+#### Alternatives Comparison
+
+| Option | Pros | Cons | Decision |
+| --- | --- | --- | --- |
+| **A: Minimal safe contract** (strictly no-error-code, 0-arg, `void`/`()`/`never`, GP-only `rax`–`r15`, emits `cld`) | Smallest dual-frontend change; guaranteed `rsp % 16 == 0` after `push rbp`; no `#UD` in early boot; no 512B+ frame bloat; matches production kernel practice | Error-code exceptions (`#PF`/`#GP`/`#DF`) use a small `#[naked]` / `tatum` `isr_common_stub`; SSE use inside ISRs requires caller discipline | **Selected** |
+| **B: Full auto interrupt ABI** (`#[interrupt(error_code)]` + automatic `fxsave64`/`xsave`) | Allows writing `#PF`/`#GP` handlers and FP ISRs directly without stubs | `fxsave64` `#UD`s when `CR4.OSFXSR == 0`; `xsave` buffer size is runtime-dependent via `CPUID`; high C11 + L2 complexity with no blocking demand | Rejected (revisit if needed) |
+| **C: Leave unconstrained** (previous state) | Zero work | Leaves silent dirty-register reads, `DF = 1` memory corruption, and missing `()`/`never` support | Rejected |
+
+### 11.4 Decision 2: Compiler-Level SMP & Per-CPU Contract
+
+#### Industry Practice (Mainstream Systems Languages)
+
+| Language | Does `volatile` sync CPUs? | `cli`/`sti` or kernel locks | `swapgs` / per-CPU storage |
+| --- | --- | --- | --- |
+| **C / C++** | **No** (MMIO/signal only) | Explicit `stdatomic.h` / `<atomic>` `memory_order_*` | Kernel-managed linker sections + inline asm (`gs:` / `swapgs`) |
+| **Rust** | **No** (`read_volatile` has no SMP order) | Explicit `core::sync::atomic` `Ordering::*`; `SpinLock`/`IrqGuard` in libs | Kernel-managed `unsafe` + `asm!` |
+| **Zig** | **No** (`@volatile` is MMIO only) | Explicit `@atomicLoad`/`@atomicStore` | Kernel-managed inline asm |
+
+(User-space managed runtimes like Go hide scheduling behind a GC runtime and are not applicable to bare-metal kernels.) All systems languages are 100% unanimous on **Option A**.
+
+#### Alternatives Comparison
+
+| Option | Pros | Cons | Decision |
+| --- | --- | --- | --- |
+| **A: Zero-magic SMP contract** (no hidden global mutable scratch state; `volatile` ≠ SMP ordering; `cli` is local-CPU only; no implicit `swapgs`/`gs:`) | Simple, deterministic, OS-layout-independent; prevents hidden cross-core races and ring 0→0 `swapgs` crashes; matches C/C++/Rust/Zig | Kernel writes explicit `per_cpu`, `SpinLock`, and `IrqGuard` helpers | **Selected** |
+| **B: Built-in `#[per_cpu]` / compiler-managed locks** | Slightly less kernel boilerplate | Couples IR/backend to OS-specific GS/FS/TLS ABI and layout; far beyond `CM-22` scope | Rejected |
+
+### 11.5 Detailed Illustrations and Code Examples
+
+#### Stack Frame Alignment: No-Error-Code vs Error-Code
+
+```text
+No-error-code entry (e.g. IRQ0 timer)        Error-code entry (e.g. #PF vector 14)
+-------------------------------------        -------------------------------------
+[+40] old SS       (CPU aligned RSP to 16)   [+48] old SS       (CPU aligned RSP to 16)
+[+32] old RSP                                [+40] old RSP
+[+24] old RFLAGS                             [+32] old RFLAGS
+[+16] old CS                                 [+24] old CS
+[ +8] old RIP      <-- rsp % 16 == 8         [+16] old RIP
+      push rax..r15 (112B)                   [ +8] error_code   <-- rsp % 16 == 0
+      cld           (DF = 0)                       push rax..r15 (112B)
+      push rbp      (8B)                           push rbp      (8B)
+      --> rsp % 16 == 0 (call-safe!)               --> rsp % 16 == 8 (MISALIGNED!)
+      iretq pops {RIP..SS} cleanly                 iretq pops error_code AS RIP -> CRASH
+```
+
+#### Positive Examples
+
+```matum
+// Valid no-error-code #[interrupt] handler (x64 freestanding)
+extern "C" function pic_send_eoi(irq: u8): void;
+
+#[interrupt]
+unsafe function irq0_timer_handler(): void {
+    pic_send_eoi(0);
+}
+```
+
+```matum
+// Error-code exception handled via #[naked] stub (ADR-0023 pattern)
+#[naked]
+unsafe function page_fault_stub(): void {
+    asm {
+        "push 14"
+        "jmp isr_common_stub"
+    }
+}
+```
+
+```text
+// Ring-conditional swapgs belongs in the kernel entry stub, NEVER in compiler prologue:
+isr_entry:
+    test qword [rsp + 8], 3   ; saved CS.RPL (+16 if CPU pushed an error code)
+    jz   .from_kernel         ; ring 0 -> ring 0: DO NOT swapgs!
+    swapgs                    ; ring 3 -> ring 0: switch to kernel per-CPU GS base
+.from_kernel:
+    ...
+```
+
+```matum
+// SMP-safe producer: Release/Acquire orders payload before ready across cores (ADR-0063)
+unsafe function producer_ok(payload: pointer(u64), ready: pointer(u64)): void {
+    atomic_store(payload, 42, Ordering::Relaxed);
+    atomic_store(ready, 1, Ordering::Release);
+}
+```
+
+#### Negative Examples (Rejected or Incorrect)
+
+```matum
+// 1. Missing unsafe
+#[interrupt]
+function bad_safe_isr(): void {}
+// error: '#[interrupt]' function must be declared 'unsafe function'
+
+// 2. Parameter forbidden (reads arbitrary interrupted register)
+#[interrupt]
+unsafe function bad_param_isr(code: u64): void {}
+// error: '#[interrupt]' function must take no parameters and return void, (), or never
+
+// 3. Non-void/unit/never return forbidden
+#[interrupt]
+unsafe function bad_ret_isr(): i32 {
+    return 0;
+}
+// error: '#[interrupt]' function must take no parameters and return void, (), or never
+
+// 4. Non-asm statement inside #[naked] body (rejected on BOTH frontends)
+#[naked]
+unsafe function bad_naked_body(): void {
+    let x: i32 = 1;
+}
+// error: naked function body may only contain asm blocks
+
+// 5. WRONG (SMP race): volatile does NOT publish 'payload' before 'ready' across cores
+unsafe function producer_bad(payload: pointer(u64), ready: pointer(u64)): void {
+    volatile_write(payload, 42);
+    volatile_write(ready, 1);  // Other CPU may observe ready==1 with stale payload!
+}
+
+// 6. WRONG (local-only): cli does NOT stop CPU 1 from entering the same critical section
+unsafe function enqueue_bad(): void {
+    asm { "cli" }
+    // ... mutate shared_queue ...
+    asm { "sti" }  // Also clobbers caller's IF if interrupts were already disabled!
+}
+// Conceptual kernel fix: pushfq; cli -> atomic SpinLock acquire -> mutate -> release -> popfq
 ```
