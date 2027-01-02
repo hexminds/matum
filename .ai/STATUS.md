@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 368 (Done 339, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 307 (latest: [SESSION-20270102-07](sessions/SESSION-20270102-07.md))
+- **Task cards**: 369 (Done 340, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 308 (latest: [SESSION-20270102-08](sessions/SESSION-20270102-08.md))
 - **ADRs**: 82
 - **Open bugs**: 0 (none)
 
@@ -18,18 +18,18 @@ None.
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0370](../tracking/task-cards/TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md) | Done | L3 | 2027-01-02 | CM-12 S3b — Replace remaining 437 `<size> ptr` literals and delete `normalize_linux_operands` |
 | [TC-0369](../tracking/task-cards/TC-0369-cm12-s3-remove-convert-masm-to-linux.md) | Done | L3 | 2027-01-02 | CM-12 S3 — Phase out convert_masm_to_linux shim (remove directive rewriting & isolate remaining ptr-strip) |
 | [TC-0368](../tracking/task-cards/TC-0368-bug178-c11-struct-to-pointer-arg-decay.md) | Done | L2 | 2027-01-02T09:58:34+08:00 | Fix BUG-178: C11 implicit struct-to-pointer argument address decay |
 | [TC-0367](../tracking/task-cards/TC-0367-cm03-s3-linux-uefi-coff-object-format.md) | Done | L3 | 2027-01-02 | CM-03 S3: align Linux-host L2 UEFI freestanding object format to COFF64 (`-f win64`) |
 | [TC-0366](../tracking/task-cards/TC-0366-build-input-constant-injection-and-version-identity.md) | Done | L3 | 2027-01-02 | Build-input constant injection (`build_const` / `--build-define`) and product version identity (`-V` / `--version`, `tools/version.py` gate) |
-| [TC-0365](../tracking/task-cards/TC-0365-cm12-s2-linux-native-sysv-default-abi-and-shim-port.md) | Done | L3 | 2027-01-02 | CM-12 S2 — matumc native SysV default ABI on linux-x64 (+ BUG-175 Win32-shim port re-mapped to SysV); close ADR-0053 Decision 11 deviation |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-08](sessions/SESSION-20270102-08.md) | Tatum ADR 0315/IO003 receipt consumption and CM-12 S3b (TC-0370) |
 | 2027-01-02 | [SESSION-20270102-07](sessions/SESSION-20270102-07.md) | Project status audit, inbox/card cleanup (7e28fa5), tatum LK009/IO003 handoff, CI check, and CM-12… |
 | 2027-01-02 | [SESSION-20270102-06](sessions/SESSION-20270102-06.md) | BUG-178 root cause and fix — C11 implicit struct-to-pointer argument decay (TC-0368) |
 | 2027-01-02 | [SESSION-20270102-05](sessions/SESSION-20270102-05.md) | CM-10 closeout — upstream TC-533 receipt, leading %line marker, GDB .mtm source-line smoke green |
 | 2027-01-02 | [SESSION-20270102-04](sessions/SESSION-20270102-04.md) | CM-10 S3 — Linux -g link forwarding (TC-0363), BUG-173/174 closed, upstream BUG-180 handoff |
-| 2027-01-02 | [SESSION-20270102-03](sessions/SESSION-20270102-03.md) | CM-03 / NP-13 closeout — Linux full language suite green on both frontends (TC-0367) |

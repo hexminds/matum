@@ -14,6 +14,33 @@ use compiler::asm_buf;
 /* is_posix != 0 selects Tatum/NASM directive syntax (linux-x64 / darwin-x64).
  * is_posix == 0 preserves byte-identical MASM directive syntax (win64 / 8086-rom). */
 
+public unsafe function emit_linux_header(ab: pointer(asm_buf::AsmBuf), nasm_compat: i32): void {
+    asm_buf::buf_str(ab, "bits 64\n");
+    if (nasm_compat != 0) {
+        asm_buf::buf_str(ab, "default rel\n");
+    }
+}
+
+public function mem_qword(is_posix: i32): String {
+    if (is_posix != 0) { return "qword "; }
+    return "qword ptr ";
+}
+
+public function mem_dword(is_posix: i32): String {
+    if (is_posix != 0) { return "dword "; }
+    return "dword ptr ";
+}
+
+public function mem_word(is_posix: i32): String {
+    if (is_posix != 0) { return "word "; }
+    return "word ptr ";
+}
+
+public function mem_byte(is_posix: i32): String {
+    if (is_posix != 0) { return "byte "; }
+    return "byte ptr ";
+}
+
 public unsafe function emit_section_data(ab: pointer(asm_buf::AsmBuf), is_posix: i32): void {
     if (is_posix != 0) {
         asm_buf::buf_str(ab, "section .data\n");
@@ -1595,6 +1622,7 @@ unsafe function find_sub_in_line(buf: pointer(byte), off: i32, len: i32, lit: St
     return -1;
 }
 
+/* Retained solely for convert_masm_to_darwin() until CM-12 S2b migrates Darwin. */
 unsafe function emit_line_strip_ptr(ab: pointer(asm_buf::AsmBuf), buf: pointer(byte), off: i32, len: i32): void {
     let i: i32 = 0;
     while (i < len) {
@@ -1607,47 +1635,6 @@ unsafe function emit_line_strip_ptr(ab: pointer(asm_buf::AsmBuf), buf: pointer(b
         }
     }
     asm_buf::buf_ch(ab, 10);
-}
-
-/* CM-12 S3a (TC-0369): directive rewriting (EXTERN/PUBLIC/PROC/ENDP/.data/.code/END)
- * and emit_linux_win64_shims() have been removed from this pass. What remains is
- * strictly operand normalization (MASM `<size> ptr` strip and bare `lea reg, sym`
- * -> `[rel sym]` wrapping) until S3b replaces the remaining 437 `<size> ptr` sites. */
-public unsafe function normalize_linux_operands(src_ab: pointer(asm_buf::AsmBuf), out_ab: pointer(asm_buf::AsmBuf), nasm_compat: i32): void {
-    asm_buf::buf_str(out_ab, "bits 64\n");
-    if (nasm_compat != 0) {
-        asm_buf::buf_str(out_ab, "default rel\n");
-    }
-    let buf: pointer(byte) = src_ab.data;
-    let total: i32 = src_ab.len;
-    let pos: i32 = 0;
-    while (pos < total) {
-        let start: i32 = pos;
-        while (pos < total && cast(i32, dereference(buf + pos)) != 10) {
-            pos = pos + 1;
-        }
-        let llen: i32 = pos - start;
-        if (pos < total) { pos = pos + 1; }
-        if (llen > 0 && cast(i32, dereference(buf + (start + llen - 1))) == 13) {
-            llen = llen - 1;
-        }
-
-        if (llen == 0) {
-            asm_buf::buf_ch(out_ab, 10);
-            continue;
-        }
-        if (line_starts_with(buf, start, llen, "    lea ") != 0) {
-            let comma: i32 = find_sub_in_line(buf, start, llen, ", ");
-            if (comma > 0 && comma + 2 < llen && cast(i32, dereference(buf + (start + comma + 2))) != 91) {
-                asm_buf::buf_span(out_ab, buf, start, comma + 2);
-                asm_buf::buf_str(out_ab, "[rel ");
-                asm_buf::buf_span(out_ab, buf, start + comma + 2, llen - (comma + 2));
-                asm_buf::buf_str(out_ab, "]\n");
-                continue;
-            }
-        }
-        emit_line_strip_ptr(out_ab, buf, start, llen);
-    }
 }
 
 /* ===== ADR-0054 / TC-0194（MAC-10）：Darwin（macOS x86_64）宿主目标 =====

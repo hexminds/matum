@@ -2854,7 +2854,7 @@ unsafe function emit_enum_payload_arg(cg: pointer(codegen_ctx::CodegenCtx), arg_
         } else {
             let _ = emit_lvalue_addr(cg, arg_idx);
         }
-        ab_str(ab, "    mov rdx, rax\n    mov rcx, qword ptr [rsp]\n");
+        ab_str(ab, "    mov rdx, rax\n    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n");
         if (abs_off != 0) {
             ab_str(ab, "    add rcx, ");
             ab_int(ab, cast(i64, abs_off));
@@ -2867,11 +2867,11 @@ unsafe function emit_enum_payload_arg(cg: pointer(codegen_ctx::CodegenCtx), arg_
     }
     if (ptag == TY_F32() || ptag == TY_F64()) {
         emit_expr_as_type(cg, arg_idx, ptag);
-        ab_str(ab, "    mov r11, qword ptr [rsp]\n");
+        ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n");
         if (ptag == TY_F32()) {
-            ab_str(ab, "    movss dword ptr [r11 + ");
+            ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11 + ");
         } else {
-            ab_str(ab, "    movsd qword ptr [r11 + ");
+            ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11 + ");
         }
         ab_int(ab, cast(i64, abs_off));
         ab_str(ab, "], xmm0\n");
@@ -2888,11 +2888,11 @@ unsafe function emit_enum_payload_arg(cg: pointer(codegen_ctx::CodegenCtx), arg_
         elseif (atag == TY_I32()) { ab_str(ab, "    movsxd rax, eax\n"); }
         elseif (atag == TY_U32()) { ab_str(ab, "    mov eax, eax\n"); }
     }
-    ab_str(ab, "    mov r11, qword ptr [rsp]\n");
-    if (sz == 1) { ab_str(ab, "    mov byte ptr [r11 + "); }
-    elseif (sz == 2) { ab_str(ab, "    mov word ptr [r11 + "); }
-    elseif (sz == 4) { ab_str(ab, "    mov dword ptr [r11 + "); }
-    else { ab_str(ab, "    mov qword ptr [r11 + "); }
+    ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n");
+    if (sz == 1) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11 + "); }
+    elseif (sz == 2) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11 + "); }
+    elseif (sz == 4) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11 + "); }
+    else { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11 + "); }
     ab_int(ab, cast(i64, abs_off));
     if (sz == 1) { ab_str(ab, "], al\n"); }
     elseif (sz == 2) { ab_str(ab, "], ax\n"); }
@@ -2990,7 +2990,7 @@ unsafe function emit_enum_ctor_to(cg: pointer(codegen_ctx::CodegenCtx), idx: i32
 
     let ev: i64 = 0;
     if (find_enum_val(cg, ei, vo, vl, address(ev)) == 0) { return; }
-    ab_str(ab, "    mov r11, qword ptr [rsp]\n    mov dword ptr [r11], ");
+    ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11], ");
     ab_int(ab, ev);
     ab_ch(ab, 10);
 
@@ -3385,7 +3385,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
     }
 
     let ok_lbl: i32 = new_label(cg);
-    ab_str(ab, "    movsxd rax, dword ptr [rbp - ");
+    ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, res_slot));
     ab_str(ab, "]\n    cmp rax, ");
     ab_int(ab, src_err_v);
@@ -3403,20 +3403,20 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
         if (agg_ref_is_block(cg, err_agg) != 0) { err_blk = 1; }
     }
 
-    ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+    ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, cg.cur_sret_slot));
     ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
     ab_int(ab, cast(i64, fn_sz));
     ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n");
 
-    ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+    ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, cg.cur_sret_slot));
-    ab_str(ab, "]\n    mov dword ptr [rcx], ");
+    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rcx], ");
     ab_int(ab, src_err_v);
     ab_ch(ab, 10);
 
     /* 改用 fn_err_v 作为目标判别位（兼容 Ok/Err 显式赋值不同的枚举） */
-    ab_str(ab, "    mov dword ptr [rcx], ");
+    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rcx], ");
     ab_int(ab, fn_err_v);
     ab_ch(ab, 10);
     if (err_blk != 0) {
@@ -3430,7 +3430,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
             ab_int(ab, cast(i64, src_err_off));
             ab_ch(ab, 10);
         }
-        ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+        ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, cg.cur_sret_slot));
         ab_str(ab, "]\n");
         if (fn_err_off != 0) {
@@ -3451,7 +3451,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
             ab_ch(ab, 10);
         }
         emit_load_sized(ab, err_sz);
-        ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+        ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, cg.cur_sret_slot));
         ab_str(ab, "]\n");
         if (fn_err_off != 0) {
@@ -3465,7 +3465,7 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
     if (cg.defer_count > 0) {
         unwind_defers(cg, 0, 1);
     }
-    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, cg.cur_sret_slot));
     ab_str(ab, "]\n    jmp ");
     emit_lbl(ab, cg.fn_ret_lbl);
@@ -3484,9 +3484,9 @@ unsafe function emit_question(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): v
     }
     if (ok_agg >= 0) { return; }
     if (t_ok == TY_F32()) {
-        ab_str(ab, "    movss xmm0, dword ptr [rax]\n");
+        ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n");
     } elseif (t_ok == TY_F64()) {
-        ab_str(ab, "    movsd xmm0, qword ptr [rax]\n");
+        ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n");
     } else {
         emit_load_sized(ab, ty_size(t_ok));
     }
@@ -3820,27 +3820,27 @@ unsafe function emit_lvalue_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32)
 unsafe function type_tokens_name(cg: pointer(codegen_ctx::CodegenCtx), ab: pointer(asm_buf::AsmBuf), t: i32, last: i32): void;
 
 unsafe function emit_load_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
-    if (sz == 16) { ab_str(ab, "    mov rdx, qword ptr [rax + 8]\n    mov rax, qword ptr [rax]\n"); }
-    elseif (sz == 1) { ab_str(ab, "    movzx rax, byte ptr [rax]\n"); }
-    elseif (sz == 2) { ab_str(ab, "    movzx rax, word ptr [rax]\n"); }
-    elseif (sz == 4) { ab_str(ab, "    movsxd rax, dword ptr [rax]\n"); }
-    else { ab_str(ab, "    mov rax, qword ptr [rax]\n"); }
+    if (sz == 16) { ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax + 8]\n    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    elseif (sz == 1) { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    elseif (sz == 2) { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    elseif (sz == 4) { ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    else { ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n"); }
 }
 
 unsafe function emit_store_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
     // rcx = addr, rax/rdx = value
-    if (sz == 16) { ab_str(ab, "    mov qword ptr [rcx], rax\n    mov qword ptr [rcx + 8], rdx\n"); }
-    elseif (sz == 1) { ab_str(ab, "    mov byte ptr [rcx], al\n"); }
-    elseif (sz == 2) { ab_str(ab, "    mov word ptr [rcx], ax\n"); }
-    elseif (sz == 4) { ab_str(ab, "    mov dword ptr [rcx], eax\n"); }
-    else { ab_str(ab, "    mov qword ptr [rcx], rax\n"); }
+    if (sz == 16) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rcx], rax\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rcx + 8], rdx\n"); }
+    elseif (sz == 1) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rcx], al\n"); }
+    elseif (sz == 2) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rcx], ax\n"); }
+    elseif (sz == 4) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rcx], eax\n"); }
+    else { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rcx], rax\n"); }
 }
 
 unsafe function emit_load_unsigned_sized(ab: pointer(asm_buf::AsmBuf), sz: i32): void {
-    if (sz == 1) { ab_str(ab, "    movzx rax, byte ptr [rax]\n"); }
-    elseif (sz == 2) { ab_str(ab, "    movzx rax, word ptr [rax]\n"); }
-    elseif (sz == 4) { ab_str(ab, "    mov eax, dword ptr [rax]\n"); }
-    else { ab_str(ab, "    mov rax, qword ptr [rax]\n"); }
+    if (sz == 1) { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    elseif (sz == 2) { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    elseif (sz == 4) { ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); }
+    else { ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n"); }
 }
 
 unsafe function bitfield_raw_mask_i64(w: i32): i64 {
@@ -4326,12 +4326,12 @@ unsafe function l2_try_emit_arr_or_slice_method(cg: pointer(codegen_ctx::Codegen
         let _ = emit_lvalue_addr(cg, callee.a);
         push_live_rax(ab); /* base ptr to Slice/Str struct */
         emit_expr(cg, arg0_idx);
-        ab_str(ab, "    mov rcx, qword ptr [rsp]\n");
+        ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n");
         if (is_get != 0 || is_set != 0) {
-            ab_str(ab, "    mov r10, qword ptr [rcx + 8]\n");
+            ab_str(ab, "    mov r10, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rcx + 8]\n");
             emit_rt_slice_bounds_check_l2(cg, np.line);
         }
-        ab_str(ab, "    mov rcx, qword ptr [rcx]\n    add rsp, 16\n    add rax, rcx\n");
+        ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rcx]\n    add rsp, 16\n    add rax, rcx\n");
         if (is_get != 0 || is_get_u != 0) {
             emit_load_sized(ab, 1, 1);
         } elseif (arg0_np != null && arg0_np.next >= 0) {
@@ -4692,11 +4692,11 @@ unsafe function dyn_emit_as_dynamic_to_addr(cg: pointer(codegen_ctx::CodegenCtx)
         return 0;
     }
     emit_expr(cg, a1_idx);
-    ab_str(ab, "    mov r11, qword ptr [rbp - ");
+    ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, dst_addr_slot));
-    ab_str(ab, "]\n    mov qword ptr [r11], rax\n    lea rax, ");
+    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rax\n    lea rax, ");
     ab_span(ab, vname.data, 0, vname.len);
-    ab_str(ab, "\n    mov qword ptr [r11 + 8], rax\n");
+    ab_str(ab, "\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11 + 8], rax\n");
     asm_buf::asm_buf_free(address(vname));
     return 1;
 }
@@ -4727,11 +4727,11 @@ unsafe function dyn_try_emit_method_call(cg: pointer(codegen_ctx::CodegenCtx), c
     let data_slot: i32 = cg.next_slot;
     cg.next_slot = cg.next_slot + 8;
     let fn_slot: i32 = cg.next_slot;
-    ab_str(ab, "    mov r10, qword ptr [rax]\n    mov qword ptr [rbp - ");
+    ab_str(ab, "    mov r10, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, data_slot));
-    ab_str(ab, "], r10\n    mov r10, qword ptr [rax + 8]\n    mov r10, qword ptr [r10 + ");
+    ab_str(ab, "], r10\n    mov r10, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax + 8]\n    mov r10, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r10 + ");
     ab_int(ab, cast(i64, slot_idx * 8));
-    ab_str(ab, "]\n    mov qword ptr [rbp - ");
+    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, fn_slot));
     ab_str(ab, "], r10\n");
     let ac: i32 = 0;
@@ -4747,19 +4747,19 @@ unsafe function dyn_try_emit_method_call(cg: pointer(codegen_ctx::CodegenCtx), c
      * Win64 路径保持 rcx/rdx/r8/r9 + shadow space 不变。 */
     let dyn_sysv: i32 = abi_is_sysv(get_default_abi());
     if (dyn_sysv != 0) {
-        if (ac >= 3) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
-        if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
-        if (ac >= 1) { ab_str(ab, "    mov rsi, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+        if (ac >= 3) { ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+        if (ac >= 2) { ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+        if (ac >= 1) { ab_str(ab, "    mov rsi, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
         if (ac > 0) { ab_str(ab, "    add rsp, "); ab_int(ab, cast(i64, 16 * ac)); ab_ch(ab, 10); }
-        ab_str(ab, "    mov rdi, qword ptr [rbp - ");
+        ab_str(ab, "    mov rdi, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, data_slot));
         ab_str(ab, "]\n");
     } else {
-        if (ac >= 3) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
-        if (ac >= 2) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
-        if (ac >= 1) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+        if (ac >= 3) { ab_str(ab, "    mov r9, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+        if (ac >= 2) { ab_str(ab, "    mov r8, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+        if (ac >= 1) { ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
         if (ac > 0) { ab_str(ab, "    add rsp, "); ab_int(ab, cast(i64, 16 * ac)); ab_ch(ab, 10); }
-        ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+        ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, data_slot));
         ab_str(ab, "]\n");
     }
@@ -4767,7 +4767,7 @@ unsafe function dyn_try_emit_method_call(cg: pointer(codegen_ctx::CodegenCtx), c
     ab_int(ab, cast(i64, fn_slot));
     ab_str(ab, "]\n");
     if (dyn_sysv == 0) { ab_str(ab, "    sub rsp, 32\n"); }
-    ab_str(ab, "    call qword ptr [rax]\n");
+    ab_str(ab, "    call "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n");
     if (dyn_sysv == 0) { ab_str(ab, "    add rsp, 32\n"); }
     return 1;
 }
@@ -4788,7 +4788,7 @@ unsafe function emit_lvalue_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32)
             let aslot: i32 = cg.next_slot;
             ab_str(ab, "    lea rax, [rbp - ");
             ab_int(ab, cast(i64, dslot));
-            ab_str(ab, "]\n    mov qword ptr [rbp - ");
+            ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, aslot));
             ab_str(ab, "], rax\n");
             let _ = dyn_emit_as_dynamic_to_addr(cg, idx, aslot);
@@ -4871,7 +4871,7 @@ unsafe function emit_lvalue_addr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32)
                     ab_int(ab, cast(i64, dereference(cg.loc_slots + li)));
                     ab_str(ab, "]\n");
                 } else {
-                    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, dereference(cg.loc_slots + li)));
                     ab_str(ab, "]\n");
                 }
@@ -6696,9 +6696,9 @@ unsafe function emit_call_builtin_panic(cg: pointer(codegen_ctx::CodegenCtx), ca
     push_live_rax(ab);
     /* TC-0365：panic 实参寄存器随默认 ABI（SysV=rdi / Win64=rcx）。 */
     if (abi_is_sysv(get_default_abi()) != 0) {
-        ab_str(ab, "    mov rdi, qword ptr [rsp + 0]\n    add rsp, 16\n");
+        ab_str(ab, "    mov rdi, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + 0]\n    add rsp, 16\n");
     } else {
-        ab_str(ab, "    mov rcx, qword ptr [rsp + 0]\n    add rsp, 16\n");
+        ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + 0]\n    add rsp, 16\n");
     }
     ab_str(ab, "    sub rsp, 32\n    call ");
     if (hfi >= 0) {
@@ -6760,7 +6760,7 @@ unsafe function emit_call_builtin_print(cg: pointer(codegen_ctx::CodegenCtx), ca
         return;
     }
     emit_expr(cg, arg_idx);
-        ab_str(ab, "    sub rsp, 16\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __mtm_w64_str_len\n    mov rcx, qword ptr [rsp]\n    mov edx, eax\n    add rsp, 16\n    call __mtm_w64_print_str\n");
+        ab_str(ab, "    sub rsp, 16\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp], rax\n    mov rcx, rax\n    call __mtm_w64_str_len\n    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n    mov edx, eax\n    add rsp, 16\n    call __mtm_w64_print_str\n");
         if (with_nl != 0) {
             ab_str(ab, "    call __matum_print_nl\n");
         }
@@ -6940,10 +6940,10 @@ unsafe function emit_atomic_call(cg: pointer(codegen_ctx::CodegenCtx), call_idx:
         emit_expr(cg, arg1);
         if (ord == 0) {
             ab_str(ab, "    pop r11\n    add rsp, 8\n");
-            if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
-            elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
-            elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
-            else { ab_str(ab, "    lock xchg qword ptr [r11], rax\n"); }
+            if (sz == 1) { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11], al\n"); }
+            elseif (sz == 2) { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11], ax\n"); }
+            elseif (sz == 4) { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11], eax\n"); }
+            else { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rax\n"); }
         } else {
             ab_str(ab, "    pop rcx\n    add rsp, 8\n");
             emit_store_sized(ab, sz);
@@ -6956,15 +6956,15 @@ unsafe function emit_atomic_call(cg: pointer(codegen_ctx::CodegenCtx), call_idx:
         emit_expr(cg, arg1);
         ab_str(ab, "    pop r11\n    add rsp, 8\n");
         if (ak == 3) {
-            if (sz == 1) { ab_str(ab, "    lock xadd byte ptr [r11], al\n"); }
-            elseif (sz == 2) { ab_str(ab, "    lock xadd word ptr [r11], ax\n"); }
-            elseif (sz == 4) { ab_str(ab, "    lock xadd dword ptr [r11], eax\n"); }
-            else { ab_str(ab, "    lock xadd qword ptr [r11], rax\n"); }
+            if (sz == 1) { ab_str(ab, "    lock xadd "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11], al\n"); }
+            elseif (sz == 2) { ab_str(ab, "    lock xadd "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11], ax\n"); }
+            elseif (sz == 4) { ab_str(ab, "    lock xadd "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11], eax\n"); }
+            else { ab_str(ab, "    lock xadd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rax\n"); }
         } else {
-            if (sz == 1) { ab_str(ab, "    lock xchg byte ptr [r11], al\n"); }
-            elseif (sz == 2) { ab_str(ab, "    lock xchg word ptr [r11], ax\n"); }
-            elseif (sz == 4) { ab_str(ab, "    lock xchg dword ptr [r11], eax\n"); }
-            else { ab_str(ab, "    lock xchg qword ptr [r11], rax\n"); }
+            if (sz == 1) { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11], al\n"); }
+            elseif (sz == 2) { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11], ax\n"); }
+            elseif (sz == 4) { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11], eax\n"); }
+            else { ab_str(ab, "    lock xchg "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rax\n"); }
         }
         emit_atomic_extend(ab, sz);
         return;
@@ -6979,10 +6979,10 @@ unsafe function emit_atomic_call(cg: pointer(codegen_ctx::CodegenCtx), call_idx:
     ab_str(ab, "    mov rcx, rax\n");
     ab_str(ab, "    pop rax\n");
     ab_str(ab, "    pop r11\n");
-    if (sz == 1) { ab_str(ab, "    lock cmpxchg byte ptr [r11], cl\n"); }
-    elseif (sz == 2) { ab_str(ab, "    lock cmpxchg word ptr [r11], cx\n"); }
-    elseif (sz == 4) { ab_str(ab, "    lock cmpxchg dword ptr [r11], ecx\n"); }
-    else { ab_str(ab, "    lock cmpxchg qword ptr [r11], rcx\n"); }
+    if (sz == 1) { ab_str(ab, "    lock cmpxchg "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11], cl\n"); }
+    elseif (sz == 2) { ab_str(ab, "    lock cmpxchg "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11], cx\n"); }
+    elseif (sz == 4) { ab_str(ab, "    lock cmpxchg "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11], ecx\n"); }
+    else { ab_str(ab, "    lock cmpxchg "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11], rcx\n"); }
     ab_str(ab, "    sete al\n    movzx eax, al\n");
 }
 
@@ -7602,8 +7602,8 @@ unsafe function emit_tuple_lit_addr_ex(cg: pointer(codegen_ctx::CodegenCtx), idx
                     ab_int(ab, cast(i64, foff));
                     ab_ch(ab, 10);
                 }
-                if (ft == TY_F32()) { ab_str(ab, "    movss dword ptr [rdx], xmm0\n"); }
-                else { ab_str(ab, "    movsd qword ptr [rdx], xmm0\n"); }
+                if (ft == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rdx], xmm0\n"); }
+                else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rdx], xmm0\n"); }
             } else {
                 emit_expr_as_type(cg, child, ft);
                 ab_str(ab, "    lea rdx, [rbp - ");
@@ -7614,10 +7614,10 @@ unsafe function emit_tuple_lit_addr_ex(cg: pointer(codegen_ctx::CodegenCtx), idx
                     ab_int(ab, cast(i64, foff));
                     ab_ch(ab, 10);
                 }
-                if (fsz == 1) { ab_str(ab, "    mov byte ptr [rdx], al\n"); }
-                elseif (fsz == 2) { ab_str(ab, "    mov word ptr [rdx], ax\n"); }
-                elseif (fsz == 4) { ab_str(ab, "    mov dword ptr [rdx], eax\n"); }
-                else { ab_str(ab, "    mov qword ptr [rdx], rax\n"); }
+                if (fsz == 1) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rdx], al\n"); }
+                elseif (fsz == 2) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rdx], ax\n"); }
+                elseif (fsz == 4) { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rdx], eax\n"); }
+                else { ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rdx], rax\n"); }
             }
         }
         let cnn: pointer(ast::AstNode) = ast::ast_get(cg.pool, child);
@@ -7724,7 +7724,7 @@ unsafe function emit_tup_pattern(cg: pointer(codegen_ctx::CodegenCtx), pat_idx: 
             g_mb_count = g_mb_count + 1;
         }
         if (ft == TY_UNIT()) { return 1; }
-        ab_str(ab, "    mov r11, qword ptr [rbp - ");
+        ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, base_slot));
         ab_str(ab, "]\n");
         if (tot_off != 0) {
@@ -7739,24 +7739,24 @@ unsafe function emit_tup_pattern(cg: pointer(codegen_ctx::CodegenCtx), pat_idx: 
             ab_int(ab, cast(i64, fsz));
             ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
         } elseif (ft == TY_F32() || ft == TY_F64()) {
-            if (ft == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [r11]\n    movss dword ptr [rbp - "); }
-            else { ab_str(ab, "    movsd xmm0, qword ptr [r11]\n    movsd qword ptr [rbp - "); }
+            if (ft == TY_F32()) { ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11]\n    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+            else { ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11]\n    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
             ab_int(ab, cast(i64, bslot));
             ab_str(ab, "], xmm0\n");
         } else {
             if (fsz == 1) {
-                if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsx rax, byte ptr [r11]\n"); }
-                else { ab_str(ab, "    movzx rax, byte ptr [r11]\n"); }
+                if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11]\n"); }
+                else { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[r11]\n"); }
             } elseif (fsz == 2) {
-                if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsx rax, word ptr [r11]\n"); }
-                else { ab_str(ab, "    movzx rax, word ptr [r11]\n"); }
+                if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11]\n"); }
+                else { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[r11]\n"); }
             } elseif (fsz == 4) {
-                if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsxd rax, dword ptr [r11]\n"); }
-                else { ab_str(ab, "    mov eax, dword ptr [r11]\n"); }
+                if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11]\n"); }
+                else { ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11]\n"); }
             } else {
-                ab_str(ab, "    mov rax, qword ptr [r11]\n");
+                ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11]\n");
             }
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, bslot));
             ab_str(ab, "], rax\n");
         }
@@ -7765,7 +7765,7 @@ unsafe function emit_tup_pattern(cg: pointer(codegen_ctx::CodegenCtx), pat_idx: 
     if (pat.kind == ast::AST_NUMBER()) {
         if (fail_lbl < 0) { return 1; }
         let lit: i64 = parse_int_span(cg.src, pat.text_off, pat.text_len);
-        ab_str(ab, "    mov r11, qword ptr [rbp - ");
+        ab_str(ab, "    mov r11, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, base_slot));
         ab_str(ab, "]\n");
         if (tot_off != 0) {
@@ -7774,12 +7774,12 @@ unsafe function emit_tup_pattern(cg: pointer(codegen_ctx::CodegenCtx), pat_idx: 
             ab_ch(ab, 10);
         }
         if (fsz == 8) {
-            ab_str(ab, "    mov rax, qword ptr [r11]\n    mov rcx, ");
+            ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[r11]\n    mov rcx, ");
             ab_int(ab, lit);
             ab_str(ab, "\n    cmp rax, rcx\n    jne ");
         } else {
-            if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsxd rax, dword ptr [r11]\n"); }
-            else { ab_str(ab, "    mov eax, dword ptr [r11]\n"); }
+            if (ty_is_signed_int(ft) != 0) { ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11]\n"); }
+            else { ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[r11]\n"); }
             ab_str(ab, "    cmp rax, ");
             ab_int(ab, lit);
             ab_str(ab, "\n    jne ");
@@ -7826,7 +7826,7 @@ unsafe function tuple_payload_bind_emit(cg: pointer(codegen_ctx::CodegenCtx), pa
     }
     cg.next_slot = cg.next_slot + 8;
     let addr_slot: i32 = cg.next_slot;
-    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, base_slot));
     ab_str(ab, "]\n");
     if (abs_off != 0) {
@@ -7834,7 +7834,7 @@ unsafe function tuple_payload_bind_emit(cg: pointer(codegen_ctx::CodegenCtx), pa
         ab_int(ab, cast(i64, abs_off));
         ab_ch(ab, 10);
     }
-    ab_str(ab, "    mov qword ptr [rbp - ");
+    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, addr_slot));
     ab_str(ab, "], rax\n");
     let child: i32 = pat.child_head;
@@ -7973,18 +7973,18 @@ unsafe function emit_tuple_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32,
     } else {
         let _ = emit_lvalue_addr(cg, mn.a);
     }
-    ab_str(ab, "    mov qword ptr [rbp - ");
+    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, base_slot));
     ab_str(ab, "], rax\n");
     if (is_agg_result == 0) {
         if (ty_is_float(result_ty) != 0) {
             ab_str(ab, "    xorpd xmm0, xmm0\n");
-            if (result_ty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
-            else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+            if (result_ty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+            else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], xmm0\n");
         } else {
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], 0\n");
         }
@@ -8010,13 +8010,13 @@ unsafe function emit_tuple_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32,
             ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
         } elseif (ty_is_float(result_ty) != 0) {
             emit_expr_as_type(cg, ap.a, result_ty);
-            if (result_ty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
-            else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+            if (result_ty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+            else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], xmm0\n");
         } else {
             emit_expr_as_type(cg, ap.a, result_ty);
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], rax\n");
         }
@@ -8037,12 +8037,12 @@ unsafe function emit_tuple_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32,
         ab_int(ab, cast(i64, rslot));
         ab_str(ab, "]\n");
     } elseif (ty_is_float(result_ty) != 0) {
-        if (result_ty == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rbp - "); }
-        else { ab_str(ab, "    movsd xmm0, qword ptr [rbp - "); }
+        if (result_ty == TY_F32()) { ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+        else { ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
         ab_int(ab, cast(i64, rslot));
         ab_str(ab, "]\n");
     } else {
-        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, rslot));
         ab_str(ab, "]\n");
     }
@@ -8295,23 +8295,23 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
     }
 
     let _ = emit_lvalue_addr(cg, mn.a);
-    ab_str(ab, "    mov qword ptr [rbp - ");
+    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, base_slot));
     ab_str(ab, "], rax\n");
-    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, base_slot));
-    ab_str(ab, "]\n    movsxd rax, dword ptr [rax]\n    mov qword ptr [rbp - ");
+    ab_str(ab, "]\n    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
     ab_int(ab, cast(i64, tag_slot));
     ab_str(ab, "], rax\n");
     if (is_agg_result == 0) {
         if (ty_is_float(result_ty) != 0) {
             ab_str(ab, "    xorpd xmm0, xmm0\n");
-            if (result_ty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
-            else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+            if (result_ty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+            else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], xmm0\n");
         } else {
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], 0\n");
         }
@@ -8330,7 +8330,7 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
             let ord: i32 = enum_find_variant(cg, ei, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx), address(item));
             let ev: i64 = 0;
             let _ = find_enum_val(cg, ei, tok_off(cg, ap.tok_idx), tok_len(cg, ap.tok_idx), address(ev));
-            ab_str(ab, "    mov rax, qword ptr [rbp - ");
+            ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, tag_slot));
             ab_str(ab, "]\n    cmp rax, ");
             ab_int(ab, ev);
@@ -8381,7 +8381,7 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
                             let abs_off: i32 = poff + off;
                             if (pagg >= 0) {
                                 /* ADR-0048：聚合负载按值复制到带名义名的隐藏局部 */
-                                ab_str(ab, "    mov rdx, qword ptr [rbp - ");
+                                ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                                 ab_int(ab, cast(i64, base_slot));
                                 ab_str(ab, "]\n");
                                 if (abs_off != 0) {
@@ -8395,7 +8395,7 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
                                 ab_int(ab, cast(i64, psz));
                                 ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n");
                             } else {
-                            ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                            ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                             ab_int(ab, cast(i64, base_slot));
                             ab_str(ab, "]\n");
                             if (abs_off != 0) {
@@ -8404,27 +8404,27 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
                                 ab_ch(ab, 10);
                             }
                             if (ptag == TY_F32()) {
-                                ab_str(ab, "    movss xmm0, dword ptr [rax]\n    movss dword ptr [rbp - ");
+                                ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - ");
                                 ab_int(ab, cast(i64, bslot));
                                 ab_str(ab, "], xmm0\n");
                             } elseif (ptag == TY_F64()) {
-                                ab_str(ab, "    movsd xmm0, qword ptr [rax]\n    movsd qword ptr [rbp - ");
+                                ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                                 ab_int(ab, cast(i64, bslot));
                                 ab_str(ab, "], xmm0\n");
                             } else {
                                 if (ty_size(ptag) == 1) {
-                                    if (ty_is_signed_int(ptag) != 0) { ab_str(ab, "    movsx rax, byte ptr [rax]\n"); }
-                                    else { ab_str(ab, "    movzx rax, byte ptr [rax]\n"); }
+                                    if (ty_is_signed_int(ptag) != 0) { ab_str(ab, "    movsx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rax]\n"); }
+                                    else { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rax]\n"); }
                                 } elseif (ty_size(ptag) == 2) {
-                                    if (ty_is_signed_int(ptag) != 0) { ab_str(ab, "    movsx rax, word ptr [rax]\n"); }
-                                    else { ab_str(ab, "    movzx rax, word ptr [rax]\n"); }
+                                    if (ty_is_signed_int(ptag) != 0) { ab_str(ab, "    movsx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rax]\n"); }
+                                    else { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rax]\n"); }
                                 } elseif (ty_size(ptag) == 4) {
-                                    if (ty_is_signed_int(ptag) != 0) { ab_str(ab, "    movsxd rax, dword ptr [rax]\n"); }
-                                    else { ab_str(ab, "    mov eax, dword ptr [rax]\n"); }
+                                    if (ty_is_signed_int(ptag) != 0) { ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); }
+                                    else { ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); }
                                 } else {
-                                    ab_str(ab, "    mov rax, qword ptr [rax]\n");
+                                    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n");
                                 }
-                                ab_str(ab, "    mov qword ptr [rbp - ");
+                                ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                                 ab_int(ab, cast(i64, bslot));
                                 ab_str(ab, "], rax\n");
                             }
@@ -8454,13 +8454,13 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
             }
         } elseif (ty_is_float(result_ty) != 0) {
             if (ap.a >= 0) { emit_expr_as_type(cg, ap.a, result_ty); }
-            if (result_ty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
-            else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+            if (result_ty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+            else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], xmm0\n");
         } else {
             if (ap.a >= 0) { emit_expr_as_type(cg, ap.a, result_ty); }
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, rslot));
             ab_str(ab, "], rax\n");
         }
@@ -8482,12 +8482,12 @@ unsafe function emit_match(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void
         ab_int(ab, cast(i64, rslot));
         ab_str(ab, "]\n");
     } elseif (ty_is_float(result_ty) != 0) {
-        if (result_ty == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rbp - "); }
-        else { ab_str(ab, "    movsd xmm0, qword ptr [rbp - "); }
+        if (result_ty == TY_F32()) { ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+        else { ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
         ab_int(ab, cast(i64, rslot));
         ab_str(ab, "]\n");
     } else {
-        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
         ab_int(ab, cast(i64, rslot));
         ab_str(ab, "]\n");
     }
@@ -8558,7 +8558,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         ab_str(ab, "matum_flt_");
         ab_int(ab, cast(i64, fid));
         codegen_target::emit_lea_sym_suffix(ab, is_posix_fl);
-        ab_str(ab, "    movsd xmm0, qword ptr [rax]\n");
+        ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n");
         return;
     }
 
@@ -8626,7 +8626,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let aslot: i32 = cg.next_slot;
             ab_str(ab, "    lea rax, [rbp - ");
             ab_int(ab, cast(i64, dslot));
-            ab_str(ab, "]\n    mov qword ptr [rbp - ");
+            ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, aslot));
             ab_str(ab, "], rax\n");
             let _ = dyn_emit_as_dynamic_to_addr(cg, idx, aslot);
@@ -8714,9 +8714,9 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             let slot: i32 = dereference(cg.loc_slots + li);
             if (dereference(cg.loc_is_arr + li) == 0 &&
                 is_pair_ty(dereference(cg.loc_type + li)) != 0) {
-                ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot));
-                ab_str(ab, "]\n    mov rdx, qword ptr [rbp - ");
+                ab_str(ab, "]\n    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot - 8));
                 ab_str(ab, "]\n");
                 return;
@@ -8726,27 +8726,27 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n");
             } elseif (dereference(cg.loc_type + li) == TY_F32()) {
-                ab_str(ab, "    movss xmm0, dword ptr [rbp - ");
+                ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n");
             } elseif (dereference(cg.loc_type + li) == TY_F64()) {
-                ab_str(ab, "    movsd xmm0, qword ptr [rbp - ");
+                ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n");
             } else {
                 let sz: i32 = dereference(cg.loc_sizes + li);
                 let is_u: i32 = dereference(cg.loc_is_unsigned + li);
                 if (sz == 1) {
-                    if (is_u != 0) { ab_str(ab, "    movzx rax, byte ptr [rbp - "); }
-                    else { ab_str(ab, "    movsx rax, byte ptr [rbp - "); }
+                    if (is_u != 0) { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rbp - "); }
+                    else { ab_str(ab, "    movsx rax, "); ab_str(ab, codegen_target::mem_byte(is_posix_target())); ab_str(ab, "[rbp - "); }
                 } elseif (sz == 2) {
-                    if (is_u != 0) { ab_str(ab, "    movzx rax, word ptr [rbp - "); }
-                    else { ab_str(ab, "    movsx rax, word ptr [rbp - "); }
+                    if (is_u != 0) { ab_str(ab, "    movzx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rbp - "); }
+                    else { ab_str(ab, "    movsx rax, "); ab_str(ab, codegen_target::mem_word(is_posix_target())); ab_str(ab, "[rbp - "); }
                 } elseif (sz == 4) {
-                    if (is_u != 0) { ab_str(ab, "    mov eax, dword ptr [rbp - "); }
-                    else { ab_str(ab, "    movsxd rax, dword ptr [rbp - "); }
+                    if (is_u != 0) { ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+                    else { ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
                 } else {
-                    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 }
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "]\n");
@@ -8767,9 +8767,9 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 if (dereference(cg.glob_is_arr + gi) != 0 || dereference(cg.glob_struct_idx + gi) >= 0 || esz > 8) {
                     return;
                 }
-                if (egt == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rax]\n"); return; }
-                if (egt == TY_F64()) { ab_str(ab, "    movsd xmm0, qword ptr [rax]\n"); return; }
-                if (esz == 4 && egt != TY_I32()) { ab_str(ab, "    mov eax, dword ptr [rax]\n"); }
+                if (egt == TY_F32()) { ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); return; }
+                if (egt == TY_F64()) { ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n"); return; }
+                if (esz == 4 && egt != TY_I32()) { ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); }
                 else { emit_load_sized(ab, esz); }
                 return;
             }
@@ -8781,9 +8781,9 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 codegen_target::emit_lea_sym_prefix(ab, "rdx", is_posix_gr);
                 ab_glob_sym(cg, ab, gi);
                 codegen_target::emit_lea_sym_suffix(ab, is_posix_gr);
-                ab_str(ab, "    mov rax, qword ptr [rdx]\n    mov rdx, qword ptr [rdx + 8]\n");
+                ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rdx]\n    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rdx + 8]\n");
             } else {
-                ab_str(ab, "    mov rax, qword ptr [");
+                ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
                 ab_glob_sym(cg, ab, gi);
                 ab_str(ab, "]\n");
             }
@@ -8796,7 +8796,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         if (si >= 0 && dereference(cg.sr.sym_kind + si) == 1) {
             check_cross_mod_vis(cg, xoff, xlen, np.line, np.col);
             add_ext_data_unique(cg, xoff, xlen);
-            ab_str(ab, "    mov rax, qword ptr [");
+            ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
             ab_mod_prefix(cg, ab, xoff, xlen, sym_owner_mod(cg, xoff, xlen));
             ab_span(ab, cg.src, xoff, xlen);
             ab_str(ab, "]\n");
@@ -8862,7 +8862,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     asm_buf::asm_buf_free(address(mbp));
                 }
                 add_ext_data_unique_mod(cg, moff, mlen, qm);
-                ab_str(ab, "    mov rax, qword ptr [");
+                ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
                 ab_mod_prefix(cg, ab, moff, mlen, qm);
                 ab_span(ab, cg.src, moff, mlen);
                 ab_str(ab, "]\n");
@@ -8969,8 +8969,8 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         }
         let sz: i32 = emit_lvalue_addr(cg, idx);
         let et: i32 = expr_type_tag(cg, idx, null);
-        if (et == TY_F32()) { ab_str(ab, "    movss xmm0, dword ptr [rax]\n"); }
-        elseif (et == TY_F64()) { ab_str(ab, "    movsd xmm0, qword ptr [rax]\n"); }
+        if (et == TY_F32()) { ab_str(ab, "    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n"); }
+        elseif (et == TY_F64()) { ab_str(ab, "    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]\n"); }
         else { emit_load_sized(ab, sz); }
         return;
     }
@@ -9304,15 +9304,15 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             if (ta == TY_F64() || tb == TY_F64()) { ft = TY_F64(); }
             emit_expr_as_type(cg, np.a, ft);
             if (ft == TY_F64()) {
-                ab_str(ab, "    sub rsp, 16\n    movsd qword ptr [rsp], xmm0\n");
+                ab_str(ab, "    sub rsp, 16\n    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp], xmm0\n");
             } else {
-                ab_str(ab, "    sub rsp, 16\n    movss dword ptr [rsp], xmm0\n");
+                ab_str(ab, "    sub rsp, 16\n    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rsp], xmm0\n");
             }
             emit_expr_as_type(cg, np.b, ft);
             if (ft == TY_F64()) {
-                ab_str(ab, "    movsd xmm1, xmm0\n    movsd xmm0, qword ptr [rsp]\n    add rsp, 16\n");
+                ab_str(ab, "    movsd xmm1, xmm0\n    movsd xmm0, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n    add rsp, 16\n");
             } else {
-                ab_str(ab, "    movss xmm1, xmm0\n    movss xmm0, dword ptr [rsp]\n    add rsp, 16\n");
+                ab_str(ab, "    movss xmm1, xmm0\n    movss xmm0, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rsp]\n    add rsp, 16\n");
             }
             if (opk == tokens::TK_PLUS()) {
                 if (ft == TY_F64()) { ab_str(ab, "    addsd xmm0, xmm1\n"); } else { ab_str(ab, "    addss xmm0, xmm1\n"); }
@@ -9462,7 +9462,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 return;
             }
             emit_expr(cg, callee.a);
-            ab_str(ab, "    sub rsp, 32\n    mov qword ptr [rsp], rax\n    mov rcx, rax\n    call __mtm_w64_str_len\n    mov rdx, rax\n    mov rax, qword ptr [rsp]\n    add rsp, 32\n");
+            ab_str(ab, "    sub rsp, 32\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp], rax\n    mov rcx, rax\n    call __mtm_w64_str_len\n    mov rdx, rax\n    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp]\n    add rsp, 32\n");
             return;
         }
         let fp_local: i32 = -1;
@@ -9688,7 +9688,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     /* ADR-0037: 带负载 enum 的 to_number 只取判别位 i32，不读负载区 */
                     if (expr_enum_idx(cg, np.child_head) >= 0) {
                         let _ = emit_lvalue_addr(cg, np.child_head);
-                        ab_str(ab, "    movsxd rax, dword ptr [rax]\n");
+                        ab_str(ab, "    movsxd rax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n");
                     } else {
                         emit_expr(cg, np.child_head);
                     }
@@ -9891,7 +9891,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     let sv_ptmp: i32 = alloc_temp_slot(cg, 8);
                     ab_str(ab, "    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, sv_sret_slot));
-                    ab_str(ab, "]\n    mov qword ptr [rbp - ");
+                    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, sv_ptmp));
                     ab_str(ab, "], rax\n");
                     sv_kind[sv_units] = 0;
@@ -9905,7 +9905,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                         let _ = emit_lvalue_addr(cg, m_recv_node);
                     }
                     let sv_rtmp: i32 = alloc_temp_slot(cg, 8);
-                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, sv_rtmp));
                     ab_str(ab, "], rax\n");
                     sv_kind[sv_units] = 0;
@@ -9926,9 +9926,9 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                         if (is_pair_ty(sv_conv_ty) == 0) { sv_conv_ty = sv_act_ty; }
                         emit_expr_as_type(cg, sv_cur, sv_conv_ty);
                         let sv_t128: i32 = alloc_temp_slot(cg, 16);
-                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, sv_t128));
-                        ab_str(ab, "], rax\n    mov qword ptr [rbp - ");
+                        ab_str(ab, "], rax\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, sv_t128 - 8));
                         ab_str(ab, "], rdx\n");
                         sv_kind[sv_units] = 0;
@@ -9953,8 +9953,8 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     if (sv_fty != 0) {
                         emit_expr_as_type(cg, sv_cur, sv_fty);
                         let sv_ftmp: i32 = alloc_temp_slot(cg, 8);
-                        if (sv_fty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
-                        else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+                        if (sv_fty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+                        else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
                         ab_int(ab, cast(i64, sv_ftmp));
                         ab_str(ab, "], xmm0\n");
                         sv_kind[sv_units] = 1;
@@ -9966,7 +9966,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                                (cg.en_is_generic == null || dereference(cg.en_is_generic + sv_blk_ei) == 0)) {
                         let _ = emit_enum_value_addr(cg, sv_cur, sv_blk_ei);
                         let sv_etmp: i32 = alloc_temp_slot(cg, 8);
-                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, sv_etmp));
                         ab_str(ab, "], rax\n");
                         sv_kind[sv_units] = 0;
@@ -9979,7 +9979,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                          * 供被调侧 prm_is_st mem_copy 搬入本地 16 字节槽。 */
                         let _ = emit_lvalue_addr(cg, sv_cur);
                         let sv_stmp: i32 = alloc_temp_slot(cg, 8);
-                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, sv_stmp));
                         ab_str(ab, "], rax\n");
                         sv_kind[sv_units] = 0;
@@ -9988,7 +9988,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     } else {
                         emit_expr(cg, sv_cur);
                         let sv_gtmp: i32 = alloc_temp_slot(cg, 8);
-                        ab_str(ab, "    mov qword ptr [rbp - ");
+                        ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, sv_gtmp));
                         ab_str(ab, "], rax\n");
                         sv_kind[sv_units] = 0;
@@ -10073,21 +10073,21 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                             if (sv_f32f[sv_i] != 0) { ab_str(ab, "    movss "); }
                             else { ab_str(ab, "    movsd "); }
                             ab_str(ab, sysv_xmm_reg(sv_reg[sv_i]));
-                            if (sv_f32f[sv_i] != 0) { ab_str(ab, ", dword ptr [rbp - "); }
-                            else { ab_str(ab, ", qword ptr [rbp - "); }
+                            if (sv_f32f[sv_i] != 0) { ab_str(ab, ", "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+                            else { ab_str(ab, ", "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
                             ab_int(ab, cast(i64, sv_slot[sv_i]));
                             ab_str(ab, "]\n");
                         } else {
                             ab_str(ab, "    mov ");
                             ab_str(ab, sysv_gp_reg(sv_reg[sv_i]));
-                            ab_str(ab, ", qword ptr [rbp - ");
+                            ab_str(ab, ", "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                             ab_int(ab, cast(i64, sv_slot[sv_i]));
                             ab_str(ab, "]\n");
                         }
                     } else {
-                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, sv_slot[sv_i]));
-                        ab_str(ab, "]\n    mov qword ptr [rsp + ");
+                        ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                         ab_int(ab, cast(i64, sv_stk[sv_i]));
                         ab_str(ab, "], rax\n");
                     }
@@ -10097,11 +10097,11 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                  * [rbp - fp_slot] 再 lea rax 指向该槽，供 call qword ptr [rax] 使用。 */
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
                     if (fp_local >= 0) {
-                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, dereference(cg.loc_slots + fp_local)));
                         ab_str(ab, "]\n");
                     } elseif (fp_global >= 0) {
-                        ab_str(ab, "    mov rax, qword ptr [");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
                         ab_glob_sym(cg, ab, fp_global);
                         ab_str(ab, "]\n");
                     } else {
@@ -10109,14 +10109,14 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     }
                     cg.next_slot = cg.next_slot + 8;
                     let fp_slot_sv: i32 = cg.next_slot;
-                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, fp_slot_sv));
                     ab_str(ab, "], rax\n    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, fp_slot_sv));
                     ab_str(ab, "]\n");
                 }
                 ab_str(ab, "    call ");
-                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 elseif (is_putchar) { ab_str(ab, "__matum_putchar"); }
                 elseif (is_print_int) { ab_str(ab, "__matum_print_i64"); }
@@ -10267,15 +10267,15 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
                 /* BUG-069 / TC-0171：实参区每槽 16 字节，槽 j（压栈序）的值在 [rsp + 16*(ac-1-j)]。 */
                 if (svb_sysv != 0) {
-                    if (ac >= 1) { ab_str(ab, "    mov rdi, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
-                    if (ac >= 2) { ab_str(ab, "    mov rsi, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
-                    if (ac >= 3) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
-                    if (ac >= 4) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
+                    if (ac >= 1) { ab_str(ab, "    mov rdi, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+                    if (ac >= 2) { ab_str(ab, "    mov rsi, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+                    if (ac >= 3) { ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+                    if (ac >= 4) { ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
                 } else {
-                if (ac >= 4) { ab_str(ab, "    mov r9, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
-                if (ac >= 3) { ab_str(ab, "    mov r8, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
-                if (ac >= 2) { ab_str(ab, "    mov rdx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
-                if (ac >= 1) { ab_str(ab, "    mov rcx, qword ptr [rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
+                if (ac >= 4) { ab_str(ab, "    mov r9, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 4))); ab_str(ab, "]\n"); }
+                if (ac >= 3) { ab_str(ab, "    mov r8, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 3))); ab_str(ab, "]\n"); }
+                if (ac >= 2) { ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 2))); ab_str(ab, "]\n"); }
+                if (ac >= 1) { ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + "); ab_int(ab, cast(i64, 16 * (ac - 1))); ab_str(ab, "]\n"); }
                 }
                 ab_str(ab, "    add rsp, ");
                 ab_int(ab, cast(i64, 16 * ac));
@@ -10284,11 +10284,11 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     /* ADR-0026：tatum/MASM 共同接受 call qword ptr [rax]；
                      * 先把函数指针落到暂存槽，再以槽地址间接调用。 */
                     if (fp_local >= 0) {
-                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, dereference(cg.loc_slots + fp_local)));
                         ab_str(ab, "]\n");
                     } elseif (fp_global >= 0) {
-                        ab_str(ab, "    mov rax, qword ptr [");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
                         ab_glob_sym(cg, ab, fp_global);
                         ab_str(ab, "]\n");
                     } else {
@@ -10296,7 +10296,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     }
                     cg.next_slot = cg.next_slot + 8;
                     let fp_slot: i32 = cg.next_slot;
-                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, fp_slot));
                     ab_str(ab, "], rax\n    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, fp_slot));
@@ -10304,7 +10304,7 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
                 if (svb_sysv == 0) { ab_str(ab, "    sub rsp, 32\n"); }
                 ab_str(ab, "    call ");
-                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]"); }
                 elseif (is_putchar) { ab_str(ab, "__matum_putchar"); }
                 elseif (is_print_int) { ab_str(ab, "__matum_print_i64"); }
                 elseif (is_print_chars) { ab_str(ab, "__matum_print_chars"); }
@@ -10356,29 +10356,29 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 while (si < ac) {
                     let src_off: i32 = 32 + stack_area + 16 * (ac - 1 - si);
                     let dst_off: i32 = 32 + (si - 4) * 8;
-                    ab_str(ab, "    mov rax, qword ptr [rsp + ");
+                    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                     ab_int(ab, cast(i64, src_off));
-                    ab_str(ab, "]\n    mov qword ptr [rsp + ");
+                    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                     ab_int(ab, cast(i64, dst_off));
                     ab_str(ab, "], rax\n");
                     si = si + 1;
                 }
-                ab_str(ab, "    mov rcx, qword ptr [rsp + ");
+                ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                 ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 1)));
-                ab_str(ab, "]\n    mov rdx, qword ptr [rsp + ");
+                ab_str(ab, "]\n    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                 ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 2)));
-                ab_str(ab, "]\n    mov r8, qword ptr [rsp + ");
+                ab_str(ab, "]\n    mov r8, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                 ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 3)));
-                ab_str(ab, "]\n    mov r9, qword ptr [rsp + ");
+                ab_str(ab, "]\n    mov r9, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rsp + ");
                 ab_int(ab, cast(i64, 32 + stack_area + 16 * (ac - 4)));
                 ab_str(ab, "]\n");
                 if (fp_local >= 0 || fp_global >= 0 || fp_field != null) {
                     if (fp_local >= 0) {
-                        ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                         ab_int(ab, cast(i64, dereference(cg.loc_slots + fp_local)));
                         ab_str(ab, "]\n");
                     } elseif (fp_global >= 0) {
-                        ab_str(ab, "    mov rax, qword ptr [");
+                        ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
                         ab_glob_sym(cg, ab, fp_global);
                         ab_str(ab, "]\n");
                     } else {
@@ -10386,14 +10386,14 @@ unsafe function emit_expr(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     }
                     cg.next_slot = cg.next_slot + 8;
                     let fp_slot: i32 = cg.next_slot;
-                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, fp_slot));
                     ab_str(ab, "], rax\n    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, fp_slot));
                     ab_str(ab, "]\n");
                 }
                 ab_str(ab, "    call ");
-                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, "qword ptr [rax]"); }
+                if (fp_local >= 0 || fp_global >= 0 || fp_field != null) { ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rax]"); }
                 elseif (is_syscall6) { ab_str(ab, "__matum_syscall6"); }
                 elseif (resolved_fi >= 0) { ab_fn_sym(cg, ab, resolved_fi); }
                 else {
@@ -10609,7 +10609,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 let _ = emit_lvalue_addr(cg, np.a);
             }
             let base_slot: i32 = add_local_ex(cg, 0, 0, 8, 8, 0, 0, -1, 0);
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, base_slot));
             ab_str(ab, "], rax\n");
             let child: i32 = pat.child_head;
@@ -10729,8 +10729,8 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 } else {
                     ab_str(ab, "    xorpd xmm0, xmm0\n");
                 }
-                if (vty == TY_F32()) { ab_str(ab, "    movss dword ptr [rbp - "); }
-                else { ab_str(ab, "    movsd qword ptr [rbp - "); }
+                if (vty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rbp - "); }
+                else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - "); }
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "], xmm0\n");
             } elseif (is_pair_ty(vty) != 0) {
@@ -10741,9 +10741,9 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 } else {
                     ab_str(ab, "    xor eax, eax\n    xor edx, edx\n");
                 }
-                ab_str(ab, "    mov qword ptr [rbp - ");
+                ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot));
-                ab_str(ab, "], rax\n    mov qword ptr [rbp - ");
+                ab_str(ab, "], rax\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot - 8));
                 ab_str(ab, "], rdx\n");
             } elseif (vty == codegen_types::cty_DYN() && np.ptr_depth == 0) {
@@ -10752,7 +10752,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     let daslot: i32 = cg.next_slot;
                     ab_str(ab, "    lea rax, [rbp - ");
                     ab_int(ab, cast(i64, slot));
-                    ab_str(ab, "]\n    mov qword ptr [rbp - ");
+                    ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, daslot));
                     ab_str(ab, "], rax\n");
                     let _ = dyn_emit_as_dynamic_to_addr(cg, np.a, daslot);
@@ -10765,7 +10765,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 } else {
                     ab_str(ab, "    xor eax, eax\n");
                 }
-                ab_str(ab, "    mov qword ptr [rbp - ");
+                ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, slot));
                 ab_str(ab, "], rax\n");
             }
@@ -10775,7 +10775,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 let daslot: i32 = cg.next_slot;
                 ab_str(ab, "    lea rax, [rbp - ");
                 ab_int(ab, cast(i64, slot));
-                ab_str(ab, "]\n    mov qword ptr [rbp - ");
+                ab_str(ab, "]\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, daslot));
                 ab_str(ab, "], rax\n");
                 let _ = dyn_emit_as_dynamic_to_addr(cg, np.a, daslot);
@@ -10917,9 +10917,9 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                         diag::diag_error(lhs_np.line, lhs_np.col, "cannot assign to const variable");
                     }
                     emit_expr_as_type(cg, np.b, lty);
-                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, dereference(cg.loc_slots + li)));
-                    ab_str(ab, "], rax\n    mov qword ptr [rbp - ");
+                    ab_str(ab, "], rax\n    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, dereference(cg.loc_slots + li) - 8));
                     ab_str(ab, "], rdx\n");
                     return;
@@ -10960,8 +10960,8 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             push_live_rax(ab);
             emit_expr_as_type(cg, np.b, lty);
             ab_str(ab, "    pop rcx\n    add rsp, 8\n");
-            if (lty == TY_F32()) { ab_str(ab, "    movss dword ptr [rcx], xmm0\n"); }
-            else { ab_str(ab, "    movsd qword ptr [rcx], xmm0\n"); }
+            if (lty == TY_F32()) { ab_str(ab, "    movss "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rcx], xmm0\n"); }
+            else { ab_str(ab, "    movsd "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rcx], xmm0\n"); }
             return;
         }
         let lhs: pointer(ast::AstNode) = ast::ast_get(cg.pool, np.a);
@@ -10973,11 +10973,11 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
                 emit_expr_as_type(cg, np.b, lty);
                 let lslot_a: i32 = dereference(cg.loc_slots + li);
-                ab_str(ab, "    mov qword ptr [rbp - ");
+                ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, lslot_a));
                 ab_str(ab, "], rax\n");
                 if (is_pair_ty(lty) != 0) {
-                    ab_str(ab, "    mov qword ptr [rbp - ");
+                    ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, lslot_a - 8));
                     ab_str(ab, "], rdx\n");
                 }
@@ -11002,7 +11002,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     diag::diag_error(lhs.line, lhs.col, "cannot assign to const variable");
                 }
                 emit_expr_as_type(cg, np.b, lty);
-                ab_str(ab, "    mov qword ptr [");
+                ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[");
                 ab_glob_sym(cg, ab, gi);
                 ab_str(ab, "], rax\n");
                 return;
@@ -11061,25 +11061,25 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
         if (cg.cur_ret_eidx >= 0 && np.a >= 0) {
             let rsz: i32 = dereference(cg.en_total_size + cg.cur_ret_eidx);
             if (is_enum_ctor_expr(cg, np.a) != 0) {
-                ab_str(ab, "    mov rcx, qword ptr [rbp - ");
+                ab_str(ab, "    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n    xor edx, edx\n    mov r8, ");
                 ab_int(ab, cast(i64, rsz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_set\n    add rsp, 32\n    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n");
                 push_live_rax(ab);
                 emit_enum_ctor_to(cg, np.a, cg.cur_ret_eidx);
-                ab_str(ab, "    add rsp, 16\n    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "    add rsp, 16\n    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n");
             } else {
                 let _ = emit_lvalue_addr(cg, np.a);
-                ab_str(ab, "    mov rdx, rax\n    mov rcx, qword ptr [rbp - ");
+                ab_str(ab, "    mov rdx, rax\n    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n    mov r8, ");
                 ab_int(ab, cast(i64, rsz));
-                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+                ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.cur_sret_slot));
                 ab_str(ab, "]\n");
             }
@@ -11100,20 +11100,20 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
             } else {
                 let _ = emit_lvalue_addr(cg, np.a);
             }
-            ab_str(ab, "    mov rdx, rax\n    mov rcx, qword ptr [rbp - ");
+            ab_str(ab, "    mov rdx, rax\n    mov rcx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, cg.cur_sret_slot));
             ab_str(ab, "]\n    mov r8, ");
             ab_int(ab, cast(i64, rsz));
-            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n    mov rax, qword ptr [rbp - ");
+            ab_str(ab, "\n    sub rsp, 32\n    call __mtm_w64_mem_copy\n    add rsp, 32\n    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, cg.cur_sret_slot));
             ab_str(ab, "]\n");
         } elseif (np.a >= 0 && is_enum_ctor_expr(cg, np.a) != 0) {
             let ret_ei: i32 = cg.cur_ret_scalar_eidx;
             if (ret_ei < 0) { ret_ei = expr_payload_enum_idx(cg, np.a); }
-            ab_str(ab, "    sub rsp, 16\n    mov dword ptr [rsp], 0\n    lea rax, [rsp]\n");
+            ab_str(ab, "    sub rsp, 16\n    mov "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rsp], 0\n    lea rax, [rsp]\n");
             push_live_rax(ab);
             emit_enum_ctor_to(cg, np.a, ret_ei);
-            ab_str(ab, "    add rsp, 16\n    mov eax, dword ptr [rsp]\n    add rsp, 16\n");
+            ab_str(ab, "    add rsp, 16\n    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rsp]\n    add rsp, 16\n");
         } elseif (np.a >= 0) {
             let ret_expr_ty: i32 = expr_type_tag(cg, np.a, null);
             let _ = check_l2_str_rune_conv(cg, np.line, np.col, ret_expr_ty, cg.cur_ret_type, np.a);
@@ -11129,11 +11129,11 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 else { cg.next_slot = cg.next_slot + 8; }
                 cg.ret_save_slot = cg.next_slot;
             }
-            ab_str(ab, "    mov qword ptr [rbp - ");
+            ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, cg.ret_save_slot));
             ab_str(ab, "], rax\n");
             if (is_pair_ty(cg.cur_ret_type) != 0) {
-                ab_str(ab, "    mov qword ptr [rbp - ");
+                ab_str(ab, "    mov "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.ret_save_slot - 8));
                 ab_str(ab, "], rdx\n");
             }
@@ -11146,13 +11146,13 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                                             address(r_ok_v), address(r_err_v)) != 0) {
                     /* 路径 C：动态/通用 Result 返回，读取 sret 偏移 0 的 i32 判别位与 Err 比较 */
                     let ed_ok_lbl: i32 = new_label(cg);
-                    ab_str(ab, "    mov eax, dword ptr [rax]\n    cmp eax, ");
+                    ab_str(ab, "    mov eax, "); ab_str(ab, codegen_target::mem_dword(is_posix_target())); ab_str(ab, "[rax]\n    cmp eax, ");
                     ab_int(ab, r_err_v);
                     ab_str(ab, "\n    jne ");
                     emit_lbl(ab, ed_ok_lbl);
                     ab_ch(ab, 10);
                     unwind_defers(cg, 0, 1);
-                    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, cg.cur_sret_slot));
                     ab_str(ab, "]\n    jmp ");
                     emit_lbl(ab, cg.fn_ret_lbl);
@@ -11160,7 +11160,7 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                     emit_lbl(ab, ed_ok_lbl);
                     ab_str(ab, ":\n");
                     unwind_defers(cg, 0, 0);
-                    ab_str(ab, "    mov rax, qword ptr [rbp - ");
+                    ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                     ab_int(ab, cast(i64, cg.cur_sret_slot));
                     ab_str(ab, "]\n    jmp ");
                     emit_lbl(ab, cg.fn_ret_lbl);
@@ -11169,11 +11169,11 @@ unsafe function emit_stmt(cg: pointer(codegen_ctx::CodegenCtx), idx: i32): void 
                 }
             }
             unwind_defers(cg, 0, 0);
-            ab_str(ab, "    mov rax, qword ptr [rbp - ");
+            ab_str(ab, "    mov rax, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
             ab_int(ab, cast(i64, cg.ret_save_slot));
             ab_str(ab, "]\n");
             if (is_pair_ty(cg.cur_ret_type) != 0) {
-                ab_str(ab, "    mov rdx, qword ptr [rbp - ");
+                ab_str(ab, "    mov rdx, "); ab_str(ab, codegen_target::mem_qword(is_posix_target())); ab_str(ab, "[rbp - ");
                 ab_int(ab, cast(i64, cg.ret_save_slot - 8));
                 ab_str(ab, "]\n");
             }
@@ -11420,11 +11420,11 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         cg.next_slot = cg.next_slot + 8;
         cg.cur_sret_slot = cg.next_slot;
         if (fn_is_sysv != 0) {
-            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, cg.cur_sret_slot));
             ab_str(address(fn_ab), "], rdi\n");
         } else {
-            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, cg.cur_sret_slot));
             ab_str(address(fn_ab), "], rcx\n");
         }
@@ -11442,11 +11442,11 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         self_off_abi = 1;
         let self_slot: i32 = add_local_ex(cg, -1, 4, 8, 8, 0, 1, owner_sidx, 0);
         if (has_sret == 0) {
-            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, self_slot));
             ab_str(address(fn_ab), "], rcx\n");
         } else {
-            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, self_slot));
             ab_str(address(fn_ab), "], rdx\n");
         }
@@ -11494,7 +11494,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         if (is_pair_ty(pty) != 0 && pp.ptr_depth == 0) {
             /* TC-0164 S3c / TC-0358：128 位或 str 胖指针形参占两个连续 GP 槽 */
             if (abi_pi < 4) {
-                ab_str(fn_ab, "    mov qword ptr [rbp - ");
+                ab_str(fn_ab, "    mov "); ab_str(fn_ab, codegen_target::mem_qword(is_posix_target())); ab_str(fn_ab, "[rbp - ");
                 ab_int(fn_ab, cast(i64, slot));
                 if (abi_pi == 0) { ab_str(fn_ab, "], rcx\n"); }
                 elseif (abi_pi == 1) { ab_str(fn_ab, "], rdx\n"); }
@@ -11502,15 +11502,15 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
                 else { ab_str(fn_ab, "], r9\n"); }
             } else {
                 let stk_off0: i32 = 48 + (abi_pi - 4) * 8;
-                ab_str(fn_ab, "    mov rax, qword ptr [rbp + ");
+                ab_str(fn_ab, "    mov rax, "); ab_str(fn_ab, codegen_target::mem_qword(is_posix_target())); ab_str(fn_ab, "[rbp + ");
                 ab_int(fn_ab, cast(i64, stk_off0));
-                ab_str(fn_ab, "]\n    mov qword ptr [rbp - ");
+                ab_str(fn_ab, "]\n    mov "); ab_str(fn_ab, codegen_target::mem_qword(is_posix_target())); ab_str(fn_ab, "[rbp - ");
                 ab_int(fn_ab, cast(i64, slot));
                 ab_str(fn_ab, "], rax\n");
             }
             let hj: i32 = abi_pi + 1;
             if (hj < 4) {
-                ab_str(fn_ab, "    mov qword ptr [rbp - ");
+                ab_str(fn_ab, "    mov "); ab_str(fn_ab, codegen_target::mem_qword(is_posix_target())); ab_str(fn_ab, "[rbp - ");
                 ab_int(fn_ab, cast(i64, slot - 8));
                 if (hj == 0) { ab_str(fn_ab, "], rcx\n"); }
                 elseif (hj == 1) { ab_str(fn_ab, "], rdx\n"); }
@@ -11518,22 +11518,22 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
                 else { ab_str(fn_ab, "], r9\n"); }
             } else {
                 let stk_off1: i32 = 48 + (hj - 4) * 8;
-                ab_str(fn_ab, "    mov rax, qword ptr [rbp + ");
+                ab_str(fn_ab, "    mov rax, "); ab_str(fn_ab, codegen_target::mem_qword(is_posix_target())); ab_str(fn_ab, "[rbp + ");
                 ab_int(fn_ab, cast(i64, stk_off1));
-                ab_str(fn_ab, "]\n    mov qword ptr [rbp - ");
+                ab_str(fn_ab, "]\n    mov "); ab_str(fn_ab, codegen_target::mem_qword(is_posix_target())); ab_str(fn_ab, "[rbp - ");
                 ab_int(fn_ab, cast(i64, slot - 8));
                 ab_str(fn_ab, "], rax\n");
             }
         } elseif (abi_pi < 4 && pp.ptr_depth == 0 && (pty == TY_F32() || pty == TY_F64())) {
-            if (pty == TY_F32()) { ab_str(address(fn_ab), "    movss dword ptr [rbp - "); }
-            else { ab_str(address(fn_ab), "    movsd qword ptr [rbp - "); }
+            if (pty == TY_F32()) { ab_str(address(fn_ab), "    movss "); ab_str(address(fn_ab), codegen_target::mem_dword(is_posix_target())); ab_str(address(fn_ab), "[rbp - "); }
+            else { ab_str(address(fn_ab), "    movsd "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - "); }
             ab_int(address(fn_ab), cast(i64, slot));
             if (abi_pi == 0) { ab_str(address(fn_ab), "], xmm0\n"); }
             elseif (abi_pi == 1) { ab_str(address(fn_ab), "], xmm1\n"); }
             elseif (abi_pi == 2) { ab_str(address(fn_ab), "], xmm2\n"); }
             else { ab_str(address(fn_ab), "], xmm3\n"); }
         } elseif (abi_pi < 4) {
-            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, slot));
             if (abi_pi == 0) { ab_str(address(fn_ab), "], rcx\n"); }
             elseif (abi_pi == 1) { ab_str(address(fn_ab), "], rdx\n"); }
@@ -11541,9 +11541,9 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
             else { ab_str(address(fn_ab), "], r9\n"); }
         } else {
             let stk_off: i32 = 48 + (abi_pi - 4) * 8;
-            ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+            ab_str(address(fn_ab), "    mov rax, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp + ");
             ab_int(address(fn_ab), cast(i64, stk_off));
-            ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "]\n    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, slot));
             ab_str(address(fn_ab), "], rax\n");
         }
@@ -11568,16 +11568,16 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
     if (owner_sidx >= 0) {
         let self_slot_sv: i32 = add_local_ex(cg, -1, 4, 8, 8, 0, 1, owner_sidx, 0);
         if (sysv_gp < 6) {
-            ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, self_slot_sv));
             ab_str(address(fn_ab), "], ");
             ab_str(address(fn_ab), sysv_gp_reg(sysv_gp));
             ab_ch(address(fn_ab), 10);
             sysv_gp = sysv_gp + 1;
         } else {
-            ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+            ab_str(address(fn_ab), "    mov rax, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp + ");
             ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
-            ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+            ab_str(address(fn_ab), "]\n    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, self_slot_sv));
             ab_str(address(fn_ab), "], rax\n");
             sysv_stk = sysv_stk + 8;
@@ -11619,12 +11619,12 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         let pty: i32 = node_type_tag(cg, pp);
         if (is_pair_ty(pty) != 0 && pp.ptr_depth == 0) {
             if (sysv_gp + 2 <= 6) {
-                ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot));
                 ab_str(address(fn_ab), "], ");
                 ab_str(address(fn_ab), sysv_gp_reg(sysv_gp));
                 ab_ch(address(fn_ab), 10);
-                ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot - 8));
                 ab_str(address(fn_ab), "], ");
                 ab_str(address(fn_ab), sysv_gp_reg(sysv_gp + 1));
@@ -11632,47 +11632,47 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
                 sysv_gp = sysv_gp + 2;
             } else {
                 if ((sysv_stk % 16) != 0) { sysv_stk = sysv_stk + 8; }
-                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_str(address(fn_ab), "    mov rax, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp + ");
                 ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
-                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "]\n    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot));
                 ab_str(address(fn_ab), "], rax\n");
-                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_str(address(fn_ab), "    mov rax, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp + ");
                 ab_int(address(fn_ab), cast(i64, 16 + sysv_stk + 8));
-                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "]\n    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot - 8));
                 ab_str(address(fn_ab), "], rax\n");
                 sysv_stk = sysv_stk + 16;
             }
         } elseif (pp.ptr_depth == 0 && (pty == TY_F32() || pty == TY_F64())) {
             if (sysv_fp < 8) {
-                if (pty == TY_F32()) { ab_str(address(fn_ab), "    movss dword ptr [rbp - "); }
-                else { ab_str(address(fn_ab), "    movsd qword ptr [rbp - "); }
+                if (pty == TY_F32()) { ab_str(address(fn_ab), "    movss "); ab_str(address(fn_ab), codegen_target::mem_dword(is_posix_target())); ab_str(address(fn_ab), "[rbp - "); }
+                else { ab_str(address(fn_ab), "    movsd "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - "); }
                 ab_int(address(fn_ab), cast(i64, slot));
                 ab_str(address(fn_ab), "], ");
                 ab_str(address(fn_ab), sysv_xmm_reg(sysv_fp));
                 ab_ch(address(fn_ab), 10);
                 sysv_fp = sysv_fp + 1;
             } else {
-                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_str(address(fn_ab), "    mov rax, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp + ");
                 ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
-                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "]\n    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot));
                 ab_str(address(fn_ab), "], rax\n");
                 sysv_stk = sysv_stk + 8;
             }
         } else {
             if (sysv_gp < 6) {
-                ab_str(address(fn_ab), "    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot));
                 ab_str(address(fn_ab), "], ");
                 ab_str(address(fn_ab), sysv_gp_reg(sysv_gp));
                 ab_ch(address(fn_ab), 10);
                 sysv_gp = sysv_gp + 1;
             } else {
-                ab_str(address(fn_ab), "    mov rax, qword ptr [rbp + ");
+                ab_str(address(fn_ab), "    mov rax, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp + ");
                 ab_int(address(fn_ab), cast(i64, 16 + sysv_stk));
-                ab_str(address(fn_ab), "]\n    mov qword ptr [rbp - ");
+                ab_str(address(fn_ab), "]\n    mov "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
                 ab_int(address(fn_ab), cast(i64, slot));
                 ab_str(address(fn_ab), "], rax\n");
                 sysv_stk = sysv_stk + 8;
@@ -11685,7 +11685,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
     let ci: i32 = 0;
     while (ci < pi) {
         if (prm_is_st[ci] != 0) {
-            ab_str(address(fn_ab), "    mov rdx, qword ptr [rbp - ");
+            ab_str(address(fn_ab), "    mov rdx, "); ab_str(address(fn_ab), codegen_target::mem_qword(is_posix_target())); ab_str(address(fn_ab), "[rbp - ");
             ab_int(address(fn_ab), cast(i64, prm_slots[ci]));
             ab_str(address(fn_ab), "]\n    lea rcx, [rbp - ");
             ab_int(address(fn_ab), cast(i64, prm_slots[ci]));
@@ -11790,7 +11790,7 @@ unsafe function emit_func(cg: pointer(codegen_ctx::CodegenCtx), fn_slot: i32): v
         emit_lbl(out_ab, lp_probe);
         ab_str(out_ab, ":\n    cmp rax, 4096\n    jle ");
         emit_lbl(out_ab, lp_done);
-        ab_str(out_ab, "\n    sub rsp, 4096\n    mov byte ptr [rsp], 0\n    sub rax, 4096\n    jmp ");
+        ab_str(out_ab, "\n    sub rsp, 4096\n    mov "); ab_str(out_ab, codegen_target::mem_byte(is_posix_target())); ab_str(out_ab, "[rsp], 0\n    sub rax, 4096\n    jmp ");
         emit_lbl(out_ab, lp_probe);
         ab_ch(out_ab, 10);
         emit_lbl(out_ab, lp_done);
@@ -12657,6 +12657,9 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         fi = fi + 1;
     }
 
+    if (g_linux_x64 != 0) {
+        codegen_target::emit_linux_header(out_ab, g_linux_nasm_compat);
+    }
     if (is_lib == 0) {
         if (is_posix_out == 0) {
             codegen_target::emit_extern_lit(out_ab, "ExitProcess", ":PROC", is_posix_out);
@@ -12907,7 +12910,7 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
     if (g_opt_level >= 1) {
         let opt_ab: asm_buf::AsmBuf;
         asm_buf::asm_buf_init(address(opt_ab));
-        asm_peephole::optimize_masm(address(body_ab), address(opt_ab));
+        asm_peephole::optimize_masm_target(address(body_ab), address(opt_ab), is_posix_out);
         ab_span(out_ab, opt_ab.data, 0, opt_ab.len);
         asm_buf::asm_buf_free(address(opt_ab));
     } else {
@@ -12923,16 +12926,9 @@ public unsafe function emit_unit_mod(sr: pointer(codegen_ctx::StructReg), src: p
         out_ab.len = darwin_ab.len;
         out_ab.cap = darwin_ab.cap;
     } elseif (g_linux_x64 != 0) {
-        let nasm_ab: asm_buf::AsmBuf;
-        asm_buf::asm_buf_init(address(nasm_ab));
-        codegen_target::normalize_linux_operands(out_ab, address(nasm_ab), g_linux_nasm_compat);
         if (is_lib == 0) {
-            codegen_target::emit_linux_win64_shims(address(nasm_ab));
+            codegen_target::emit_linux_win64_shims(out_ab);
         }
-        free(out_ab.data);
-        out_ab.data = nasm_ab.data;
-        out_ab.len = nasm_ab.len;
-        out_ab.cap = nasm_ab.cap;
     }
     if (sr == null) {
         struct_reg_free(address(local_sr));

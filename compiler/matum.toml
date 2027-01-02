@@ -46,7 +46,7 @@ sources = ["src/codegen_types.mtm"]
 
 [[module]]
 name = "asm_peephole"
-deps = ["tokens", "asm_buf"]
+deps = ["tokens", "asm_buf", "codegen_target"]
 sources = ["src/asm_peephole.mtm"]
 
 [[module]]

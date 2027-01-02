@@ -9,6 +9,50 @@ import "stdio";
 
 use compiler::tokens;
 use compiler::asm_buf;
+use compiler::codegen_target;
+
+let g_ph_posix: i32 = 0;
+
+unsafe function ph_qw_len(): i32 {
+    if (g_ph_posix != 0) { return 6; }
+    return 10;
+}
+
+unsafe function ph_eq_qw_op(buf: pointer(byte), off: i32, len: i32, pre: String, post: String): i32 {
+    let lp: i32 = stdio::str_len(pre);
+    let qlen: i32 = ph_qw_len();
+    let ls: i32 = stdio::str_len(post);
+    if (len != lp + qlen + ls) { return 0; }
+    if (tokens::buf_eq_lit(buf, off, lp, pre) == 0) { return 0; }
+    if (tokens::buf_eq_lit(buf, off + lp, qlen, codegen_target::mem_qword(g_ph_posix)) == 0) { return 0; }
+    if (tokens::buf_eq_lit(buf, off + lp + qlen, ls, post) == 0) { return 0; }
+    return 1;
+}
+
+unsafe function ph_starts_qw_rbp(buf: pointer(byte), off: i32, len: i32, pre: String): i32 {
+    let lp: i32 = stdio::str_len(pre);
+    let qlen: i32 = ph_qw_len();
+    if (len < lp + qlen + 7) { return 0; }
+    if (tokens::buf_eq_lit(buf, off, lp, pre) == 0) { return 0; }
+    if (tokens::buf_eq_lit(buf, off + lp, qlen, codegen_target::mem_qword(g_ph_posix)) == 0) { return 0; }
+    if (tokens::buf_eq_lit(buf, off + lp + qlen, 7, "[rbp - ") == 0) { return 0; }
+    return 1;
+}
+
+unsafe function ph_contains_qw_rbp(buf: pointer(byte), off: i32, len: i32): i32 {
+    let qlen: i32 = ph_qw_len();
+    let qw: String = codegen_target::mem_qword(g_ph_posix);
+    let nlen: i32 = qlen + 7;
+    let i: i32 = 0;
+    while (i + nlen <= len) {
+        if (tokens::buf_eq_lit(buf, off + i, qlen, qw) != 0 &&
+            tokens::buf_eq_lit(buf, off + i + qlen, 7, "[rbp - ") != 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
 
 extern function malloc(size: usize): pointer(byte);
 extern function free(p: pointer(byte)): void;
@@ -390,15 +434,15 @@ unsafe function ph_run_pass(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf:
             }
         }
 
-        /* Rule 3: sub rsp, 16 + movsd qword ptr [rsp], xmm0 + movsd xmm1, op + movsd xmm0, qword ptr [rsp] + add rsp, 16
+        /* Rule 3: sub rsp, 16 + movsd <qw> [rsp], xmm0 + movsd xmm1, op + movsd xmm0, <qw> [rsp] + add rsp, 16
          *      -> movsd xmm1, op */
         if (b0 == 0 && i + 4 < count && tokens::buf_eq_lit(buf, o0, l0, "sub rsp, 16") != 0) {
             let o1: i32 = dereference(t_offs + (i + 1)); let l1: i32 = dereference(t_lens + (i + 1));
             let o2: i32 = dereference(t_offs + (i + 2)); let l2: i32 = dereference(t_lens + (i + 2));
             let o3: i32 = dereference(t_offs + (i + 3)); let l3: i32 = dereference(t_lens + (i + 3));
             let o4: i32 = dereference(t_offs + (i + 4)); let l4: i32 = dereference(t_lens + (i + 4));
-            if (tokens::buf_eq_lit(buf, o1, l1, "movsd qword ptr [rsp], xmm0") != 0 &&
-                tokens::buf_eq_lit(buf, o3, l3, "movsd xmm0, qword ptr [rsp]") != 0 &&
+            if (ph_eq_qw_op(buf, o1, l1, "movsd ", "[rsp], xmm0") != 0 &&
+                ph_eq_qw_op(buf, o3, l3, "movsd xmm0, ", "[rsp]") != 0 &&
                 tokens::buf_eq_lit(buf, o4, l4, "add rsp, 16") != 0 &&
                 ph_parse_binop(buf, o2, l2, "movsd ", address(d1o), address(d1l), address(s1o), address(s1l)) != 0 &&
                 tokens::buf_eq_lit(buf, d1o, d1l, "xmm1") != 0 &&
@@ -782,7 +826,7 @@ unsafe function ph_is_small_dec_imm(buf: pointer(byte), off: i32, len: i32): i32
 
 /* Return 1 if line does not read rcx/ecx/cx/cl before overwriting it (conservative). */
 unsafe function ph_rcx_dead_after(buf: pointer(byte), off: i32, len: i32): i32 {
-    if (ph_starts_lit(buf, off, len, "mov qword ptr [rbp - ") != 0 &&
+    if (ph_starts_qw_rbp(buf, off, len, "mov ") != 0 &&
         ph_contains_lit(buf, off, len, ", rax") != 0) {
         return 1;
     }
@@ -795,7 +839,7 @@ unsafe function ph_rcx_dead_after(buf: pointer(byte), off: i32, len: i32): i32 {
 unsafe function ph_is_cmp_rhs_safe(buf: pointer(byte), off: i32, len: i32): i32 {
     if (ph_is_gp_reg(buf, off, len) != 0) { return 1; }
     if (ph_is_small_dec_imm(buf, off, len) != 0) { return 1; }
-    if (ph_starts_lit(buf, off, len, "qword ptr [rbp - ") != 0 &&
+    if (ph_starts_qw_rbp(buf, off, len, "") != 0 &&
         cast(i32, dereference(buf + (off + len - 1))) == 93) {
         return 1;
     }
@@ -888,9 +932,10 @@ unsafe function ph_line_writes_rbp_off(buf: pointer(byte), off: i32, len: i32, t
         ph_parse_binop(buf, off, len, "add ", address(d_o), address(d_l), address(s_o), address(s_l)) != 0 ||
         ph_parse_binop(buf, off, len, "sub ", address(d_o), address(d_l), address(s_o), address(s_l)) != 0) {
         if (ph_contains_lit(buf, d_o, d_l, "[rbp - ") != 0) {
-            if (ph_contains_lit(buf, d_o, d_l, "qword ptr [rbp - ") != 0) {
-                let p_off: i32 = d_o + 10;
-                let p_len: i32 = d_l - 10;
+            if (ph_contains_qw_rbp(buf, d_o, d_l) != 0) {
+                let qlen: i32 = ph_qw_len();
+                let p_off: i32 = d_o + qlen;
+                let p_len: i32 = d_l - qlen;
                 if (ph_parse_rbp_off(buf, p_off, p_len) == target_off) { return 1; }
             } else {
                 return 1;
@@ -1037,8 +1082,8 @@ unsafe function ph_opt_addr_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(as
                         tokens::buf_eq_lit(buf, dereference(t_offs + (j + 1)), dereference(t_lens + (j + 1)), "add rsp, 8") != 0) {
                         let o_st: i32 = dereference(t_offs + (j + 2));
                         let l_st: i32 = dereference(t_lens + (j + 2));
-                        if (tokens::buf_eq_lit(buf, o_st, l_st, "movsd qword ptr [rcx], xmm0") != 0 ||
-                            tokens::buf_eq_lit(buf, o_st, l_st, "mov qword ptr [rcx], rax") != 0) {
+                        if (ph_eq_qw_op(buf, o_st, l_st, "movsd ", "[rcx], xmm0") != 0 ||
+                            ph_eq_qw_op(buf, o_st, l_st, "mov ", "[rcx], rax") != 0) {
                             matched_j = j;
                             break;
                         }
@@ -1074,12 +1119,16 @@ unsafe function ph_opt_addr_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(as
                     }
                     let o_st2: i32 = dereference(t_offs + (matched_j + 2));
                     let l_st2: i32 = dereference(t_lens + (matched_j + 2));
-                    if (tokens::buf_eq_lit(buf, o_st2, l_st2, "movsd qword ptr [rcx], xmm0") != 0) {
-                        asm_buf::buf_str(dst, "    movsd qword ptr [rbp - ");
+                    if (ph_eq_qw_op(buf, o_st2, l_st2, "movsd ", "[rcx], xmm0") != 0) {
+                        asm_buf::buf_str(dst, "    movsd ");
+                        asm_buf::buf_str(dst, codegen_target::mem_qword(g_ph_posix));
+                        asm_buf::buf_str(dst, "[rbp - ");
                         ph_emit_i64(dst, cast(i64, slot_off));
                         asm_buf::buf_str(dst, "], xmm0\n");
                     } else {
-                        asm_buf::buf_str(dst, "    mov qword ptr [rbp - ");
+                        asm_buf::buf_str(dst, "    mov ");
+                        asm_buf::buf_str(dst, codegen_target::mem_qword(g_ph_posix));
+                        asm_buf::buf_str(dst, "[rbp - ");
                         ph_emit_i64(dst, cast(i64, slot_off));
                         asm_buf::buf_str(dst, "], rax\n");
                     }
@@ -1174,7 +1223,7 @@ unsafe function ph_opt_fp_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_
             let lk2: i32 = dereference(t_lens + k2);
             if (k2 + 1 < bb_end &&
                 tokens::buf_eq_lit(buf, ok2, lk2, "sub rsp, 16") != 0 &&
-                tokens::buf_eq_lit(buf, dereference(t_offs + (k2 + 1)), dereference(t_lens + (k2 + 1)), "movsd qword ptr [rsp], xmm0") != 0) {
+                ph_eq_qw_op(buf, dereference(t_offs + (k2 + 1)), dereference(t_lens + (k2 + 1)), "movsd ", "[rsp], xmm0") != 0) {
                 sp_depth = sp_depth + 1;
                 if (sp_depth > max_depth) { max_depth = sp_depth; }
                 has_fp_push = 1;
@@ -1182,7 +1231,7 @@ unsafe function ph_opt_fp_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_
                 continue;
             }
             if (k2 + 1 < bb_end &&
-                tokens::buf_eq_lit(buf, ok2, lk2, "movsd xmm0, qword ptr [rsp]") != 0 &&
+                ph_eq_qw_op(buf, ok2, lk2, "movsd xmm0, ", "[rsp]") != 0 &&
                 tokens::buf_eq_lit(buf, dereference(t_offs + (k2 + 1)), dereference(t_lens + (k2 + 1)), "add rsp, 16") != 0) {
                 sp_depth = sp_depth - 1;
                 if (sp_depth < 0) { bb_ok = 0; break; }
@@ -1205,7 +1254,7 @@ unsafe function ph_opt_fp_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_
                 let lk3: i32 = dereference(t_lens + k3);
                 if (k3 + 1 < bb_end &&
                     tokens::buf_eq_lit(buf, ok3, lk3, "sub rsp, 16") != 0 &&
-                    tokens::buf_eq_lit(buf, dereference(t_offs + (k3 + 1)), dereference(t_lens + (k3 + 1)), "movsd qword ptr [rsp], xmm0") != 0) {
+                    ph_eq_qw_op(buf, dereference(t_offs + (k3 + 1)), dereference(t_lens + (k3 + 1)), "movsd ", "[rsp], xmm0") != 0) {
                     let rname_p: String = ph_xmm_name_by_idx(free_xmm[cur_depth]);
                     asm_buf::buf_str(dst, "    movsd ");
                     asm_buf::buf_str(dst, rname_p);
@@ -1216,7 +1265,7 @@ unsafe function ph_opt_fp_temps(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_
                     continue;
                 }
                 if (k3 + 1 < bb_end &&
-                    tokens::buf_eq_lit(buf, ok3, lk3, "movsd xmm0, qword ptr [rsp]") != 0 &&
+                    ph_eq_qw_op(buf, ok3, lk3, "movsd xmm0, ", "[rsp]") != 0 &&
                     tokens::buf_eq_lit(buf, dereference(t_offs + (k3 + 1)), dereference(t_lens + (k3 + 1)), "add rsp, 16") != 0) {
                     cur_depth = cur_depth - 1;
                     let rname_q: String = ph_xmm_name_by_idx(free_xmm[cur_depth]);
@@ -1269,21 +1318,24 @@ unsafe function ph_find_or_add_slot(offs: pointer(i32), kinds: pointer(i32), cou
     return n;
 }
 
-/* Emit line replacing every exact "qword ptr [rbp - N]" whose slot has reg_idx >= 0. */
+/* Emit line replacing every exact "<qw> [rbp - N]" whose slot has reg_idx >= 0. */
 unsafe function ph_emit_line_with_slot_regs(dst: pointer(asm_buf::AsmBuf), buf: pointer(byte),
                                             off: i32, len: i32,
                                             slot_offs: pointer(i32), slot_reg_kind: pointer(i32),
                                             slot_reg_idx: pointer(i32), nslots: i32): i32 {
     let p: i32 = 0;
     let did: i32 = 0;
-    let needle: String = "qword ptr [rbp - ";
-    let nlen: i32 = stdio::str_len(needle);
+    let qlen: i32 = ph_qw_len();
+    let qw: String = codegen_target::mem_qword(g_ph_posix);
+    let nlen: i32 = qlen + 7;
     while (p < len) {
-        if (p + nlen < len && tokens::buf_eq_lit(buf, off + p, nlen, needle) != 0) {
+        if (p + nlen < len &&
+            tokens::buf_eq_lit(buf, off + p, qlen, qw) != 0 &&
+            tokens::buf_eq_lit(buf, off + p + qlen, 7, "[rbp - ") != 0) {
             let q: i32 = p + nlen;
             while (q < len && cast(i32, dereference(buf + (off + q))) != 93) { q = q + 1; }
             if (q < len) {
-                let sv: i32 = ph_parse_rbp_off(buf, off + p + 10, (q - p) - 9);
+                let sv: i32 = ph_parse_rbp_off(buf, off + p + qlen, (q - p) - (qlen - 1));
                 let matched_idx: i32 = -1;
                 if (sv > 0) {
                     let si: i32 = 0;
@@ -1485,7 +1537,8 @@ unsafe function ph_opt_leaf_regs(src: pointer(asm_buf::AsmBuf), dst: pointer(asm
                                     let si2: i32 = ph_find_or_add_slot(address(slot_offs[0]), address(slot_kinds[0]),
                                                                        address(slot_counts[0]), address(nslots), 32, sv2);
                                     if (si2 >= 0) {
-                                        if (scan >= 10 && tokens::buf_eq_lit(buf, ok2 + scan - 10, 10, "qword ptr ") != 0) {
+                                        let qlen2: i32 = ph_qw_len();
+                                        if (scan >= qlen2 && tokens::buf_eq_lit(buf, ok2 + scan - qlen2, qlen2, codegen_target::mem_qword(g_ph_posix)) != 0) {
                                             slot_kinds[si2] = slot_kinds[si2] | kind_bit;
                                             slot_counts[si2] = slot_counts[si2] + weight;
                                             saw_qword = 1;
@@ -1634,8 +1687,18 @@ unsafe function ph_opt_leaf_regs(src: pointer(asm_buf::AsmBuf), dst: pointer(asm
     return changed;
 }
 
-/* Optimize canonical MASM .code buffer into dst (peephole + stack temps + leaf reg cache). */
+/* Optimize canonical .code buffer into dst (peephole + stack temps + leaf reg cache). */
+public unsafe function optimize_masm_target(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf), is_posix: i32): void {
+    g_ph_posix = is_posix;
+    optimize_masm_inner(src, dst);
+}
+
 public unsafe function optimize_masm(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): void {
+    g_ph_posix = 0;
+    optimize_masm_inner(src, dst);
+}
+
+unsafe function optimize_masm_inner(src: pointer(asm_buf::AsmBuf), dst: pointer(asm_buf::AsmBuf)): void {
     let cur: asm_buf::AsmBuf;
     asm_buf::asm_buf_init(address(cur));
     asm_buf::buf_span(address(cur), src.data, 0, src.len);

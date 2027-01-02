@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 368 张：Done 339、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 369 张：Done 340、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（339）
+### Done（340）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -349,6 +349,7 @@
 | TC-0367 | CM-03 S3: align Linux-host L2 UEFI freestanding object format to COFF64 (`-f win64`) | L3 | 2027-01-02 | [TC-0367-cm03-s3-linux-uefi-coff-object-format.md](TC-0367-cm03-s3-linux-uefi-coff-object-format.md) |
 | TC-0368 | Fix BUG-178: C11 implicit struct-to-pointer argument address decay | L2 | 2027-01-02T09:58:34+08:00 | [TC-0368-bug178-c11-struct-to-pointer-arg-decay.md](TC-0368-bug178-c11-struct-to-pointer-arg-decay.md) |
 | TC-0369 | CM-12 S3 — Phase out convert_masm_to_linux shim (remove directive rewriting & isolate remaining ptr-strip) | L3 | 2027-01-02 | [TC-0369-cm12-s3-remove-convert-masm-to-linux.md](TC-0369-cm12-s3-remove-convert-masm-to-linux.md) |
+| TC-0370 | CM-12 S3b — Replace remaining 437 `<size> ptr` literals and delete `normalize_linux_operands` | L3 | 2027-01-02 | [TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md](TC-0370-cm12-s3b-replace-ptr-strip-and-delete-normalize.md) |
 
 ### Completed（2）
 
