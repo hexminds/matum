@@ -3506,10 +3506,14 @@ static void build_call_args(GenCtx *cx, ASTNode *decl, ASTNode **args, int arg_c
             if (decl && pidx >= 0 && pidx < decl->param_count &&
                 type_is_pointer(type_strip_const(expected_type))) {
                 /* BUG-158：字符串字面量/String 传给 pointer(T) 形参时只传首地址单槽，不展开 {ptr,
-                 * len} */
+                 * len}；TC-0379：保留到 SSA IR，由 x64_ssa 安全回退到 x64_ir */
                 val.type = expected_type;
                 arglist_add(out, val, expected_type, IR_ARG_GP);
-                if (ssa_ok)
+                if (ssa_args) {
+                    ssa_args[i] = cx->ssa_last;
+                    ssa_args[i].type = expected_type;
+                }
+                if (ssa_ok && !ssa_value_valid(cx->ssa_last))
                     *ssa_ok = 0;
             } else {
                 arglist_add(out, val, TYPE_STRING, IR_ARG_GP);

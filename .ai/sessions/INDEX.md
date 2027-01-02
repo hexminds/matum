@@ -3,12 +3,13 @@
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——新交接记录写完后重跑生成器。
 > 定位：`grep -n '^### ' .ai/sessions/INDEX.md` 直接跳到月份。
 > **不要整读**本文件：用 grep 找条，只打开命中的那一份。
-> 收录 316 份：当前 60 份，归档 256 份。
+> 收录 317 份：当前 61 份，归档 256 份。
 
-### 2027-01（40 份）
+### 2027-01（41 份）
 
 | Date | Session | Topic | Location |
 | --- | --- | --- | --- |
+| 2027-01-02 | `SESSION-20270102-17` | TC-0379 — full 28-module SSA audit and str_to_ptr call-arg forwarding | [SESSION-20270102-17.md](SESSION-20270102-17.md) |
 | 2027-01-02 | `SESSION-20270102-16` | TC-0378 — SSA fallback audit and call metadata forwarding (sym_plain_extern / sym_export_name / cal… | [SESSION-20270102-16.md](SESSION-20270102-16.md) |
 | 2027-01-02 | `SESSION-20270102-15` | CM-16 S3 (ADR-0084 / TC-0376) — C11 SSA AVX2/FMA auto-vectorization | [SESSION-20270102-15.md](SESSION-20270102-15.md) |
 | 2027-01-02 | `SESSION-20270102-14` | CM-16 S2 (ADR-0084 / TC-0375) — popcnt/tzcnt/lzcnt compile-time intrinsics and -O1 cmovne | [SESSION-20270102-14.md](SESSION-20270102-14.md) |

@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 377 (Done 348, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 316 (latest: [SESSION-20270102-16](sessions/SESSION-20270102-16.md))
+- **Task cards**: 378 (Done 349, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 317 (latest: [SESSION-20270102-17](sessions/SESSION-20270102-17.md))
 - **ADRs**: 84
 - **Open bugs**: 0 (none)
 
@@ -18,18 +18,18 @@ None.
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0379](../tracking/task-cards/TC-0379-ssa-str-to-ptr-call-args.md) | Done | L2 | 2027-01-02T21:46:00+08:00 | Keep str-to-pointer call arguments in C11 SSA IR (BUG-158 parity) |
 | [TC-0378](../tracking/task-cards/TC-0378-ssa-call-metadata-forwarding.md) | Done | L2 | 2027-01-02T21:33:00+08:00 | Forward call metadata (sym_plain_extern, sym_export_name, call_abi) in C11 SSA IR |
 | [TC-0377](../tracking/task-cards/TC-0377-cm16-s2-l2-cmovne.md) | Done | L2 | 2027-01-02T21:14:00+08:00 | CM-16 S2 L2 parity — opportunistic -O1 cmovne in asm_peephole.mtm |
 | [TC-0376](../tracking/task-cards/TC-0376-cm16-s3-ssa-auto-vectorization.md) | Done | L2 | 2027-01-02T14:08:00+08:00 | CM-16 S3 — C11 SSA automatic loop vectorization behind +avx2 / +fma |
 | [TC-0375](../tracking/task-cards/TC-0375-cm16-s2-bit-intrinsics-and-cmov.md) | Done | L2 | 2027-01-02T13:35:00+08:00 | CM-16 S2 — Compile-time popcnt/tzcnt/lzcnt intrinsics and opportunistic -O1 cmov* |
-| [TC-0374](../tracking/task-cards/TC-0374-cm16-s1-target-feature-flags-and-cfg.md) | Done | L2 | 2027-01-02T13:15:00+08:00 | CM-16 S1 — Fine-grained --target-feature flags, validation, and #[cfg(target_feature = "...")] |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-17](sessions/SESSION-20270102-17.md) | TC-0379 — full 28-module SSA audit and str_to_ptr call-arg forwarding |
 | 2027-01-02 | [SESSION-20270102-16](sessions/SESSION-20270102-16.md) | TC-0378 — SSA fallback audit and call metadata forwarding (sym_plain_extern / sym_export_name / cal… |
 | 2027-01-02 | [SESSION-20270102-15](sessions/SESSION-20270102-15.md) | CM-16 S3 (ADR-0084 / TC-0376) — C11 SSA AVX2/FMA auto-vectorization |
 | 2027-01-02 | [SESSION-20270102-14](sessions/SESSION-20270102-14.md) | CM-16 S2 (ADR-0084 / TC-0375) — popcnt/tzcnt/lzcnt compile-time intrinsics and -O1 cmovne |
 | 2027-01-02 | [SESSION-20270102-13](sessions/SESSION-20270102-13.md) | CM-16 S1 (ADR-0084 / TC-0374) — --target-feature flags and #[cfg(target_feature = "...")] |
-| 2027-01-02 | [SESSION-20270102-12](sessions/SESSION-20270102-12.md) | CM-22 (ADR-0083 / TC-0373) — #[naked]/#[interrupt] contract, cld prologue, and SMP guarantees |

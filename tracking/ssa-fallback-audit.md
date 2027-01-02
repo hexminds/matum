@@ -1,4 +1,4 @@
-# C11 SSA `incomplete = 1` Fallback Audit (`TC-0378`)
+# C11 SSA `incomplete = 1` Fallback Audit (`TC-0378` / `TC-0379`)
 
 > Uncontrolled measurement record under `tracking/` (alongside `perf-baseline.md` and `development-log.md`). Does not participate in controlled-doc version lock.
 
@@ -113,5 +113,51 @@ Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zer
 
 ## 7. Next Candidate Slices (if continuing SSA coverage work)
 
-1. Audit the remaining **72** `L3650` hits in `compiler/src/` (distinguishing `ssa_ok == 0`, `need_sret`, `self_op`, and `indirect_fp`).
-2. Consider a full `compiler/matum.toml` audit with `--build-define` flags matching `tools/bootstrap.py` to cover all 28 modules.
+1. ~~Consider a full `compiler/matum.toml` audit with `--build-define` flags matching `tools/bootstrap.py` to cover all 28 modules.~~ **Done in §8 (`TC-0379`)**.
+2. Remaining top causes in `compiler/src/` (all 28 modules): `L3654` (`sret=1`: **16** hits / **12** first-hit funcs; `invalid_ssa_val`: **89** arg events; `decay_agg_ptr`: **34** arg events; `array_param`: **15** arg events), `L4249` (`lower_binary`: **60** hits / **12** first-hit funcs), and `L4014` (`lower_binary` ptr add: **35** hits).
+
+## 8. Full 28-Module `--build-define` Audit & `TC-0379` (`str_to_ptr` Call Arg Forwarding)
+
+*(Instrumentation note: during the initial full-28-module run, a braceless `if` in the scratch script caused `L5375` `emit_bounds_panic` to print unconditionally even when `mark_incomplete == 0`. All numbers below are from the corrected braced `{ ... }` instrumentation.)*
+
+- **Method**: In `src/ir/irgen.c` (`build_call_args`, BUG-158 string-to-`pointer(T)` branch), forward `ssa_args[i] = cx->ssa_last; ssa_args[i].type = expected_type;` instead of unconditionally clearing `*ssa_ok = 0` (still clearing `*ssa_ok = 0` if `!ssa_value_valid(cx->ssa_last)`). `ssa_val_to_ir` / `ssa_lower_to_ir_with_meta` already preserve `IRV_STR` + `is_string = 1` + `pass_type`, and `x64_ssa.c:119-125` safely declines `IRV_STR` / non-scalar call args (delegating codegen to `x64_ir`).
+- **Regression test**: `ir_ssa/test_tc0379_ssa_str_to_ptr_call_arg` in `tests/ir_ssa/test.py` (`--ssa-stats`, `--ssa-lower`, `--ssa-codegen -o` runtime exit `65`).
+
+### 8.1 Before / After (`compiler/matum.toml`, all 28 modules with `--build-define`)
+
+| Metric | After `TC-0378` (`33d481d`) | After `TC-0379` | Delta |
+| --- | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | **244** | **217** | **-27 (-11.1%)** |
+| **Unique incomplete functions** | **36** | **30** | **-6 (-16.7%)** |
+| Call emission (`L3650` / `L3654`) | 118 | 91 | **-27 (-22.9%)** |
+| `str_to_ptr` `ssa_ok=0` triggers | 107 | **0** | **-107 (-100.0%)** |
+| `codegen_mono__ab_str` hits | 22 | **0** | **-22 (-100.0%)** |
+| `sema_mem__lin_report` hits | 3 | **0** | **-3 (-100.0%)** |
+| `invalid_ssa_val` `ssa_ok=0` triggers | 89 | 89 | 0 |
+| `decay_agg_ptr` `ssa_ok=0` triggers | 34 | 34 | 0 |
+| `array_param` `ssa_ok=0` triggers | 15 | 15 | 0 |
+| `L4245` / `L4249` (`lower_binary`) | 60 | 60 | 0 |
+| `L4010` / `L4014` (`lower_binary` ptr add) | 35 | 35 | 0 |
+
+### 8.2 Verification Summary (`TC-0379`)
+
+- `python tools/format.py --check src/ir/irgen.c`: **OK**
+- `python tools/build.py -c debug` and `python tools/build.py -c release`: **OK**
+- `python tools/test.py -c ir_ssa`: **77/77 PASS** (including new `ir_ssa/test_tc0379_ssa_str_to_ptr_call_arg`)
+- Full 28-module audit exited at the final `tatum` assemble step (`IO003` on the long scratch temp path) after lowering all 28 modules identically in both before and after runs.
+
+### 8.3 First-Hit Breakdown (Baseline After `TC-0378`, 36 Unique Incomplete Functions)
+
+| First-Hit `irgen.c` Line | Enclosing Function | Unique Funcs | Share | Breakdown |
+| --- | --- | ---: | ---: | --- |
+| `L3650` | `lower_call` | 22 | 61.1% | `sret=1, ssa_ok=1`: **12**; `sret=0, ssa_ok=0`: **10** |
+| `L4245` | `lower_binary` | 12 | 33.3% | — |
+| `L4010` | `lower_binary` (ptr add) | 2 | 5.6% | — |
+
+*(Note: in §3.2/§6.1 the enclosing function of `L3648`/`L3650` was labelled `call_sym_from_decl`; the exact enclosing function is `lower_call`, which calls `call_sym_from_decl`.)*
+
+### 8.4 Recommended Next Slices
+
+1. `decay_agg_ptr` in `build_call_args` (**34** `ssa_ok=0` triggers).
+2. `sret=1` in `lower_call` (**16** hits / **12** first-hit unique funcs).
+3. `L4249` `lower_binary` (**60** hits / **12** first-hit unique funcs) and `L4014` `lower_binary` ptr add (**35** hits).

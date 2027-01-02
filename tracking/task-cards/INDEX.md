@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 377 张：Done 348、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 378 张：Done 349、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（348）
+### Done（349）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -358,6 +358,7 @@
 | TC-0376 | CM-16 S3 — C11 SSA automatic loop vectorization behind +avx2 / +fma | L2 | 2027-01-02T14:08:00+08:00 | [TC-0376-cm16-s3-ssa-auto-vectorization.md](TC-0376-cm16-s3-ssa-auto-vectorization.md) |
 | TC-0377 | CM-16 S2 L2 parity — opportunistic -O1 cmovne in asm_peephole.mtm | L2 | 2027-01-02T21:14:00+08:00 | [TC-0377-cm16-s2-l2-cmovne.md](TC-0377-cm16-s2-l2-cmovne.md) |
 | TC-0378 | Forward call metadata (sym_plain_extern, sym_export_name, call_abi) in C11 SSA IR | L2 | 2027-01-02T21:33:00+08:00 | [TC-0378-ssa-call-metadata-forwarding.md](TC-0378-ssa-call-metadata-forwarding.md) |
+| TC-0379 | Keep str-to-pointer call arguments in C11 SSA IR (BUG-158 parity) | L2 | 2027-01-02T21:46:00+08:00 | [TC-0379-ssa-str-to-ptr-call-args.md](TC-0379-ssa-str-to-ptr-call-args.md) |
 
 ### Completed（2）
 
