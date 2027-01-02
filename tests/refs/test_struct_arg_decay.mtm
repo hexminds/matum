@@ -1,0 +1,24 @@
+struct Pair {
+    a: i32;
+    b: i32;
+}
+
+unsafe function bump(p: pointer(Pair)): void {
+    p.a = p.a + 10;
+}
+
+function take_str(x: str): i32 {
+    return x.len;
+}
+
+function main(): i32 {
+    let q: Pair;
+    q.a = 3;
+    q.b = 4;
+    bump(q);
+    let s: str = "abc";
+    print(q.a);
+    print(q.b);
+    print(take_str(s));
+    return 0;
+}

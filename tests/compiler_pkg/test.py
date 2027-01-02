@@ -192,6 +192,29 @@ def main() -> int:
         build_cmd,
     )
 
+    # 1a. BUG-178 / TC-0368: freshly built stage1 must compile a str-parameter source.
+    # Regression for C11 struct-to-pointer argument decay in compiler/src/codegen_x64.mtm.
+    bug178_src = root / "build" / "_cp_bug178_str_param.mtm"
+    bug178_asm = root / "build" / f"_cp_bug178_str_param{asm_ext}"
+    bug178_src.write_text(
+        "function take(x: str): i32 { return x.len; }\n"
+        "function main(): i32 { return take(\"abc\"); }\n",
+        encoding="utf-8",
+    )
+    try:
+        rc178, out178 = run_s([str(out_exe), str(bug178_src), "-S", "-o", str(bug178_asm)])
+        add_check(
+            "compiler_pkg/bug178_stage1_str_param",
+            "run",
+            "exit=0",
+            f"exit={rc178} {out178.strip()}",
+            rc178 == 0 and bug178_asm.is_file(),
+            f"{out_exe} _cp_bug178_str_param.mtm -S -o _cp_bug178_str_param{asm_ext}",
+        )
+    finally:
+        tr.remove_path_safe(bug178_src)
+        tr.remove_path_safe(bug178_asm)
+
     # 1b. TC-0188 / MAC-08: Win32 env shims roundtrip (SetEnvironmentVariableA / GetEnvironmentVariableA)
     shim_src = root / "build" / "_cp_shim_env_src.mtm"
     shim_exe = root / "build" / f"_cp_shim_env{exe_ext}"

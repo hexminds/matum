@@ -6,7 +6,11 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "scripts"))
 import test_runner as tr  # noqa: E402
 
-TEST_CASES = [{'ExpectOutput': '7\n99\n99\n99\n12\n5\n88\n88',
+TEST_CASES = [{'ExpectOutput': '13\n4\n3',
+  'Name': 'refs/test_struct_arg_decay',
+  'File': 'tests/refs/test_struct_arg_decay.mtm',
+  'Type': 'run'},
+ {'ExpectOutput': '7\n99\n99\n99\n12\n5\n88\n88',
   'Name': 'refs/test_ref_basics',
   'File': 'tests/refs/test_ref_basics.mtm',
   'Type': 'run'},
