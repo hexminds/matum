@@ -212,3 +212,36 @@ Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zer
 - `python tools/format.py --check src/ir/irgen.c`: **OK**
 - `python tools/build.py -c release`: **OK**
 - `python tools/test.py -c ir_ssa`: **79/79 PASS** (including new `ir_ssa/test_tc0381_ssa_const_queries`)
+
+## 11. `TC-0382` (`IRF_SRET` Call Forwarding + `match`-Arm `ssa_env` Leak Fix)
+
+- **Method**:
+  - `src/ir/irgen.c`: emit `ssa_emit_lea` for the hidden `sret` local, keep `need_sret` calls in SSA IR with `si->flags |= IRF_SRET; si->lhs = ssa_sret_addr;` and `result.type = dst_type` (`pointer(slot_type)`).
+  - `src/ir/ssa.c`: restore `in->flags |= IRF_SRET; in->c = ssa_val_to_ir(si->lhs);` in `ssa_lower_to_ir_with_meta`, track `ins->lhs` as used when `(ins->flags & IRF_SRET)` in DCE (`L2072`, `L2169`) and live intervals (`L2900`), and skip inlining `IRF_SRET` calls (`L2313`).
+  - `src/backend/x64_ssa.c`: explicitly decline `IRF_SRET` in `ssa_op_supported` (delegating codegen to `x64_ir`).
+  - **Latent bug caught by `ssa_validate_program`**: once `env_read_lit` stayed complete in SSA, `ssa_validate_program` flagged non-dominating `match`-arm bindings `%t1300`/`%t1306` leaking into post-`match` `if` edge arguments. Fixed by saving/restoring `cx->ssa_env_count` alongside `cx->match_bind_count` in both `match` lowering loops in `src/ir/irgen.c`.
+- **Regression test**: `ir_ssa/test_tc0382_ssa_sret_call` in `tests/ir_ssa/test.py` (enum `sret` call + `match` arm binding + post-`match` `if`, runtime exit `42`).
+
+### 11.1 Full 28-Module Progression (`compiler/matum.toml`, braced instrumentation with `--build-define`)
+
+| Metric | After `TC-0378` | After `TC-0379` | After `TC-0380` | After `TC-0381` | After `TC-0382` | Cumulative Delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | 244 | 217 | 217 | 183 | **155** | **-89 (-36.5%)** |
+| **Unique incomplete functions** | 36 | 30 | 30 | 16 | **4** | **-32 (-88.9%)** |
+| Call emission (`L3650`–`L3668`) | 118 | 91 | 91 | 76 | **60** | **-58 (-49.2%)** |
+| `sret=1` `lower_call` hits | 16 | 16 | 16 | 16 | **0** | **-16 (-100.0%)** |
+| `lower_return` (`L9013`–`L9033`) | 12 | 12 | 12 | 12 | **0** | **-12 (-100.0%)** |
+| `lower_binary` (`L4245`–`L4263`) | 60 | 60 | 60 | 47 | 47 | **-13 (-21.7%)** |
+| `lower_binary` ptr add | 35 | 35 | 35 | 30 | 30 | **-5 (-14.3%)** |
+| `str_to_ptr` `ssa_ok=0` | 107 | **0** | 0 | 0 | 0 | **-107 (-100.0%)** |
+| `decay_agg_ptr` `ssa_ok=0` | 34 | 34 | **0** | 0 | 0 | **-34 (-100.0%)** |
+| `invalid_ssa_val` `ssa_ok=0` | 89 | 89 | 89 | 74 | 74 | **-15 (-16.9%)** |
+
+*(Remaining 4 unique incomplete functions across all 28 modules: `driver_main`, `sema_mem__di_check_match`, `sema_mem__di_check_stmt`, and `codegen_mono__mono_expand`.)*
+
+### 11.2 Verification Summary (`TC-0382`)
+
+- `python tools/format.py --check src/ir/irgen.c src/ir/ssa.c src/backend/x64_ssa.c`: **OK**
+- `python tools/build.py -c release`: **OK**
+- `python tools/test.py -c ir_ssa`: **80/80 PASS** (including new `ir_ssa/test_tc0382_ssa_sret_call`)
+- Full 28-module `ssa_validate_program`: **0 errors** (exited at final `tatum` assemble step due to long scratch path `IO003`, identical to prior runs).

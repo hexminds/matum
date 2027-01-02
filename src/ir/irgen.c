@@ -3575,6 +3575,7 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
     memset(&list, 0, sizeof(list));
 
     IrOperand sret_addr = ir_none();
+    SsaValue ssa_sret_addr = ssa_invalid();
     VarType ret_type = decl ? decl->func_ret_type : TYPE_I32;
     const char *ret_struct = decl ? type_agg_name_deep(ret_type) : NULL;
     if (!ret_struct && decl)
@@ -3590,8 +3591,12 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
         hidden_name(cx, prefix, name, sizeof(name));
         VarType slot_type = struct_sret ? type_make_struct(ret_struct) : type_make_enum(ret_struct);
         gen_add_local_ex(cx, name, slot_type, ret_struct, 0, 0, 0, 0, 1);
-        sret_addr = emit_lea(cx, ir_local_op(name, slot_type, 0, 0, 0),
-                             type_make_pointer(slot_type), ret_struct);
+        IrOperand sret_place = ir_local_op(name, slot_type, 0, 0, 0);
+        sret_addr = emit_lea(cx, sret_place, type_make_pointer(slot_type), ret_struct);
+        if (cx->ssa_on) {
+            ssa_emit_lea(cx, sret_place, type_make_pointer(slot_type));
+            ssa_sret_addr = cx->ssa_last;
+        }
     }
 
     if (self_op.kind != IRV_NONE)
@@ -3638,12 +3643,13 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
     in->arg_count = list.n;
 
     if (cx->ssa_on) {
-        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok) {
+        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE &&
+            (!need_sret || ssa_value_valid(ssa_sret_addr)) && ssa_ok) {
             const char *callee = decl ? decl->func_name : (extern_name ? extern_name : "");
             int has_result = (ret_type != TYPE_VOID);
             SsaValue result = ssa_invalid();
             if (has_result)
-                result = ssa_value_new(g_ssa_prog, ret_type, ssa_temp_name(g_ssa_prog));
+                result = ssa_value_new(g_ssa_prog, dst_type, ssa_temp_name(g_ssa_prog));
             ssa_block_add_call(cx->ssa_cur, callee, ret_type, result, has_result, ssa_args,
                                arg_count);
             if (cx->ssa_cur && cx->ssa_cur->instr_count > 0) {
@@ -3652,6 +3658,10 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
                 si->sym_plain_extern = in->sym_plain_extern;
                 si->sym_export_name = in->sym_export_name ? safe_strdup(in->sym_export_name) : NULL;
                 si->call_abi = in->call_abi;
+                if (need_sret) {
+                    si->flags |= IRF_SRET;
+                    si->lhs = ssa_sret_addr;
+                }
             }
             cx->ssa_last = has_result ? result : ssa_invalid();
         } else if (cx->ssa_func) {
@@ -7623,6 +7633,7 @@ static IrOperand lower_tuple_match_expr(GenCtx *cx, ASTNode *node, VarType scrut
         ASTNode *arm = node->match_arms[i];
         int next_label = ir_new_label(cx->fn);
         int saved_mb = cx->match_bind_count;
+        int saved_ssa_env = cx->ssa_env_count;
         int is_irref = (!arm->match_pattern && arm->value && strcmp(arm->value, "_") == 0) ||
                        (arm->match_pattern && match_pattern_is_irrefutable(arm->match_pattern));
         if (arm->match_pattern) {
@@ -7656,6 +7667,7 @@ static IrOperand lower_tuple_match_expr(GenCtx *cx, ASTNode *node, VarType scrut
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
         jp->label = end_label;
         cx->match_bind_count = saved_mb;
+        cx->ssa_env_count = saved_ssa_env;
         if (!is_irref) {
             IrInstr *nl = ir_emit(cx->fn, IR_LABEL);
             nl->label = next_label;
@@ -7917,6 +7929,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         int next_label = -1;
         int next_idx = -1;
         int saved_mb = cx->match_bind_count;
+        int saved_ssa_env = cx->ssa_env_count;
 
         if (!is_wild) {
             next_label = ir_new_label(cx->fn);
@@ -8110,6 +8123,7 @@ static IrOperand lower_match_expr(GenCtx *cx, ASTNode *node) {
         IrInstr *jp = ir_emit(cx->fn, IR_JMP);
         jp->label = end_label;
         cx->match_bind_count = saved_mb;
+        cx->ssa_env_count = saved_ssa_env;
 
         if (!is_wild) {
             IrInstr *lbl = ir_emit(cx->fn, IR_LABEL);

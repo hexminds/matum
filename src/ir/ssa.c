@@ -1295,6 +1295,10 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                 if (si->op == IR_CALL) {
                     in->sym_name = in->text;
                     ssa_apply_call_meta(in, meta, mf, si->text, si->sym_overload_index);
+                    if (si->flags & IRF_SRET) {
+                        in->flags |= IRF_SRET;
+                        in->c = ssa_val_to_ir(si->lhs);
+                    }
                     if (si->sym_plain_extern)
                         in->sym_plain_extern = si->sym_plain_extern;
                     if (si->sym_export_name && si->sym_export_name[0])
@@ -2071,6 +2075,8 @@ static int ssa_dce_func(SsaProgram *p, SsaFunc *f) {
                 const SsaInstr *ins = &blk->instrs[ii];
                 if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
                     ins->op == IR_ATOMIC_CMPXCHG) {
+                    if (ins->op == IR_CALL && (ins->flags & IRF_SRET))
+                        ssa_mark_use(uses, map_len, &ins->lhs);
                     for (int a = 0; a < ins->arg_count; a++)
                         ssa_mark_use(uses, map_len, &ins->args[a]);
                 } else {
@@ -2168,6 +2174,8 @@ static int ssa_remove_dead_block_params_func(SsaProgram *p, SsaFunc *f) {
             const SsaInstr *ins = &blk->instrs[ii];
             if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
                 ins->op == IR_ATOMIC_CMPXCHG) {
+                if (ins->op == IR_CALL && (ins->flags & IRF_SRET))
+                    ssa_mark_use(uses, map_len, &ins->lhs);
                 for (int a = 0; a < ins->arg_count; a++)
                     ssa_mark_use(uses, map_len, &ins->args[a]);
             } else {
@@ -2310,7 +2318,7 @@ static int ssa_inline_func_calls(SsaProgram *p, SsaFunc *caller) {
         int ii = 0;
         while (ii < blk->instr_count && inlined < max_inlines_per_func) {
             SsaInstr *ins = &blk->instrs[ii];
-            if (ins->op != IR_CALL || (ins->flags & IRF_INDIRECT) || !ins->text) {
+            if (ins->op != IR_CALL || (ins->flags & (IRF_INDIRECT | IRF_SRET)) || !ins->text) {
                 ii++;
                 continue;
             }
@@ -2899,6 +2907,8 @@ SsaRegAllocPlan *ssa_linear_scan_func(const SsaFunc *f, int max_value_id, int gp
             const SsaInstr *ins = &blk->instrs[ii];
             if (ins->op == IR_CALL || ins->op == IR_INTRINSIC || ins->op == IR_STORE_ARR ||
                 ins->op == IR_ATOMIC_CMPXCHG) {
+                if (ins->op == IR_CALL && (ins->flags & IRF_SRET))
+                    ssa_li_use(by_id, present, max_value_id, &ins->lhs, pos);
                 for (int a = 0; a < ins->arg_count; a++)
                     ssa_li_use(by_id, present, max_value_id, &ins->args[a], pos);
             } else {

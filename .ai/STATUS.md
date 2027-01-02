@@ -5,8 +5,8 @@
 
 ## Overview
 
-- **Task cards**: 380 (Done 351, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
-- **Sessions**: 319 (latest: [SESSION-20270102-19](sessions/SESSION-20270102-19.md))
+- **Task cards**: 381 (Done 352, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Sessions**: 320 (latest: [SESSION-20270102-20](sessions/SESSION-20270102-20.md))
 - **ADRs**: 84
 - **Open bugs**: 0 (none)
 
@@ -18,18 +18,18 @@ None.
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0382](../tracking/task-cards/TC-0382-ssa-sret-call-forwarding.md) | Done | L2 | 2027-01-02T22:00:00+08:00 | Forward sret hidden-pointer calls (IRF_SRET) in C11 SSA IR |
 | [TC-0381](../tracking/task-cards/TC-0381-ssa-const-query-imm.md) | Done | L2 | 2027-01-02T21:57:00+08:00 | Emit SSA immediate values for AST_SIZEOF, AST_ALIGNOF, AST_OFFSETOF, and AST_COMPTIME_BLOCK |
 | [TC-0380](../tracking/task-cards/TC-0380-ssa-decay-agg-ptr-call-args.md) | Done | L2 | 2027-01-02T21:53:00+08:00 | Keep aggregate-to-pointer decay call arguments in C11 SSA IR (BUG-178 parity) |
 | [TC-0379](../tracking/task-cards/TC-0379-ssa-str-to-ptr-call-args.md) | Done | L2 | 2027-01-02T21:46:00+08:00 | Keep str-to-pointer call arguments in C11 SSA IR (BUG-158 parity) |
 | [TC-0378](../tracking/task-cards/TC-0378-ssa-call-metadata-forwarding.md) | Done | L2 | 2027-01-02T21:33:00+08:00 | Forward call metadata (sym_plain_extern, sym_export_name, call_abi) in C11 SSA IR |
-| [TC-0377](../tracking/task-cards/TC-0377-cm16-s2-l2-cmovne.md) | Done | L2 | 2027-01-02T21:14:00+08:00 | CM-16 S2 L2 parity — opportunistic -O1 cmovne in asm_peephole.mtm |
 
 ## Recent 5 Sessions
 
 | Date | Session | Topic |
 | --- | --- | --- |
+| 2027-01-02 | [SESSION-20270102-20](sessions/SESSION-20270102-20.md) | TC-0382 — IRF_SRET call forwarding and match-arm ssa_env leak fix |
 | 2027-01-02 | [SESSION-20270102-19](sessions/SESSION-20270102-19.md) | TC-0381 — emit SSA immediates for size_of/align_of/offset_of/comptime |
 | 2027-01-02 | [SESSION-20270102-18](sessions/SESSION-20270102-18.md) | TC-0380 — decay_agg_ptr call-arg forwarding in C11 SSA IR |
 | 2027-01-02 | [SESSION-20270102-17](sessions/SESSION-20270102-17.md) | TC-0379 — full 28-module SSA audit and str_to_ptr call-arg forwarding |
 | 2027-01-02 | [SESSION-20270102-16](sessions/SESSION-20270102-16.md) | TC-0378 — SSA fallback audit and call metadata forwarding (sym_plain_extern / sym_export_name / cal… |
-| 2027-01-02 | [SESSION-20270102-15](sessions/SESSION-20270102-15.md) | CM-16 S3 (ADR-0084 / TC-0376) — C11 SSA AVX2/FMA auto-vectorization |

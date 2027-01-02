@@ -112,7 +112,7 @@ static int ssa_op_supported(const SsaInstr *in) {
     case IR_CALL:
         if (!in->text || !in->text[0])
             return 0;
-        if (in->flags & IRF_INDIRECT)
+        if (in->flags & (IRF_INDIRECT | IRF_SRET))
             return 0;
         if (in->has_result && !type_is_supported_scalar(in->type))
             return 0;
