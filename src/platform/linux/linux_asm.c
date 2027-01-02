@@ -72,7 +72,9 @@ int linux_assemble_link_many(const char **asm_files, int asm_count, const char *
     if (!asm_files || asm_count <= 0)
         return 1;
     char link_cmd[4096];
-    int n = snprintf(link_cmd, sizeof(link_cmd), "tatum-link -e _start -o %s", exe_name);
+    int n = g_debug_info
+                ? snprintf(link_cmd, sizeof(link_cmd), "tatum-link -g -e _start -o %s", exe_name)
+                : snprintf(link_cmd, sizeof(link_cmd), "tatum-link -e _start -o %s", exe_name);
     if (n < 0 || (size_t)n >= sizeof(link_cmd)) {
         fprintf(stderr, "error: linker command line is too long\n");
         return 1;
