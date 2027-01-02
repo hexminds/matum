@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 383 张：Done 354、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 384 张：Done 355、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（354）
+### Done（355）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -364,6 +364,7 @@
 | TC-0382 | Forward sret hidden-pointer calls (IRF_SRET) in C11 SSA IR | L2 | 2027-01-02T22:00:00+08:00 | [TC-0382-ssa-sret-call-forwarding.md](TC-0382-ssa-sret-call-forwarding.md) |
 | TC-0383 | Emit SSA IR_LOAD for local arrays and forward array-param call args | L2 | 2027-01-02T22:08:00+08:00 | [TC-0383-ssa-local-array-param.md](TC-0383-ssa-local-array-param.md) |
 | TC-0384 | Emit SSA entry block params for array parameters (clear final 2 L11877 hits) | L2 | 2027-01-02T22:11:00+08:00 | [TC-0384-ssa-array-param-entry.md](TC-0384-ssa-array-param-entry.md) |
+| TC-0385 | Close unconditional SSA fallbacks for cstr, str.len, packed bitfields, and dyn Trait copies | L2 | 2027-01-02T22:22:00+08:00 | [TC-0385-ssa-batch-a-cstr-strlen-bitfield-dyn.md](TC-0385-ssa-batch-a-cstr-strlen-bitfield-dyn.md) |
 
 ### Completed（2）
 

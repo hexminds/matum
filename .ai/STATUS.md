@@ -5,7 +5,7 @@
 
 ## Overview
 
-- **Task cards**: 383 (Done 354, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
+- **Task cards**: 384 (Done 355, Completed 2, Abandoned 1, Approved 1, Ready 1, Unknown 24)
 - **Sessions**: 322 (latest: [SESSION-20270102-22](sessions/SESSION-20270102-22.md))
 - **ADRs**: 84
 - **Open bugs**: 0 (none)
@@ -18,11 +18,11 @@ None.
 
 | Card | Status | Level | Created | Title |
 | --- | --- | --- | --- | --- |
+| [TC-0385](../tracking/task-cards/TC-0385-ssa-batch-a-cstr-strlen-bitfield-dyn.md) | Done | L2 | 2027-01-02T22:22:00+08:00 | Close unconditional SSA fallbacks for cstr, str.len, packed bitfields, and dyn Trait copies |
 | [TC-0384](../tracking/task-cards/TC-0384-ssa-array-param-entry.md) | Done | L2 | 2027-01-02T22:11:00+08:00 | Emit SSA entry block params for array parameters (clear final 2 L11877 hits) |
 | [TC-0383](../tracking/task-cards/TC-0383-ssa-local-array-param.md) | Done | L2 | 2027-01-02T22:08:00+08:00 | Emit SSA IR_LOAD for local arrays and forward array-param call args |
 | [TC-0382](../tracking/task-cards/TC-0382-ssa-sret-call-forwarding.md) | Done | L2 | 2027-01-02T22:00:00+08:00 | Forward sret hidden-pointer calls (IRF_SRET) in C11 SSA IR |
 | [TC-0381](../tracking/task-cards/TC-0381-ssa-const-query-imm.md) | Done | L2 | 2027-01-02T21:57:00+08:00 | Emit SSA immediate values for AST_SIZEOF, AST_ALIGNOF, AST_OFFSETOF, and AST_COMPTIME_BLOCK |
-| [TC-0380](../tracking/task-cards/TC-0380-ssa-decay-agg-ptr-call-args.md) | Done | L2 | 2027-01-02T21:53:00+08:00 | Keep aggregate-to-pointer decay call arguments in C11 SSA IR (BUG-178 parity) |
 
 ## Recent 5 Sessions
 

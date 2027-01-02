@@ -1573,4 +1573,125 @@ if __name__ == "__main__":
         res["Failed"] = res.get("Failed", 0) + 1
         res.setdefault("Results", []).append({"Name": tc0384_name, "Status": "FAIL", "Detail": tc0384_err})
 
+    # TC-0385 (Batch A): c"...", str.len, packed bitfields R/W, and dyn Trait 16B copies
+    # stay complete in SSA IR (--ssa-stats + --ssa-lower) and execute identically under -O1 --ssa-codegen.
+    tc0385_base = Path(__file__).resolve().parent.parent.parent / "build"
+    tc0385_base.mkdir(parents=True, exist_ok=True)
+    tc0385_cases = [
+        (
+            "ir_ssa/test_tc0385_ssa_cstr",
+            "use_cstr385",
+            "function use_cstr385(): i32 {\n"
+            "    let s: cstr = c\"/a\";\n"
+            "    let p: pointer(u8) = cast(pointer(u8), s);\n"
+            "    unsafe {\n"
+            "        if (dereference(p) == 47) { return 42; }\n"
+            "    }\n"
+            "    return 1;\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return use_cstr385();\n"
+            "}\n",
+            42,
+            "func @use_cstr385 ",
+        ),
+        (
+            "ir_ssa/test_tc0385_ssa_str_len",
+            "use_str_len385",
+            "function use_str_len385(s: str): i32 {\n"
+            "    return to_i32(s.len);\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    let s: str = \"hello\";\n"
+            "    return use_str_len385(s);\n"
+            "}\n",
+            5,
+            None,
+        ),
+        (
+            "ir_ssa/test_tc0385_ssa_bitfield_rw",
+            "use_bf385",
+            "#[packed]\n"
+            "struct Flags385 {\n"
+            "    a: u8 : 3;\n"
+            "    b: u8 : 5;\n"
+            "}\n"
+            "function use_bf385(x: u8, y: u8): i32 {\n"
+            "    let f: Flags385;\n"
+            "    f.a = x;\n"
+            "    f.b = y;\n"
+            "    return to_i32(f.a) + to_i32(f.b);\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return use_bf385(5, 17);\n"
+            "}\n",
+            22,
+            None,
+        ),
+        (
+            "ir_ssa/test_tc0385_ssa_dyn_copy",
+            "use_dyn385",
+            "trait Sink385 {\n"
+            "    function emit(x: i32): i32;\n"
+            "}\n"
+            "struct NullSink385 {\n"
+            "    acc: i32;\n"
+            "}\n"
+            "function emit(s: pointer(NullSink385), x: i32): i32 {\n"
+            "    s.acc = s.acc + x;\n"
+            "    return s.acc;\n"
+            "}\n"
+            "function use_dyn385(): i32 {\n"
+            "    let ns: NullSink385;\n"
+            "    ns.acc = 1;\n"
+            "    let d: dynamic(Sink385) = as_dynamic(Sink385, address(ns));\n"
+            "    let arr: dynamic(Sink385)[2];\n"
+            "    arr[0] = d;\n"
+            "    return arr[0].emit(41);\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    return use_dyn385();\n"
+            "}\n",
+            42,
+            None,
+        ),
+    ]
+    for tc_name, fn_name, src_text, exp_rc, stats_needle in tc0385_cases:
+        tc_ok = False
+        tc_err = ""
+        with tempfile.TemporaryDirectory(prefix="matum_tc0385_", dir=str(tc0385_base)) as tmpdir:
+            tmp_src = Path(tmpdir) / "tc0385.mtm"
+            tmp_src.write_text(src_text, encoding="utf-8")
+            exe_out = Path(tmpdir) / ("tc0385.exe" if sys.platform == "win32" else "tc0385")
+            c_stats = subprocess.run([comp, "-O1", "--ssa-stats", str(tmp_src)],
+                                     capture_output=True, text=True)
+            c_lower = subprocess.run([comp, "-O1", "--ssa-lower", str(tmp_src)],
+                                     capture_output=True, text=True)
+            c_exe = subprocess.run([comp, "-O1", "--ssa-codegen", "-o", str(exe_out), str(tmp_src)],
+                                   capture_output=True, text=True)
+            if c_stats.returncode != 0 or c_lower.returncode != 0 or c_exe.returncode != 0:
+                tc_err = (
+                    f"rc stats={c_stats.returncode} lower={c_lower.returncode} exe={c_exe.returncode}: "
+                    f"{(c_stats.stderr or c_lower.stderr or c_exe.stderr).strip()[:240]}"
+                )
+            else:
+                r_exe = subprocess.run([str(exe_out)], capture_output=True, text=True)
+                if r_exe.returncode != exp_rc:
+                    tc_err = f"run rc={r_exe.returncode} (expected {exp_rc})"
+                elif stats_needle and stats_needle not in c_stats.stdout:
+                    tc_err = f"{fn_name} was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+                elif f"func @{fn_name}" not in c_lower.stdout:
+                    tc_err = f"{fn_name} missing from --ssa-lower: {c_lower.stdout.strip()[:240]}"
+                elif tc_name.endswith("bitfield_rw") and "instrs=40->38" not in c_stats.stdout:
+                    tc_err = f"bitfield_rw unexpected SSA stats: {c_stats.stdout.strip()[:240]}"
+                else:
+                    tc_ok = True
+        res["Total"] = res.get("Total", 0) + 1
+        if tc_ok:
+            res["Passed"] = res.get("Passed", 0) + 1
+            res.setdefault("Results", []).append({"Name": tc_name, "Status": "PASS"})
+        else:
+            res["Failed"] = res.get("Failed", 0) + 1
+            res.setdefault("Results", []).append({"Name": tc_name, "Status": "FAIL", "Detail": tc_err})
+
     tr.emit_suite_result(res)

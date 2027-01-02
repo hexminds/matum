@@ -1,7 +1,7 @@
 ---
 title: Matum Documentation Index
 doc_id: INDEX
-version: 0.102
+version: 0.103
 status: Accepted
 owner: funnyddq
 last_reviewed: 2027-01-02
@@ -141,7 +141,8 @@ Core slot numbers `01`–`09` are fixed; no vacant slots remain.
 | --- | --- |
 | [plan/roadmap.md](./plan/roadmap.md) | Phases M0–M7, task groups T-01–T-25, execution order, gates G1/G2 |
 | [plan/next-phase-plan.md](./plan/next-phase-plan.md) | Next-phase execution playbook (Waves 1–4, slices `NP-01`–`NP-15`) |
-| [plan/compiler-maturity-plan.md](./plan/compiler-maturity-plan.md) | Compiler maturity plan (P0–P3, `CM-01`–`CM-15` cross-session board) |
+| [plan/compiler-maturity-plan.md](./plan/compiler-maturity-plan.md) | Compiler maturity plan (P0–P3, `CM-01`–`CM-22` cross-session board) |
+| [plan/performance-and-os-readiness-plan.md](./plan/performance-and-os-readiness-plan.md) | Performance & OS/BIOS/UEFI readiness plan (P1–P3, `PO-01`–`PO-09` cross-session board) |
 | [plan/tri-repo-governance-baseline.md](./plan/tri-repo-governance-baseline.md) | Tri-repo unified architecture and engineering governance (`tatum` / `matum` / `atalanta`) |
 | [plan/os-kernel-plan.md](./plan/os-kernel-plan.md) | M6 (`T-18`–`T-22`) x64 OS kernel and shell development plan |
 | [plan/os-language-plan.md](./plan/os-language-plan.md) | M6 language/compiler support plan for OS/shell (companion to `os-kernel-plan.md`) |

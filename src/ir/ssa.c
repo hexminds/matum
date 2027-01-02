@@ -95,6 +95,13 @@ SsaValue ssa_value_str(SsaProgram *p, int lit_index, const char *name) {
     return v;
 }
 
+SsaValue ssa_value_cstr(SsaProgram *p, int lit_index, const char *name) {
+    SsaValue v = ssa_value_new(p, TYPE_CSTR, name);
+    v.kind = IRV_CSTR;
+    v.lit_index = lit_index;
+    return v;
+}
+
 SsaValue ssa_value_float(SsaProgram *p, VarType type, int lit_index, const char *name) {
     SsaValue v = ssa_value_new(p, type, name);
     v.kind = IRV_FLOAT;
@@ -862,6 +869,13 @@ static IrOperand ssa_val_to_ir(SsaValue v) {
         op.type = v.type;
         op.lit_index = v.lit_index;
         op.is_string = 1;
+        return op;
+    }
+    case IRV_CSTR: {
+        IrOperand op = ir_none();
+        op.kind = IRV_CSTR;
+        op.type = v.type;
+        op.lit_index = v.lit_index;
         return op;
     }
     case IRV_FLOAT: {
@@ -2766,7 +2780,8 @@ static void ssa_li_use(SsaLiveInterval *by_id, unsigned char *present, int max_i
                        const SsaValue *v, int pos) {
     if (!v || v->id < 0 || v->id >= max_id)
         return;
-    if (v->kind == IRV_IMM || v->kind == IRV_STR || v->kind == IRV_FLOAT || v->kind == IRV_GLOBAL)
+    if (v->kind == IRV_IMM || v->kind == IRV_STR || v->kind == IRV_CSTR || v->kind == IRV_FLOAT ||
+        v->kind == IRV_GLOBAL)
         return;
     if (!present[v->id]) {
         ssa_li_def(by_id, present, max_id, v->id, v->name, v->type, pos);

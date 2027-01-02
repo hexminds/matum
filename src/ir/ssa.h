@@ -149,6 +149,9 @@ SsaValue ssa_value_imm(SsaProgram *p, VarType type, long long imm, const char *n
 /* 分配一个字符串字面量 SSA 值（kind = IRV_STR）。 */
 SsaValue ssa_value_str(SsaProgram *p, int lit_index, const char *name);
 
+/* 分配一个 C 字符串字面量 SSA 值（kind = IRV_CSTR）。 */
+SsaValue ssa_value_cstr(SsaProgram *p, int lit_index, const char *name);
+
 /* 分配一个浮点字面量 SSA 值（kind = IRV_FLOAT）。 */
 SsaValue ssa_value_float(SsaProgram *p, VarType type, int lit_index, const char *name);
 

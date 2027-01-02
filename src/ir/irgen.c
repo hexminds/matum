@@ -997,7 +997,7 @@ static int ssa_scalar_ok(VarType t) {
     if (is_128bit_type(t))
         return 0;
     return type_is_integer(t) || t == TYPE_BOOL || type_is_enum(t) || is_float_type(t) ||
-           type_is_pointer(t) || type_is_fn(t) || t == TYPE_STRING;
+           type_is_pointer(t) || type_is_fn(t) || t == TYPE_STRING || t == TYPE_CSTR;
 }
 
 static SsaValue ssa_env_get(GenCtx *cx, const char *name) {
@@ -5984,10 +5984,27 @@ static IrOperand emit_bf_binop(GenCtx *cx, const char *op, IrOperand a, IrOperan
     return dst;
 }
 
+static IrOperand emit_bf_binop_ssa(GenCtx *cx, const char *op, IrOperand a, IrOperand b,
+                                   SsaValue sa, SsaValue sb, VarType ty, int flags,
+                                   SsaValue *out_ssa) {
+    IrOperand dst = emit_bf_binop(cx, op, a, b, ty, flags);
+    if (cx->ssa_on && ssa_scalar_ok(ty) && ssa_value_valid(sa) && ssa_value_valid(sb)) {
+        SsaValue res = ssa_value_new(g_ssa_prog, ty, ssa_temp_name(g_ssa_prog));
+        ssa_block_add_instr(cx->ssa_cur, IR_BINOP, op, ty, res, 1, sa, sb, 1, 0, flags);
+        cx->ssa_last = res;
+        if (out_ssa)
+            *out_ssa = res;
+    } else if (out_ssa) {
+        *out_ssa = ssa_invalid();
+    }
+    return dst;
+}
+
 static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
     if (node->field_name && strcmp(node->field_name, "len") == 0 &&
         type_strip_const(expr_type_cx(cx, node->field_object)) == TYPE_STR) {
         IrOperand str_val = lower_expr(cx, node->field_object);
+        SsaValue ssa_str = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand tmp_slot = ir_new_temp(cx->fn, TYPE_STR);
         IrInstr *st = ir_emit(cx->fn, IR_STORE);
         st->dst = tmp_slot;
@@ -6005,7 +6022,23 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         ld->dst = dst;
         ld->a = addr;
         ld->type = TYPE_USIZE;
-        if (cx->ssa_on && cx->ssa_func) {
+        if (cx->ssa_on && ssa_value_valid(ssa_str)) {
+            SsaValue ssa_tmp = ssa_value_local(g_ssa_prog, TYPE_STR, tmp_slot.name, 0, 0, 0);
+            ssa_block_add_instr(cx->ssa_cur, IR_STORE, "store", TYPE_STR, ssa_tmp, 1, ssa_str,
+                                ssa_invalid(), 0, 0, 0);
+            SsaValue ssa_base =
+                ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_VOID), ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LEA, "lea", type_make_pointer(TYPE_VOID), ssa_base,
+                                1, ssa_tmp, ssa_invalid(), 0, 0, 0);
+            SsaValue ssa_addr =
+                ssa_value_new(g_ssa_prog, type_make_pointer(TYPE_USIZE), ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ADD_IMM, "add_imm", type_make_pointer(TYPE_USIZE),
+                                ssa_addr, 1, ssa_base, ssa_invalid(), 0, 8, 0);
+            SsaValue ssa_dst = ssa_value_new(g_ssa_prog, TYPE_USIZE, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", TYPE_USIZE, ssa_dst, 1,
+                                ssa_addr, ssa_invalid(), 0, 0, 0);
+            cx->ssa_last = ssa_dst;
+        } else if (cx->ssa_on && cx->ssa_func) {
             cx->ssa_func->incomplete = 1;
             cx->ssa_last = ssa_invalid();
         }
@@ -6033,27 +6066,53 @@ static IrOperand lower_field_access(GenCtx *cx, ASTNode *node) {
         int boff = struct_registry_field_bit_offset(obj_struct, node->field_name);
         VarType bt = bitfield_backing_type(obj_def->total_size);
         IrOperand base = lower_struct_base(cx, node->field_object);
+        SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand raw_small = ir_new_temp(cx->fn, bt);
         IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
         ld->dst = raw_small;
         ld->a = base;
         ld->type = bt;
+        SsaValue ssa_cur = ssa_invalid();
+        if (cx->ssa_on && ssa_scalar_ok(bt) && ssa_value_valid(ssa_base)) {
+            ssa_cur = ssa_value_new(g_ssa_prog, bt, ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", bt, ssa_cur, 1, ssa_base,
+                                ssa_invalid(), 0, 0, 0);
+            cx->ssa_last = ssa_cur;
+        }
         IrOperand cur = emit_conv(cx, raw_small, TYPE_U64, IRC_CAST);
-        if (boff > 0)
-            cur = emit_bf_binop(cx, ">>", cur, ir_imm(boff, TYPE_U64), TYPE_U64,
-                                IRF_WIDE | IRF_UNSIGNED);
-        if (bw < 64)
-            cur = emit_bf_binop(cx, "&", cur, ir_imm((long long)bitfield_raw_mask(bw), TYPE_U64),
-                                TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
+        ssa_cur = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        if (boff > 0) {
+            SsaValue ssa_boff =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, boff, NULL) : ssa_invalid();
+            cur = emit_bf_binop_ssa(cx, ">>", cur, ir_imm(boff, TYPE_U64), ssa_cur, ssa_boff,
+                                    TYPE_U64, IRF_WIDE | IRF_UNSIGNED, &ssa_cur);
+        }
+        if (bw < 64) {
+            long long mval = (long long)bitfield_raw_mask(bw);
+            SsaValue ssa_mask =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, mval, NULL) : ssa_invalid();
+            cur = emit_bf_binop_ssa(cx, "&", cur, ir_imm(mval, TYPE_U64), ssa_cur, ssa_mask,
+                                    TYPE_U64, IRF_WIDE | IRF_UNSIGNED, &ssa_cur);
+        }
         if (bitfield_is_signed_type(ft) && bw < 64) {
             int sh = 64 - bw;
-            IrOperand shifted = emit_bf_binop(cx, "<<", cur, ir_imm(sh, TYPE_U64), TYPE_U64,
-                                              IRF_WIDE | IRF_UNSIGNED);
+            SsaValue ssa_shu =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, sh, NULL) : ssa_invalid();
+            SsaValue ssa_shifted = ssa_invalid();
+            IrOperand shifted =
+                emit_bf_binop_ssa(cx, "<<", cur, ir_imm(sh, TYPE_U64), ssa_cur, ssa_shu, TYPE_U64,
+                                  IRF_WIDE | IRF_UNSIGNED, &ssa_shifted);
+            cx->ssa_last = ssa_shifted;
             IrOperand as_i64 = emit_conv(cx, shifted, TYPE_I64, IRC_CAST);
-            cur = emit_bf_binop(cx, ">>", as_i64, ir_imm(sh, TYPE_I64), TYPE_I64, IRF_WIDE);
+            SsaValue ssa_i64 = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+            SsaValue ssa_shi =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_I64, sh, NULL) : ssa_invalid();
+            cur = emit_bf_binop_ssa(cx, ">>", as_i64, ir_imm(sh, TYPE_I64), ssa_i64, ssa_shi,
+                                    TYPE_I64, IRF_WIDE, &ssa_cur);
         }
+        cx->ssa_last = ssa_cur;
         IrOperand dst = emit_conv(cx, cur, ft, IRC_CAST);
-        if (cx->ssa_on && cx->ssa_func) {
+        if (cx->ssa_on && (!ssa_value_valid(cx->ssa_last) || !ssa_scalar_ok(ft)) && cx->ssa_func) {
             cx->ssa_func->incomplete = 1;
             cx->ssa_last = ssa_invalid();
         }
@@ -7022,7 +7081,9 @@ static IrOperand lower_expr(GenCtx *cx, ASTNode *node) {
     }
     case AST_CSTRING: {
         int idx = ir_add_string(P, node->value);
-        if (cx->ssa_func)
+        if (cx->ssa_on && ssa_scalar_ok(TYPE_CSTR))
+            cx->ssa_last = ssa_value_cstr(g_ssa_prog, idx, node->value);
+        else if (cx->ssa_func)
             cx->ssa_func->incomplete = 1;
         IrOperand op = ir_none();
         op.kind = IRV_CSTR;
@@ -8244,14 +8305,21 @@ static void lower_var_decl(GenCtx *cx, ASTNode *node) {
 
     if (type_is_dyn_trait(node->var_type) && node->var_init) {
         IrOperand src = lower_struct_base_ex(cx, node->var_init, NULL);
+        SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand dst_addr = emit_lea(cx, place, type_make_pointer(TYPE_STRUCT), NULL);
+        ssa_emit_lea(cx, place, type_make_pointer(TYPE_STRUCT));
+        SsaValue ssa_dst = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *in = ir_emit(cx->fn, IR_STRUCT_COPY);
         in->a = src;
         in->b = dst_addr;
         in->imm = 16;
         in->type = TYPE_STRUCT;
-        if (cx->ssa_on && cx->ssa_func)
+        if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_STRUCT,
+                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, 16, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
             cx->ssa_func->incomplete = 1;
+        }
         return;
     }
 
@@ -8477,35 +8545,67 @@ static void lower_field_assign(GenCtx *cx, ASTNode *node) {
         unsigned long long raw_mask = bitfield_raw_mask(bw);
         unsigned long long shifted_mask = (boff >= 64) ? 0ULL : (raw_mask << boff);
         IrOperand base = lower_struct_base(cx, node->field_object);
+        SsaValue ssa_base = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrOperand val = lower_expr(cx, node->field_value);
         val = convert_to(cx, val, expr_type_cx(cx, node->field_value), ft);
         IrOperand val_u64 = emit_conv(cx, val, TYPE_U64, IRC_CAST);
-        if (bw < 64)
-            val_u64 = emit_bf_binop(cx, "&", val_u64, ir_imm((long long)raw_mask, TYPE_U64),
-                                    TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
-        if (boff > 0)
-            val_u64 = emit_bf_binop(cx, "<<", val_u64, ir_imm(boff, TYPE_U64), TYPE_U64,
-                                    IRF_WIDE | IRF_UNSIGNED);
+        SsaValue ssa_val_u64 = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+        if (bw < 64) {
+            SsaValue ssa_rmask =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, (long long)raw_mask, NULL)
+                           : ssa_invalid();
+            val_u64 = emit_bf_binop_ssa(cx, "&", val_u64, ir_imm((long long)raw_mask, TYPE_U64),
+                                        ssa_val_u64, ssa_rmask, TYPE_U64, IRF_WIDE | IRF_UNSIGNED,
+                                        &ssa_val_u64);
+        }
+        if (boff > 0) {
+            SsaValue ssa_boff =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, boff, NULL) : ssa_invalid();
+            val_u64 = emit_bf_binop_ssa(cx, "<<", val_u64, ir_imm(boff, TYPE_U64), ssa_val_u64,
+                                        ssa_boff, TYPE_U64, IRF_WIDE | IRF_UNSIGNED, &ssa_val_u64);
+        }
         IrOperand new_u64 = val_u64;
+        SsaValue ssa_new_u64 = ssa_val_u64;
         if (bw < 64) {
             IrOperand old_small = ir_new_temp(cx->fn, bt);
             IrInstr *ld = ir_emit(cx->fn, IR_LOAD_IND);
             ld->dst = old_small;
             ld->a = base;
             ld->type = bt;
+            SsaValue ssa_old = ssa_invalid();
+            if (cx->ssa_on && ssa_scalar_ok(bt) && ssa_value_valid(ssa_base)) {
+                ssa_old = ssa_value_new(g_ssa_prog, bt, ssa_temp_name(g_ssa_prog));
+                ssa_block_add_instr(cx->ssa_cur, IR_LOAD_IND, "load_ind", bt, ssa_old, 1, ssa_base,
+                                    ssa_invalid(), 0, 0, 0);
+                cx->ssa_last = ssa_old;
+            } else {
+                cx->ssa_last = ssa_invalid();
+            }
             IrOperand old_u64 = emit_conv(cx, old_small, TYPE_U64, IRC_CAST);
-            IrOperand cleared =
-                emit_bf_binop(cx, "&", old_u64, ir_imm((long long)(~shifted_mask), TYPE_U64),
-                              TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
-            new_u64 = emit_bf_binop(cx, "|", cleared, val_u64, TYPE_U64, IRF_WIDE | IRF_UNSIGNED);
+            SsaValue ssa_old_u64 = cx->ssa_on ? cx->ssa_last : ssa_invalid();
+            SsaValue ssa_cmask =
+                cx->ssa_on ? ssa_value_imm(g_ssa_prog, TYPE_U64, (long long)(~shifted_mask), NULL)
+                           : ssa_invalid();
+            SsaValue ssa_cleared = ssa_invalid();
+            IrOperand cleared = emit_bf_binop_ssa(
+                cx, "&", old_u64, ir_imm((long long)(~shifted_mask), TYPE_U64), ssa_old_u64,
+                ssa_cmask, TYPE_U64, IRF_WIDE | IRF_UNSIGNED, &ssa_cleared);
+            new_u64 = emit_bf_binop_ssa(cx, "|", cleared, val_u64, ssa_cleared, ssa_val_u64,
+                                        TYPE_U64, IRF_WIDE | IRF_UNSIGNED, &ssa_new_u64);
         }
+        cx->ssa_last = ssa_new_u64;
         IrOperand new_small = emit_conv(cx, new_u64, bt, IRC_CAST);
+        SsaValue ssa_new_small = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *st = ir_emit(cx->fn, IR_STORE_IND);
         st->dst = base;
         st->a = new_small;
         st->type = bt;
-        if (cx->ssa_on && cx->ssa_func)
+        if (cx->ssa_on && ssa_value_valid(ssa_base) && ssa_value_valid(ssa_new_small)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STORE_IND, "store_ind", bt, ssa_invalid(), 0,
+                                ssa_base, ssa_new_small, 1, 0, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
             cx->ssa_func->incomplete = 1;
+        }
         return;
     }
     IrOperand base = lower_struct_base(cx, node->field_object);
@@ -8619,14 +8719,28 @@ static void lower_array_assign(GenCtx *cx, ASTNode *node) {
         ea->c = array_place_operand(cx, node->array_assign_name, node);
         ea->type = elem_t;
         ea->imm = 16;
+        SsaValue ssa_dst = ssa_invalid();
+        if (cx->ssa_on && ssa_value_valid(ssa_idx)) {
+            SsaValue base_v = ssa_place_value(&ea->c);
+            ssa_dst =
+                ssa_value_new(g_ssa_prog, type_make_pointer(elem_t), ssa_temp_name(g_ssa_prog));
+            ssa_block_add_instr(cx->ssa_cur, IR_ELEM_ADDR, "elem_addr", type_make_pointer(elem_t),
+                                ssa_dst, 1, base_v, ssa_idx, 1, 16, 0);
+            cx->ssa_last = ssa_dst;
+        }
         IrOperand src = lower_struct_base_ex(cx, node->array_assign_expr, NULL);
+        SsaValue ssa_src = cx->ssa_on ? cx->ssa_last : ssa_invalid();
         IrInstr *cp = ir_emit(cx->fn, IR_STRUCT_COPY);
         cp->a = src;
         cp->b = dst;
         cp->imm = 16;
         cp->type = TYPE_STRUCT;
-        if (cx->ssa_on && cx->ssa_func)
+        if (cx->ssa_on && ssa_value_valid(ssa_src) && ssa_value_valid(ssa_dst)) {
+            ssa_block_add_instr(cx->ssa_cur, IR_STRUCT_COPY, "struct_copy", TYPE_STRUCT,
+                                ssa_invalid(), 0, ssa_src, ssa_dst, 1, 16, 0);
+        } else if (cx->ssa_on && cx->ssa_func) {
             cx->ssa_func->incomplete = 1;
+        }
         return;
     }
     IrOperand val = lower_expr_expected(cx, node->array_assign_expr, elem_t);
