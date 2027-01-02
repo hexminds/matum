@@ -2376,8 +2376,8 @@
 - **位置**：`src/platform/linux/linux_asm.c:75`（`linux_assemble_link_many` 固定拼 `tatum-link -e _start -o <exe>`，未按 `g_debug_info` 追加 `-g`）；对照 `src/platform/macos/macos_asm.c:136-148` 同样未传（Mach-O 当前不支持 `--emit-symtab`）
 - **现象**：ubuntu 上 `build/release/matumc-stage0 -O0 -g -o dbg dbg.mtm` 与不带 `-g` 的产物逐字节相同（均 4756 B）。分步验证：`tatum --syntax=tatum -f elf64 -g dbg.asm -o dbg_g.o` 产出含 `.debug_abbrev/.debug_info/.debug_line/.debug_aranges/.rela.debug_*` 的 72600 B 对象；再执行平台层同款 `tatum-link -e _start -o exe dbg_g.o`（无 `-g`）仍得 4756 B，调试节被丢弃。`tatum-link --help` 显示 `-g, --emit-symtab` 为 opt-in（仅静态 ELF64/PE 输出支持），需显式传入才会合并 `.debug_*` 与 `.symtab/.strtab`。
 - **判定**：matum 代码缺陷。`ADR-0071` 决策 4 的「平台层向 tatum 转发 `-g`」只覆盖了汇编阶段（`linux_assemble_freestanding` 与 `linux_assemble_link_many` 的 `tatum` 调用），漏掉链接阶段的 `tatum-link`。既有 `tests/ir_ssa` 的 `-g` 用例只断言 `%line` 标记与程序退出码，未断言 ELF 节存在，故未暴露。同类缺口（只登记、不在本卡修）：`src/platform/windows/win_masm.c` 的宿主 PE 链接批处理 `write_tatum_batch_many` 同样只在 `tatum` 汇编行带 `-g`，`tatum-link` 行无 `-g`；Windows 暂无 CodeView/PE 调试节验证手段，留作后续。
-- **状态**：Open（依赖 `BUG-174`：在 tatum 修复 `tatum-link -g` 的 ELF64 `.bss` 布局问题前，直接补 `-g` 会使所有含 `.data`/`.bss` 的宿主程序链接报 `LK011`；承接卡 `TC-0363` 已预建为 `Draft`）
-- **关联**：`ADR-0071`、`TC-0336`、`TC-0337`、`TC-0363`、`CM-10`、`BUG-174`
+- **状态**：Fixed（`TC-0363`；2027-01-02T09:12:40+08:00 实测收口）。`src/platform/linux/linux_asm.c:75` 按 `g_debug_info` 在链接命令中追加 `-g`（`tatum-link -g -e _start -o <exe>`）。红基线：`ir_ssa/test_cm10_s3_linux_debug_sections` 失败 `hosted -g ELF lacks .debug_line/.symtab: ['', '.bss', '.data', '.shstrtab', '.text']`（74/75）；绿阶段：同套件 75/75 PASS，ubuntu `matumc-stage0 -O0 -g` 产出 `.debug_abbrev/.debug_info/.debug_line/.debug_aranges/.symtab/.strtab`，`readelf --debug-dump=decodedline` 显示 `%line` 行号 2/3/4；无 `-g` 产物 SHA-256 `995bb1f0d2bbef33435902e31eca6b1d04028b85bb47d0c399abf00ca4da26b1` 与改动前一致（I-05）。残留（非本卡）：`src/platform/windows/win_masm.c` `write_tatum_batch_many` 的 `tatum-link` 行仍不传 `-g`；macOS 不支持 `--emit-symtab`。
+- **关联**：`ADR-0071`、`TC-0336`、`TC-0337`、`TC-0363`、`CM-10`、`BUG-174`、`BUG-180`
 
 ### BUG-174 外部 `tatum-link` ELF64：NOBITS `.bss` 的 `file_off` 对齐填充写入文件流，默认输出节头表错位且 `-g` 链接报 `LK011`
 - **发现时间**：2027-01-01T23:38:00+08:00
@@ -2388,7 +2388,7 @@
   - 对照：去掉 `section .bss` 的 `repro2.asm`，默认与 `-g` 链接均成功且 `readelf -S` 干净。
   - matum 宿主 ELF 必中：运行时 `.data` 307 B（结尾 4403）+ 8 对齐 `.bss`（起 4408）。
 - **判定**：外部依赖 `tatum` 代码缺陷（matum 不修改 tatum，红线 11）。已向 `tatum/.ai/inbox/` 发交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`（含复现、插桩证据、修复与回归建议，并提示 ubuntu `tatum/build/release/bin` 二进制过期——2026-12-27 构建自 `aeb7dd0b`，源码已是 `f8b47ca2`）。
-- **状态**：Open（tatum 处理中；`CM-10` Linux GDB 源码行验证被其阻塞）
+- **状态**：Fixed（上游 tatum `04f381bf` / `6144c789` 修复，ubuntu 重建 release 二进制后实测解阻：2027-01-02T09:10+08:00 `tatum --syntax=tatum -f elf64 -g -o app_hosted.o app_hosted.asm` + `tatum-link -g -e _start -o app_hosted_linked app_hosted.o` → rc=0、含 `.debug_abbrev/.debug_info/.debug_line/.debug_aranges/.symtab/.strtab`、运行退出码 42；原 `LK011` 与节头错位不再复现）
 - **关联**：`ADR-0071`、`CM-10`、`BUG-173`、交接单 `MATUM-20270101-tatum-link-elf64-bss-layout.md`
 
 ### BUG-175 matumc Linux 宿主生成程序的 Win32 兼容垫片缺口：缺 `SetEnvironmentVariableA`，且 `FindFirstFileA`/`CreatePipe`/`CopyFileA`/`TerminateProcess`/`CreateProcessA` 探针行为不符
@@ -2447,3 +2447,12 @@
 - **修复（`TC-0367`）**：`driver.mtm` Linux 宿主分支在 `g_target_uefi != 0 || g_win64_tatum != 0` 时选择 `fs_fmt = "win64"`；其余路径不变。
 - **验证**：Linux `python3 tools/verify.py --bootstrap --force`（tatum `6144c789`）`VERIFY OK` 79.36s，stage0 `1193/1193`、自托管 `941/941`、固定点 `246F64FD6BB96CB66BDF5A2DC657DFF6FB7DCEA2893FF914DCBBC0CFDF42503C`；Windows PowerShell `python tools/verify.py --bootstrap` `VERIFY OK` 213.21s，stage0 `1234/1234`、自托管 `965/965`、固定点 `D3788D30BF985B8B7287505686E03CDE240F09CDB9F0F7962EE45BDE13F77844`。
 - **关联**：`TC-0367`、`CM-03`、`NP-13`、`ADR-0031`、`BUG-175`
+
+### BUG-180 外部 tatum DWARF `.debug_line` 文件名取汇编输入名而非 `%line` 源文件名，GDB 无法按 `.mtm` 源码行下断点
+
+- **状态**：Open（2027-01-02T09:12:40+08:00 登记；已向本地 `tatum/.ai/inbox/2027-01-02-matum-dwarf-line-file-from-srcmark.md` 发五段式交接单，`CM-10` 因此保持 In Progress；2027-01-02T09:20+08:00 只读观察：tatum 本地已据此开 `TC-533` / `BUG-094`（Confirmed，实现中），待其提交并在 ubuntu 重建 `tatum -g` 后复验 GDB `.mtm` 断点）
+- **发现时间**：2027-01-02T09:11:00+08:00
+- **位置**：外部 `tatum` `src/lang_run.c:315,518` 将汇编输入路径 `name` 传给 `dwarf_emit_elf`；`tatum/src/dwarf.c:243-276`（`emit_line`）以 `put_cstr(b, name)` 写唯一 `file_names` 表项（`emit_info` 的 `DW_AT_name` 同），而 `src_line` 走 `lang_ir_debug_line` 取 `%line` 行号
+- **现象**：ubuntu `matumc-stage0 -O0 -g -o app_g app.mtm` 产出含 DWARF 的 ELF，`readelf --debug-dump=decodedline` 显示 `%line` 行号 2/3/4 但文件名为 `/tmp/matum_<pid>_0.s`（链接后已删除的临时汇编）；`gdb 17.1 -batch -ex "break app.mtm:3"` 报 `No source file named app.mtm.` / `No stack.`；`break /tmp/matum_564655_0.s:3` 可停在 `%line 3` 对应指令（`main () at /tmp/matum_564655_0.s:3`，`bt` 为 `#0 main ()`，`info line` 可解析地址区间），但无法显示 `.mtm` 源码文本。
+- **判定**：外部依赖 `tatum` 的 DWARF 源文件名字段缺陷（`ADR-0071` §背景 2/正例假设 `%line` 中的 `foo.mtm` 成为 `.debug_line` 文件名，与 tatum 实现不符）。matum `BUG-173` 修复后行号映射已正确，按红线 11 不改 tatum，通过交接单请求在 `emit_line`/`emit_info` 中优先采用 `%line` 携带的文件名。
+- **关联**：`TC-0363`、`CM-10`、`BUG-173`、`ADR-0071`、交接单 `2027-01-02-matum-dwarf-line-file-from-srcmark.md`、tatum `TC-533` / `BUG-094`
