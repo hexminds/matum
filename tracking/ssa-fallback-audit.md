@@ -1,0 +1,117 @@
+# C11 SSA `incomplete = 1` Fallback Audit (`TC-0378`)
+
+> Uncontrolled measurement record under `tracking/` (alongside `perf-baseline.md` and `development-log.md`). Does not participate in controlled-doc version lock.
+
+## 1. Motivation
+
+After completing `CM-01`–`CM-22` (including `CM-16` S1–S3 AVX2/FMA auto-vectorization), `src/ir/irgen.c` still contained **62** `cx->ssa_func->incomplete = 1` sites. Whenever any single site executes inside a function, `SsaFunc.incomplete` is set to `1`, which causes five downstream consumers to skip the **entire function**:
+
+- `src/backend/x64_ssa.c` (skip SSA register-allocated codegen, fall back to non-SSA `x64_ir`)
+- `src/ir/ssa.c` `ssa_validate_program` (skip SSA structural validation)
+- `src/ir/ssa.c` `ssa_is_inlinable_leaf` (forbid inlining the function)
+- `src/ir/ssa.c` `ssa_optimize_program` (skip constant folding, DCE, bounds-check elimination, and inlining)
+- `src/ir/ssa.c` `ssa_analyze_f64_vec_loop` (skip AVX2/FMA auto-vectorization)
+
+Rather than blindly trying to clear all 62 static sites (which include defensive guards and genuinely non-SSA constructs such as inline `asm { ... }`), we ran a runtime hit-count audit to identify which sites actually fire in real code and synthetic tests.
+
+## 2. Test Subjects & Methodology
+
+- **Tooling**: A zero-repo-edit scratch script instrumented all 62 `incomplete = 1` lines in a copy of `src/ir/irgen.c` (`fprintf(stderr, "[SSA_INC] <line> <func>\n", ...)`), compiled it with the exact Release flags from `build/release/build.ninja`, and linked against existing `build/release` object files.
+- **Subjects** (Windows x64 Release, `-O1`):
+  1. **`compiler/src/`** (`compiler/matum.toml`, 28 modules — real self-hosted compiler source). *Note*: both before and after runs invoked `--manifest compiler/matum.toml -o <tmp>` without bootstrap `--build-define` flags, so both exited `rc=1` at the same early point; the scanned prefix is directly comparable before vs. after.
+  2. **`benchmarks/pi/pi.mtm`** (numeric hot loop benchmark).
+  3. **`tests/**/*.mtm`** (positive single-file scan across all suites; `err_*` and `compile_error` skipped; `416` files compiled OK).
+- **Cleanup note**: `matumc-stage0 -S` writes `<src_stem>.asm` next to the input file; `tests/checksum/tree/a.asm` generated during the scan was removed before running `checksum` / `fetch` tests.
+
+## 3. Baseline Results (Before `TC-0378`, commit `2a869c1`)
+
+### 3.1 `benchmarks/pi/pi.mtm`
+- `rc=0`, **`0` hits** (stays 100% on SSA, enabling `1196.4ms -> 81.2ms` AVX2 speedup).
+
+### 3.2 `compiler/src/` (scanned prefix, `rc=1`)
+- **22** unique incomplete functions, **595** total hits:
+
+| `irgen.c` Line | Enclosing Function | Hits | Share |
+| --- | --- | ---: | ---: |
+| `L3648` | `call_sym_from_decl` (call emission) | **479** | **80.5%** |
+| `L4243` | `lower_binary` | 65 | 10.9% |
+| `L4008` | `lower_binary` (ptr add) | 30 | 5.0% |
+| `L9011` | `lower_return` | 12 | 2.0% |
+| `L8543` | `lower_deref_assign` | 4 | 0.7% |
+| `L8906` | `lower_while` | 3 | 0.5% |
+| `L11823` | `lower_function` (non-scalar param) | 2 | 0.3% |
+
+### 3.3 `tests/**/*.mtm` (`416` files compiled OK)
+- **2154** total hits across 35 suites (top sites):
+
+| `irgen.c` Line | Enclosing Function | Hits | Files | Share |
+| --- | --- | ---: | ---: | ---: |
+| `L3648` | `call_sym_from_decl` (call emission) | **1368** | **149** | **63.5%** |
+| `L11823` | `lower_function` (non-scalar param) | 332 | 41 | 15.4% |
+| `L4243` | `lower_binary` | 81 | 25 | 3.8% |
+| `L8185` | `lower_var_decl` | 68 | 27 | 3.2% |
+| `L8228` | `lower_var_decl` | 50 | 21 | 2.3% |
+| `L8081` | `lower_match_expr` | 31 | 6 | 1.4% |
+| `L9288` | `lower_stmt` (`AST_ASM`) | 13 | 8 | 0.6% |
+
+## 4. Preliminary Conclusions
+
+1. **One single gate dominates real-world fallbacks**: `L3648` accounted for **80.5%** of hits in `compiler/src/` and **63.5%** in `tests/**/*.mtm`.
+2. **Root cause at `L3648`**:
+   ```c
+   if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok &&
+       !in->sym_plain_extern && !in->sym_export_name && in->call_abi == CALL_ABI_DEFAULT)
+   ```
+   Any call to a plain `extern`, `#[export_name(...)]`, or explicit-ABI (`extern "win64"` / `"sysv64"`) function evicted the **entire caller** from SSA.
+3. **Cascading fallbacks**: Returning `ssa_invalid()` from `L3648` also triggered downstream `incomplete = 1` hits in `lower_binary` (`L4243`, `L4008`), `lower_deref_assign` (`L8543`), and `lower_while` (`L8906`).
+4. **Tests vs. real code differ sharply**: Synthetic tests hit `L3648` mostly for non-scalar args / `sret` / `self_op` / function pointers, whereas the real self-hosted compiler (`compiler/src/`) hit it predominantly for `extern` / `export_name` / `call_abi` calls.
+
+## 5. Improvement Method (`TC-0378`)
+
+Forward the three call-symbol metadata fields onto `SsaInstr` (`I-02` clean, zero platform dialect in IR):
+
+1. **`src/ir/ssa.h`**: add `sym_plain_extern`, `sym_export_name`, and `call_abi` to `SsaInstr`.
+2. **`src/ir/irgen.c`**: remove `!in->sym_plain_extern && !in->sym_export_name && in->call_abi == CALL_ABI_DEFAULT` from the `incomplete = 1` guard and copy those fields onto the emitted `SsaInstr`.
+3. **`src/ir/ssa.c`**: preserve them in `ssa_lower_to_ir_with_meta`, and block inlining across `sym_plain_extern` / `sym_export_name` / non-default `call_abi` calls in `ssa_is_inlinable_leaf`.
+4. **`src/backend/x64_ssa.c`**: cleanly decline non-default `call_abi` in `resolve_call_target` (delegating to `x64_ir`), and resolve `sym_export_name` / `sym_plain_extern` directly when absent from `prog->funcs[]`.
+5. **`tests/ir_ssa/test.py`**: add `ir_ssa/test_tc0378_ssa_call_metadata` verifying unmangled `call tc0378_ext_add` under `--ssa-codegen -S`, exact runtime exit `84`, and `func @caller_ext` / `func @caller_abi` staying in `--ssa-stats`.
+
+## 6. Before / After Comparison (`TC-0378`)
+
+*(Line numbers in `irgen.c` shifted `+2` after adding metadata copies, e.g. `L3648` -> `L3650`.)*
+
+### 6.1 `compiler/src/` (real self-hosted compiler, scanned prefix)
+
+| Metric | Before (`2a869c1`) | After (`TC-0378`) | Delta |
+| --- | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | **595** | **120** | **-475 (-79.8%)** |
+| **Unique incomplete functions** | **22** | **12** | **-10 (-45.5%)** |
+| Call emission (`L3648` / `L3650`) | 479 | 72 | **-407 (-85.0%)** |
+| `lower_binary` (`L4243` / `L4245`) | 65 | 31 | **-34 (-52.3%)** |
+| `lower_binary` ptr add (`L4008` / `L4010`) | 30 | 0 | **-30 (-100.0%)** |
+| `lower_return` (`L9011` / `L9013`) | 12 | 12 | 0 |
+| `lower_deref_assign` (`L8543` / `L8545`) | 4 | 1 | -3 (-75.0%) |
+| `lower_while` (`L8906` / `L8908`) | 3 | 2 | -1 (-33.3%) |
+| `lower_function` (`L11823` / `L11825`) | 2 | 2 | 0 |
+
+### 6.2 `tests/**/*.mtm` (`416` files compiled OK)
+
+| Metric | Before (`2a869c1`) | After (`TC-0378`) | Delta |
+| --- | ---: | ---: | ---: |
+| **Total `incomplete = 1` hits** | **2154** | **2138** | -16 (-0.7%) |
+| Call emission (`L3648` / `L3650`) | 1368 (149 files) | 1356 (145 files) | -12 (-4 files) |
+| `x64_os` incomplete funcs | 3 | 0 | **-3 (-100.0%)** |
+| `abi` incomplete funcs | 2 | 0 | **-2 (-100.0%)** |
+| `lower_binary` (`L4243` / `L4245`) | 81 (25 files) | 78 (23 files) | -3 (-2 files) |
+
+### 6.3 Verification Summary
+
+- `python tools/test.py -c ir_ssa`: **76/76 PASS** (new `ir_ssa/test_tc0378_ssa_call_metadata` green)
+- `python tools/test.py -c checksum`: **6/6 PASS**
+- `python tools/test.py -c fetch`: **16/16 PASS**
+- Earlier `python tools/verify.py` (T3, before fixing `tc0378` test fixture & stray `a.asm`): all 10 gates PASS, 62/66 suites PASS; remaining 4 were `ir_ssa` (fixture `unsafe` + `-S` output path, now **76/76**), `checksum`/`fetch` (stray `a.asm`, now **6/6** & **16/16**), and `version` (`cross_frontend_equal` / `print_matches_compilers`, expected until `bootstrap/matumc.exe` is rebuilt from the same dirty/committed SHA).
+
+## 7. Next Candidate Slices (if continuing SSA coverage work)
+
+1. Audit the remaining **72** `L3650` hits in `compiler/src/` (distinguishing `ssa_ok == 0`, `need_sret`, `self_op`, and `indirect_fp`).
+2. Consider a full `compiler/matum.toml` audit with `--build-define` flags matching `tools/bootstrap.py` to cover all 28 modules.

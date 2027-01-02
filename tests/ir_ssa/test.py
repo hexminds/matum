@@ -1163,4 +1163,73 @@ if __name__ == "__main__":
         else:
             res["Failed"] = res.get("Failed", 0) + 1
             res.setdefault("Results", []).append({"Name": cm10win_name, "Status": "FAIL", "Detail": cm10win_err})
+
+    # TC-0378: callers invoking #[export_name], plain extern, and explicit-ABI
+    # callees must stay on the SSA path (f->incomplete == 0) with metadata intact.
+    tc0378_name = "ir_ssa/test_tc0378_ssa_call_metadata"
+    tc0378_ok = False
+    tc0378_err = ""
+    with tempfile.TemporaryDirectory(dir=str(ROOT / "build")) as tmpdir:
+        tmp_src = Path(tmpdir) / "tc0378_call_meta.mtm"
+        abi_name = "win64" if sys.platform == "win32" else "sysv64"
+        tmp_src.write_text(
+            "#[export_name(\"tc0378_ext_add\")]\n"
+            "function impl_add(a: i32, b: i32): i32 {\n"
+            "    return a + b;\n"
+            "}\n"
+            "extern function tc0378_ext_add(a: i32, b: i32): i32;\n"
+            f"extern \"{abi_name}\" function impl_add_abi(a: i32, b: i32): i32 {{\n"
+            "    return a + b;\n"
+            "}\n"
+            "function caller_ext(): i32 {\n"
+            "    let k: i32 = 10 + 11;\n"
+            "    unsafe {\n"
+            "        return tc0378_ext_add(k, 21);\n"
+            "    }\n"
+            "}\n"
+            "function caller_abi(): i32 {\n"
+            "    let k: i32 = 1 + 2;\n"
+            "    return impl_add_abi(k, 39);\n"
+            "}\n"
+            "function main(): i32 {\n"
+            "    let a: i32 = caller_ext();\n"
+            "    let b: i32 = caller_abi();\n"
+            "    return a + b;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        asm_out = tmp_src.with_suffix(".asm")
+        exe_out = Path(tmpdir) / ("tc0378.exe" if sys.platform == "win32" else "tc0378")
+        c_asm = subprocess.run([comp, "-O1", "--ssa-codegen", "-S", str(tmp_src)],
+                               capture_output=True, text=True)
+        c_stats = subprocess.run([comp, "-O1", "--ssa-stats", str(tmp_src)],
+                                 capture_output=True, text=True)
+        c_exe = subprocess.run([comp, "-O1", "-o", str(exe_out), str(tmp_src)],
+                               capture_output=True, text=True)
+        if c_asm.returncode != 0 or c_stats.returncode != 0 or c_exe.returncode != 0:
+            tc0378_err = (
+                f"rc asm={c_asm.returncode} stats={c_stats.returncode} exe={c_exe.returncode}: "
+                f"{(c_asm.stderr or c_stats.stderr or c_exe.stderr).strip()[:240]}"
+            )
+        else:
+            asm_txt = asm_out.read_text(encoding="utf-8", errors="replace")
+            r_exe = subprocess.run([str(exe_out)], capture_output=True, text=True)
+            if r_exe.returncode != 84:
+                tc0378_err = f"run rc={r_exe.returncode} (expected 84)"
+            elif "call tc0378_ext_add" not in asm_txt:
+                tc0378_err = "missing unmangled 'call tc0378_ext_add' in --ssa-codegen asm"
+            elif "func @caller_ext " not in c_stats.stdout:
+                tc0378_err = f"caller_ext was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+            elif "func @caller_abi " not in c_stats.stdout:
+                tc0378_err = f"caller_abi was skipped by SSA optimizer (incomplete?): {c_stats.stdout.strip()[:240]}"
+            else:
+                tc0378_ok = True
+    res["Total"] = res.get("Total", 0) + 1
+    if tc0378_ok:
+        res["Passed"] = res.get("Passed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0378_name, "Status": "PASS"})
+    else:
+        res["Failed"] = res.get("Failed", 0) + 1
+        res.setdefault("Results", []).append({"Name": tc0378_name, "Status": "FAIL", "Detail": tc0378_err})
+
     tr.emit_suite_result(res)

@@ -3630,8 +3630,7 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
     in->arg_count = list.n;
 
     if (cx->ssa_on) {
-        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok &&
-            !in->sym_plain_extern && !in->sym_export_name && in->call_abi == CALL_ABI_DEFAULT) {
+        if (self_op.kind == IRV_NONE && indirect_fp.kind == IRV_NONE && !need_sret && ssa_ok) {
             const char *callee = decl ? decl->func_name : (extern_name ? extern_name : "");
             int has_result = (ret_type != TYPE_VOID);
             SsaValue result = ssa_invalid();
@@ -3640,8 +3639,11 @@ static IrOperand lower_call(GenCtx *cx, ASTNode *decl, const char *extern_name, 
             ssa_block_add_call(cx->ssa_cur, callee, ret_type, result, has_result, ssa_args,
                                arg_count);
             if (cx->ssa_cur && cx->ssa_cur->instr_count > 0) {
-                cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1].sym_overload_index =
-                    in->sym_overload_index;
+                SsaInstr *si = &cx->ssa_cur->instrs[cx->ssa_cur->instr_count - 1];
+                si->sym_overload_index = in->sym_overload_index;
+                si->sym_plain_extern = in->sym_plain_extern;
+                si->sym_export_name = in->sym_export_name ? safe_strdup(in->sym_export_name) : NULL;
+                si->call_abi = in->call_abi;
             }
             cx->ssa_last = has_result ? result : ssa_invalid();
         } else if (cx->ssa_func) {

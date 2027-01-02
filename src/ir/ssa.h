@@ -86,13 +86,16 @@ typedef struct {
     int has_rhs;
     SsaValue *args; /* 实参列表（IR_CALL 的 N 个实参） */
     int arg_count;
-    VarType type;           /* 结果/操作值类型 */
-    long long imm;          /* 立即数（IR_ADD_IMM 等） */
-    int flags;              /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
-    int line;               /* 源行号（ASM 用；0 = 未知） */
-    int sym_overload_index; /* IR_CALL 目标的重载序号（0 = 非重载/首重载） */
-    int atomic_order;       /* IR_ORD_*（ADR-0063 M4c-1，仅原子/屏障指令） */
-    int atomic_fail_order;  /* IR_ORD_*（仅 IR_ATOMIC_CMPXCHG 失败内存序） */
+    VarType type;                /* 结果/操作值类型 */
+    long long imm;               /* 立即数（IR_ADD_IMM 等） */
+    int flags;                   /* IRF_* 与 IRC_* 元数据（浮点/宽/无符号/转换模式） */
+    int line;                    /* 源行号（ASM 用；0 = 未知） */
+    int sym_overload_index;      /* IR_CALL 目标的重载序号（0 = 非重载/首重载） */
+    int sym_plain_extern;        /* 1 = 未修饰外部符号（extern function） */
+    const char *sym_export_name; /* #[export_name = "..."] 覆盖符号名（NULL = 未指定） */
+    int call_abi;                /* CALL_ABI_* 调用约定（0 = CALL_ABI_DEFAULT） */
+    int atomic_order;            /* IR_ORD_*（ADR-0063 M4c-1，仅原子/屏障指令） */
+    int atomic_fail_order;       /* IR_ORD_*（仅 IR_ATOMIC_CMPXCHG 失败内存序） */
 } SsaInstr;
 
 /* 基本块 */

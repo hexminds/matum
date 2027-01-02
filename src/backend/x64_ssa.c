@@ -138,6 +138,8 @@ static int ssa_val_operand_supported(const SsaValue *v) {
 
 static int resolve_call_target(const IrProgram *prog, const Backend *be, const SsaInstr *in,
                                char *out, size_t out_size) {
+    if (in->call_abi != CALL_ABI_DEFAULT)
+        return 0;
     for (int i = 0; i < prog->func_count; i++) {
         const IrFunc *f = &prog->funcs[i];
         if (f->name && strcmp(f->name, in->text) == 0 &&
@@ -152,6 +154,14 @@ static int resolve_call_target(const IrProgram *prog, const Backend *be, const S
             }
             return 1;
         }
+    }
+    if (in->sym_export_name && in->sym_export_name[0]) {
+        snprintf(out, out_size, "%s", in->sym_export_name);
+        return 1;
+    }
+    if (in->sym_plain_extern && in->text && in->text[0]) {
+        be->mangle_func(in->text, 0, 0, 0, 1, out, out_size);
+        return 1;
     }
     return 0;
 }

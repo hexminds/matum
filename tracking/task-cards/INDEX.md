@@ -2,11 +2,11 @@
 
 > 生成物：`python tools/gen_ai_index.py`。**不要手工编辑**——卡片状态改完后重跑生成器。
 > 本索引只读 `status` 字段，不改变任何卡的状态。
-> 收录 376 张：Done 347、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
+> 收录 377 张：Done 348、Completed 2、Abandoned 1、Approved 1、Ready 1、Unknown 24。
 
 ## By Status
 
-### Done（347）
+### Done（348）
 
 | Card | Title | Level | Created | Location |
 | --- | --- | --- | --- | --- |
@@ -357,6 +357,7 @@
 | TC-0375 | CM-16 S2 — Compile-time popcnt/tzcnt/lzcnt intrinsics and opportunistic -O1 cmov* | L2 | 2027-01-02T13:35:00+08:00 | [TC-0375-cm16-s2-bit-intrinsics-and-cmov.md](TC-0375-cm16-s2-bit-intrinsics-and-cmov.md) |
 | TC-0376 | CM-16 S3 — C11 SSA automatic loop vectorization behind +avx2 / +fma | L2 | 2027-01-02T14:08:00+08:00 | [TC-0376-cm16-s3-ssa-auto-vectorization.md](TC-0376-cm16-s3-ssa-auto-vectorization.md) |
 | TC-0377 | CM-16 S2 L2 parity — opportunistic -O1 cmovne in asm_peephole.mtm | L2 | 2027-01-02T21:14:00+08:00 | [TC-0377-cm16-s2-l2-cmovne.md](TC-0377-cm16-s2-l2-cmovne.md) |
+| TC-0378 | Forward call metadata (sym_plain_extern, sym_export_name, call_abi) in C11 SSA IR | L2 | 2027-01-02T21:33:00+08:00 | [TC-0378-ssa-call-metadata-forwarding.md](TC-0378-ssa-call-metadata-forwarding.md) |
 
 ### Completed（2）
 

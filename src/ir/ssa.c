@@ -1295,6 +1295,12 @@ IrProgram *ssa_lower_to_ir_with_meta(const SsaProgram *p, const IrProgram *meta)
                 if (si->op == IR_CALL) {
                     in->sym_name = in->text;
                     ssa_apply_call_meta(in, meta, mf, si->text, si->sym_overload_index);
+                    if (si->sym_plain_extern)
+                        in->sym_plain_extern = si->sym_plain_extern;
+                    if (si->sym_export_name && si->sym_export_name[0])
+                        in->sym_export_name = safe_strdup(si->sym_export_name);
+                    if (si->call_abi != CALL_ABI_DEFAULT)
+                        in->call_abi = si->call_abi;
                     if (si->arg_count > 0) {
                         in->args = (IrCallArg *)calloc((size_t)si->arg_count, sizeof(IrCallArg));
                         in->arg_count = si->arg_count;
@@ -2255,6 +2261,9 @@ static int ssa_is_inlinable_leaf(const SsaFunc *caller, const SsaFunc *callee,
     if (!callee || callee == caller)
         return 0;
     if (callee->incomplete)
+        return 0;
+    if (call_ins->sym_plain_extern || call_ins->sym_export_name ||
+        call_ins->call_abi != CALL_ABI_DEFAULT)
         return 0;
     if (callee->block_count != 1)
         return 0;
