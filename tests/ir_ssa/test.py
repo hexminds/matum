@@ -1,5 +1,6 @@
 """tests/ir_ssa/test.py — migrated from tests/ir_ssa/test.ps1 (TC-0181)."""
 import re
+import shutil
 import struct
 import sys
 from pathlib import Path
@@ -1087,6 +1088,16 @@ if __name__ == "__main__":
                     cm10s3_err = f"default non-g ELF has debug sections: {sorted(names_nog)}"
                 else:
                     cm10s3_ok = True
+                    readelf = shutil.which("readelf")
+                    if readelf:
+                        dl = subprocess.run([readelf, "--debug-dump=decodedline", str(exe_g)],
+                                            capture_output=True, text=True)
+                        cu_lines = [ln for ln in dl.stdout.splitlines() if ln.startswith("CU: ")]
+                        if (dl.returncode != 0 or not cu_lines
+                                or not any(tmp_src.name in ln for ln in cu_lines)
+                                or any("/tmp/matum_" in ln for ln in cu_lines)):
+                            cm10s3_ok = False
+                            cm10s3_err = f".debug_line file name is not {tmp_src.name}: {cu_lines[:2]}"
         res["Total"] = res.get("Total", 0) + 1
         if cm10s3_ok:
             res["Passed"] = res.get("Passed", 0) + 1
